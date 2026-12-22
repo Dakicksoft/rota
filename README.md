@@ -176,7 +176,7 @@ Veritabanı testleri Testcontainers ile gerçek bir PostGIS kapsayıcısı başl
 | `Resend__ApiKey`, `Resend__DefaultFromEmail` | E-posta; anahtar yoksa kayıt onayı gönderilemez |
 | `Ai__Provider`, `Ai__ApiKey`, `Ai__Model` | Asistan ve akıllı raporlar |
 | `Authentication__Google__ClientId`, `…__ClientSecret` | Google ile giriş |
-| `Authentication__Microsoft__ClientId`, `…__ClientSecret`, `…__TenantId` | Microsoft ile giriş |
+| `Authentication__Microsoft__ClientId`, `…__ClientSecret`, `…__TenantId` | Microsoft ile giriş. `TenantId` boşsa her Microsoft hesabı kullanılabilir; yalnızca kendi kuruluşunuz için kiracı kimliğinizi yazın |
 
 Aynı yöntemle ezilebilen diğer bölümler: `Sms`, `EInvoice`, `Uetds`, `VknLookup`, `FileStorage`, `Geo`, `Orchestration`, `Packing`, `DrivingHours`, `NightlyMaintenance`, `Serilog`.
 

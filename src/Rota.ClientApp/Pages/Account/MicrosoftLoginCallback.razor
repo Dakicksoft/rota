@@ -38,7 +38,7 @@
     [SupplyParameterFromQuery(Name = "code")]
     public string? AuthorizationCode { get; set; }
 
-    // Optional state included in the redirect URI
+    // Sunucunun ürettiği tek kullanımlık değer; aynı tarayıcıdaki çerezle eşleşmeli
     [SupplyParameterFromQuery(Name = "state")]
     public string? State { get; set; }
     public string? Error { get; set; }

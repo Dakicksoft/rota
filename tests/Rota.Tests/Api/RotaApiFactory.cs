@@ -33,7 +33,13 @@ public sealed class RotaApiFactory(string connectionString)
     /// <summary>Kiracı kimliğini taşıyan başlık.</summary>
     public const string CompanyHeader = "X-Test-Company";
 
+    /// <summary>Oturum sahibinin kimliği; verilmezse her istekte rastgele üretilir.</summary>
+    public const string UserHeader = "X-Test-User";
+
     public const string TestScheme = "Test";
+
+    /// <summary>Google ve Microsoft'un yerine geçen sahte kimlik sağlayıcı.</summary>
+    internal StubIdentityProvider IdentityProvider { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -45,8 +51,19 @@ public sealed class RotaApiFactory(string connectionString)
         // Seed yalnızca bu ortamda çalışıyor ve testlere gerçek bir kiracı veriyor.
         builder.UseEnvironment("Development");
 
+        builder.UseSetting("ClientBaseUrl", StubIdentityProvider.ClientBaseUrl);
+        builder.UseSetting("Authentication:Google:ClientId", StubIdentityProvider.ClientId);
+        builder.UseSetting("Authentication:Google:ClientSecret", "test-secret");
+        builder.UseSetting("Authentication:Microsoft:ClientId", StubIdentityProvider.ClientId);
+        builder.UseSetting("Authentication:Microsoft:ClientSecret", "test-secret");
+        builder.UseSetting("Authentication:Microsoft:TenantId", "common");
+
         builder.ConfigureTestServices(services =>
         {
+            // Yalnızca sağlayıcı adreslerini yakalar; diğer dış istekler olduğu gibi geçer.
+            services.ConfigureHttpClientDefaults(http =>
+                http.AddHttpMessageHandler(() => new StubIdentityProviderHandler(IdentityProvider)));
+
             services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = TestScheme;
@@ -68,6 +85,12 @@ public sealed class RotaApiFactory(string connectionString)
         client.DefaultRequestHeaders.Add(PermissionsHeader, string.Join(',', permissions));
 
         return client;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) IdentityProvider.Dispose();
     }
 
     /// <summary>Kimliği doğrulanmamış istemci.</summary>
@@ -94,7 +117,10 @@ internal sealed class TestAuthHandler(
 
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, Guid.CreateVersion7().ToString()),
+            new(ClaimTypes.NameIdentifier,
+                Request.Headers.TryGetValue(RotaApiFactory.UserHeader, out var userId)
+                    ? userId.ToString()
+                    : Guid.CreateVersion7().ToString()),
             new(ClaimTypes.Name, "test@rota.test"),
             new("CompanyId", company.ToString()),
         };
