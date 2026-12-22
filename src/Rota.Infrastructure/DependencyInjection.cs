@@ -213,6 +213,13 @@ public static class DependencyInjection
             .AddScoped<ISaveChangesInterceptor, ConcurrencyVersionInterceptor>();
 
 
+        // Bağlantı havuzu veri kaynağına ait olduğu için kaynak uygulama ömrü boyunca tektir.
+        // Aşağıdaki seçenek geri çağrısı kapsam başına çalışır; kaynağı orada kurmak her
+        // isteğe ayrı havuz açıyor ve sunucuyu "too many clients" ile düşürüyordu. Kapanışta
+        // kaynağı DI kapsayıcısı bırakır.
+        services.AddSingleton(p =>
+            CreateNpgsqlDataSource(p.GetRequiredService<IOptions<DatabaseSettings>>().Value.ConnectionString));
+
         // Bellek içi veritabanına düşme yolu bilinçli olarak yok. Tek bir yapılandırma
         // bayrağıyla tüm uygulamanın kalıcılığı olmayan belleğe geçmesi, üretimde her
         // yeniden başlatmada verinin buharlaşması demekti; test ihtiyacı zaten test
@@ -222,7 +229,7 @@ public static class DependencyInjection
             var databaseSettings = p.GetRequiredService<IOptions<DatabaseSettings>>().Value;
             m.AddInterceptors(p.GetServices<ISaveChangesInterceptor>());
             m.UseExceptionProcessor(databaseSettings.DBProvider);
-            m.UseDatabase(databaseSettings.DBProvider, databaseSettings.ConnectionString);
+            m.UseDatabase(databaseSettings.DBProvider, p);
         });
 
 
@@ -235,20 +242,24 @@ public static class DependencyInjection
         return services;
     }
 
+    private static NpgsqlDataSource CreateNpgsqlDataSource(string connectionString)
+    {
+        // Npgsql bu anahtarı tip eşlemesi ilk kurulurken okur; kaynaktan önce açılmalı.
+        AppContext.SetSwitch(NPGSQL_ENABLE_LEGACY_TIMESTAMP_BEHAVIOR, true);
+
+        var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
+        dataSourceBuilder.EnableDynamicJson();
+        dataSourceBuilder.UseNetTopologySuite();
+        return dataSourceBuilder.Build();
+    }
+
     private static DbContextOptionsBuilder UseDatabase(this DbContextOptionsBuilder builder, string dbProvider,
-        string connectionString)
+        IServiceProvider provider)
     {
         switch (dbProvider.ToLowerInvariant())
         {
             case DbProviderKeys.Npgsql:
-                AppContext.SetSwitch(NPGSQL_ENABLE_LEGACY_TIMESTAMP_BEHAVIOR, true);
-
-                var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
-                dataSourceBuilder.EnableDynamicJson();
-                dataSourceBuilder.UseNetTopologySuite();
-                var dataSource = dataSourceBuilder.Build();
-
-                builder.UseNpgsql(dataSource,
+                builder.UseNpgsql(provider.GetRequiredService<NpgsqlDataSource>(),
                         e =>
                         {
                             e.MigrationsAssembly(POSTGRESQL_MIGRATIONS_ASSEMBLY);

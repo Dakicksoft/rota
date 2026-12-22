@@ -39,7 +39,7 @@ namespace Rota.Tests.Database;
 /// yüklenirken çalıştığı için tek güvenilir yer burası.</para>
 ///
 /// <para><b>Neden gerekli:</b> üretim bu anahtarı
-/// <c>DependencyInjection.UseDatabase</c> içinde, model kurulmadan önce açıyor.
+/// <c>DependencyInjection.CreateNpgsqlDataSource</c> içinde, model kurulmadan önce açıyor.
 /// Test altyapısı kendi seçeneklerini kurduğu için o yolu hiç geçmiyordu ve anahtar
 /// kapalı kalıyordu. Sonuç, testlerin üretimden farklı bir modele bakması oluyordu:
 /// anahtar kapalıyken Npgsql <c>DateTime</c>'ı <c>timestamptz</c>'ye eşliyor, oysa
