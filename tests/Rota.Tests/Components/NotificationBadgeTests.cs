@@ -74,12 +74,12 @@ public sealed class NotificationBadgeTests : ComponentTestBase
     }
 
     [Test]
-    public void Bell_LinksToTheSetItCounts()
+    public async Task Bell_LinksToTheSetItCounts()
     {
         OnCount(1);
 
         var bell = Render<NotificationBell>();
-        bell.Find("button").Click();
+        await ClickAsync(bell, c => c.Find("button"));
 
         // Merkez varsayılan olarak şirketin bütün bildirim geçmişini listeliyor; rozet ise
         // yalnız kullanıcının kendi okunmamış uygulama içi bildirimlerini sayıyor. Bağlantı o

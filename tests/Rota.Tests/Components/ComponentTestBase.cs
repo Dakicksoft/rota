@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using System.Text;
+using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +55,17 @@ public abstract class ComponentTestBase : BunitContext
         Services.AddScoped(sp =>
             (ISignInManagement)sp.GetRequiredService<AuthenticationStateProvider>());
     }
+
+    /// <summary>
+    /// Öğeyi bulur ve tıklar; ikisi de çizim sırasının içinde yapılır.
+    ///
+    /// <para>Ayrı yapılırsa araya giren bir çizim olay numarasını eskitiyor ve tıklama
+    /// <c>UnknownEventHandlerIdException</c> ile seyrek olarak düşüyordu.</para>
+    /// </summary>
+    protected static Task ClickAsync<TComponent>(
+        IRenderedComponent<TComponent> cut, Func<IRenderedComponent<TComponent>, IElement> find)
+        where TComponent : IComponent =>
+        cut.InvokeAsync(() => find(cut).ClickAsync());
 
     /// <summary>
     /// İstemci sınıflarını yansımayla kaydeder.
