@@ -1,4 +1,4 @@
-﻿FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 # Npgsql'in GSSAPI/Kerberos handshake kodu bu native kütüphaneyi arıyor — Kerberos auth
 # kullanılmasa bile eksikse "libgssapi_krb5.so.2: cannot open shared object file" hatasıyla çöker.
 # Resmi aspnet runtime imajından kaldırıldığı için elle kurulması gerekiyor.
