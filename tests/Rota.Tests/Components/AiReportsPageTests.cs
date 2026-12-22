@@ -39,14 +39,14 @@ public sealed class AiReportsPageTests : ComponentTestBase
         """;
 
     [Test]
-    public void Soru_sorulunca_yorum_ve_tablo_gosterilir()
+    public async Task Soru_sorulunca_yorum_ve_tablo_gosterilir()
     {
         OnGet("/ai-reports/ask", Answer);
 
         var cut = Render<AiReports>();
 
         cut.Find("textarea").Input("Bu hafta kaç aracım İngiltere'ye mal götürdü?");
-        cut.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")).Click();
+        await ClickAsync(cut, c => c.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")));
 
         cut.WaitForAssertion(() =>
             Assert.That(cut.Markup, Does.Contain("2 farklı araçla")), TimeSpan.FromSeconds(5));
@@ -70,29 +70,29 @@ public sealed class AiReportsPageTests : ComponentTestBase
     [TestCase(0, "", TestName = "Tablo seçilince grafik çizilmez")]
     [TestCase(2, "mud-chart-line", TestName = "Çizgi seçilince çizgi grafiği gelir")]
     [TestCase(3, "mud-chart-donut", TestName = "Halka seçilince halka grafiği gelir")]
-    public void Grafik_turu_secimi_cizimi_degistirir(int index, string expected)
+    public async Task Grafik_turu_secimi_cizimi_degistirir(int index, string expected)
     {
         OnGet("/ai-reports/ask", Answer);
 
         var cut = Render<AiReports>();
         cut.Find("textarea").Input("teslimat dağılımı");
-        cut.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")).Click();
+        await ClickAsync(cut, c => c.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")));
         cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("34 ABC 001")), TimeSpan.FromSeconds(5));
 
-        cut.FindAll(".mud-toggle-item")[index].Click();
+        await ClickAsync(cut, c => c.FindAll(".mud-toggle-item")[index]);
 
         var kind = Regex.Match(cut.Markup, @"mud-chart-(bar|line|donut|pie)\b").Value;
         Assert.That(kind, Is.EqualTo(expected));
     }
 
     [Test]
-    public void Grafik_dugmeleri_turkce_etiketli()
+    public async Task Grafik_dugmeleri_turkce_etiketli()
     {
         OnGet("/ai-reports/ask", Answer);
 
         var cut = Render<AiReports>();
         cut.Find("textarea").Input("teslimat dağılımı");
-        cut.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")).Click();
+        await ClickAsync(cut, c => c.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")));
         cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("34 ABC 001")), TimeSpan.FromSeconds(5));
 
         // Etiketler ham anahtar ("bar", "donut") olarak görünüyordu: MudToggleItem'da "Icon"
@@ -113,7 +113,7 @@ public sealed class AiReportsPageTests : ComponentTestBase
     }
 
     [Test]
-    public void Netlestirme_istendiginde_kullaniciya_sorulur()
+    public async Task Netlestirme_istendiginde_kullaniciya_sorulur()
     {
         OnGet("/ai-reports/ask",
             """{"success":false,"clarification":"Hangi dönemi kastediyorsunuz — bu ay mı, bu yıl mı?"}""");
@@ -121,7 +121,7 @@ public sealed class AiReportsPageTests : ComponentTestBase
         var cut = Render<AiReports>();
 
         cut.Find("textarea").Input("en iyiler");
-        cut.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")).Click();
+        await ClickAsync(cut, c => c.FindAll("button").First(b => b.TextContent.Contains("Raporu getir")));
 
         // Anlaşılmayan soruya boş tablo göstermek yerine ne eksik olduğu söylenmeli.
         cut.WaitForAssertion(() =>

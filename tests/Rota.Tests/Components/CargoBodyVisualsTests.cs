@@ -36,7 +36,7 @@ public sealed class CargoBodyVisualsTests : ComponentTestBase
     }
 
     [Test]
-    public void Figure_SwitchesBetweenDrawingAndSilhouette()
+    public async Task Figure_SwitchesBetweenDrawingAndSilhouette()
     {
         var cut = Render<CargoBodyFigure>(p => p
             .Add(c => c.Type, "SemiTrailerStandard")
@@ -49,7 +49,7 @@ public sealed class CargoBodyVisualsTests : ComponentTestBase
         Assert.That(cut.Markup, Does.Contain("13,60 m"));
         Assert.That(cut.FindAll("circle"), Is.Empty, "teknik çizimde tekerlek olmamalı");
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Görsel")).Click();
+        await ClickAsync(cut, c => c.FindAll("button").First(b => b.TextContent.Contains("Görsel")));
 
         // Görselde tekerlekler var, kot yazıları yok.
         Assert.That(cut.FindAll("circle"), Is.Not.Empty, "görselde tekerlek olmalı");

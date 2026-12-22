@@ -830,11 +830,9 @@ public static class IdentityApiAdditionalEndpointsExtensions
             {
                 return TypedResults.NotFound();
             }
-            var unformattedKey = await userManager.GetAuthenticatorKeyAsync(user);
-            if (string.IsNullOrEmpty(unformattedKey))
+            if (string.IsNullOrEmpty(await userManager.GetAuthenticatorKeyAsync(user)))
             {
                 await userManager.ResetAuthenticatorKeyAsync(user);
-                unformattedKey = await userManager.GetAuthenticatorKeyAsync(user);
             }
             var isValid = await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, request.VerificationCode);
             if (isValid)
