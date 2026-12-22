@@ -22,7 +22,7 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
         /// </summary>
         /// <param name="pathParameters">Path parameters for the request</param>
         /// <param name="requestAdapter">The request adapter to use to execute the requests.</param>
-        public LoginUrlRequestBuilder(Dictionary<string, object> pathParameters, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl{?link}", pathParameters)
+        public LoginUrlRequestBuilder(Dictionary<string, object> pathParameters, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl", pathParameters)
         {
         }
         /// <summary>
@@ -30,11 +30,11 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
         /// </summary>
         /// <param name="rawUrl">The raw URL to use for the request builder.</param>
         /// <param name="requestAdapter">The request adapter to use to execute the requests.</param>
-        public LoginUrlRequestBuilder(string rawUrl, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl{?link}", rawUrl)
+        public LoginUrlRequestBuilder(string rawUrl, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl", rawUrl)
         {
         }
         /// <summary>
-        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser. With link=true the identity is linked to the signed-in account.
+        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser.
         /// </summary>
         /// <returns>A <see cref="string"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
@@ -42,11 +42,11 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
         /// <exception cref="global::Rota.Api.Client.Models.ProblemDetails">When receiving a 400 status code</exception>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
-        public async Task<string?> GetAsync(Action<RequestConfiguration<global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder.LoginUrlRequestBuilderGetQueryParameters>>? requestConfiguration = default, CancellationToken cancellationToken = default)
+        public async Task<string?> GetAsync(Action<RequestConfiguration<DefaultQueryParameters>>? requestConfiguration = default, CancellationToken cancellationToken = default)
         {
 #nullable restore
 #else
-        public async Task<string> GetAsync(Action<RequestConfiguration<global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder.LoginUrlRequestBuilderGetQueryParameters>> requestConfiguration = default, CancellationToken cancellationToken = default)
+        public async Task<string> GetAsync(Action<RequestConfiguration<DefaultQueryParameters>> requestConfiguration = default, CancellationToken cancellationToken = default)
         {
 #endif
             var requestInfo = ToGetRequestInformation(requestConfiguration);
@@ -57,17 +57,17 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
             return await RequestAdapter.SendPrimitiveAsync<string>(requestInfo, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser. With link=true the identity is linked to the signed-in account.
+        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
-        public RequestInformation ToGetRequestInformation(Action<RequestConfiguration<global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder.LoginUrlRequestBuilderGetQueryParameters>>? requestConfiguration = default)
+        public RequestInformation ToGetRequestInformation(Action<RequestConfiguration<DefaultQueryParameters>>? requestConfiguration = default)
         {
 #nullable restore
 #else
-        public RequestInformation ToGetRequestInformation(Action<RequestConfiguration<global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder.LoginUrlRequestBuilderGetQueryParameters>> requestConfiguration = default)
+        public RequestInformation ToGetRequestInformation(Action<RequestConfiguration<DefaultQueryParameters>> requestConfiguration = default)
         {
 #endif
             var requestInfo = new RequestInformation(Method.GET, UrlTemplate, PathParameters);
@@ -85,20 +85,11 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
             return new global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder(rawUrl, RequestAdapter);
         }
         /// <summary>
-        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser. With link=true the identity is linked to the signed-in account.
-        /// </summary>
-        [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
-        public partial class LoginUrlRequestBuilderGetQueryParameters 
-        {
-            [QueryParameter("link")]
-            public bool? Link { get; set; }
-        }
-        /// <summary>
         /// Configuration for the request such as headers, query parameters, and middleware options.
         /// </summary>
         [Obsolete("This class is deprecated. Please use the generic RequestConfiguration class generated by the generator.")]
         [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
-        public partial class LoginUrlRequestBuilderGetRequestConfiguration : RequestConfiguration<global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder.LoginUrlRequestBuilderGetQueryParameters>
+        public partial class LoginUrlRequestBuilderGetRequestConfiguration : RequestConfiguration<DefaultQueryParameters>
         {
         }
     }

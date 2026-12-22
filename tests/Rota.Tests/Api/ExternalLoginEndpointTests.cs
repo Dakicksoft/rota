@@ -232,8 +232,9 @@ public sealed class ExternalLoginEndpointTests : ApiTestBase
     /// yolluyor ve sunucu bunu yok sayıp kendi değerini üretmeli.
     /// </summary>
     private static string BeginPath(string provider, bool link = false) =>
-        $"/account/{provider}/loginUrl?state={Uri.EscapeDataString(StubIdentityProvider.ClientBaseUrl)}"
-        + (link ? "&link=true" : "");
+        link
+            ? $"/account/{provider}/linkUrl"
+            : $"/account/{provider}/loginUrl?state={Uri.EscapeDataString(StubIdentityProvider.ClientBaseUrl)}";
 
     private static async Task<string> BeginAsync(HttpClient client, string provider, bool link = false)
     {

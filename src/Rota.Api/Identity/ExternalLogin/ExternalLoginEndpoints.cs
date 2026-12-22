@@ -16,7 +16,7 @@ namespace Rota.Api.Identity.ExternalLogin;
 /// kendi kullanıcısına istediği e-postayı yazabilir, yani o talep sahiplik kanıtı değildir.</para>
 ///
 /// <para><b>Kimlik nasıl bağlanıyor:</b> kullanıcı hesabında oturum açmışken
-/// <c>loginUrl?link=true</c> ile başlatır; dönüşte oturum hâlâ aynı kullanıcıya ait olmalıdır.</para>
+/// <c>linkUrl</c> ile başlatır; dönüşte oturum hâlâ aynı kullanıcıya ait olmalıdır.</para>
 ///
 /// <para><b>Hesap açılmıyor:</b> kayıt tek kapıdan, <c>/account/signup</c>'tan geçiyor. Buradan
 /// açılan bir hesabın şirketi olmazdı ve zaten giriş yapamazdı.</para>
@@ -44,42 +44,29 @@ internal static class ExternalLoginEndpoints
         routes.MapGet($"/{provider.RouteSegment}/loginUrl", (
                 HttpContext context,
                 [FromServices] IConfiguration configuration,
+                [FromServices] ExternalLoginStateStore states) =>
+                Begin(context, provider, configuration, states, linkUserId: null))
+            .Produces<string>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .WithSummary($"{provider.Name} giriş URL'si oluştur")
+            .WithDescription("Sağlayıcının yetkilendirme adresini üretir ve girişi bu tarayıcıya bağlayan çerezi verir.");
+
+        // Girişten ayrı bir uç: hangi akışın başladığına istemcinin gönderdiği bir değer değil,
+        // yetkilendirme karar veriyor.
+        routes.MapGet($"/{provider.RouteSegment}/linkUrl", (
+                HttpContext context,
+                [FromServices] IConfiguration configuration,
                 [FromServices] ExternalLoginStateStore states,
-                [FromServices] UserManager<ApplicationUser> userManager,
-                [FromQuery] bool link = false) =>
-            {
-                if (provider.ReadSettings(configuration) is not { } settings)
-                    return NotConfigured(provider);
-
-                string? linkUserId = null;
-                if (link)
-                {
-                    linkUserId = userManager.GetUserId(context.User);
-                    if (linkUserId is null) return Results.Unauthorized();
-                }
-
-                var login = states.Begin(context, provider, linkUserId);
-
-                return Results.Ok(QueryHelpers.AddQueryString(settings.AuthorizationEndpoint,
-                    new Dictionary<string, string?>
-                    {
-                        ["response_type"] = "code",
-                        ["response_mode"] = "query",
-                        ["client_id"] = settings.ClientId,
-                        ["redirect_uri"] = settings.RedirectUri,
-                        ["scope"] = "openid profile",
-                        ["state"] = login.State,
-                        ["nonce"] = login.Nonce,
-                        ["code_challenge"] = WebEncoders.Base64UrlEncode(
-                            SHA256.HashData(Encoding.ASCII.GetBytes(login.CodeVerifier))),
-                        ["code_challenge_method"] = "S256",
-                    }));
-            })
+                [FromServices] UserManager<ApplicationUser> userManager) =>
+                userManager.GetUserId(context.User) is { } userId
+                    ? Begin(context, provider, configuration, states, userId)
+                    : Results.Unauthorized())
+            .RequireAuthorization()
             .Produces<string>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
-            .WithSummary($"{provider.Name} giriş URL'si oluştur")
-            .WithDescription("Sağlayıcının yetkilendirme adresini üretir ve girişi bu tarayıcıya bağlayan çerezi verir. link=true ise akış, oturum açmış kullanıcının hesabına kimlik bağlar.");
+            .WithSummary($"{provider.Name} hesabı bağlama URL'si oluştur")
+            .WithDescription("Oturum açmış kullanıcının hesabına harici kimlik bağlama akışını başlatır.");
 
         routes.MapPost($"/{provider.RouteSegment}/signIn", async (
                 HttpContext context,
@@ -110,6 +97,31 @@ internal static class ExternalLoginEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .WithSummary($"{provider.Name} ile harici girişi tamamla")
             .WithDescription("Yetkilendirme kodunu değiştirir, id_token'ı doğrular ve bağlı hesapla giriş yapar; akış bağlama olarak başlatıldıysa kimliği oturum açmış kullanıcının hesabına bağlar.");
+    }
+
+    private static IResult Begin(
+        HttpContext context, ExternalLoginProvider provider, IConfiguration configuration,
+        ExternalLoginStateStore states, string? linkUserId)
+    {
+        if (provider.ReadSettings(configuration) is not { } settings)
+            return NotConfigured(provider);
+
+        var login = states.Begin(context, provider, linkUserId);
+
+        return Results.Ok(QueryHelpers.AddQueryString(settings.AuthorizationEndpoint,
+            new Dictionary<string, string?>
+            {
+                ["response_type"] = "code",
+                ["response_mode"] = "query",
+                ["client_id"] = settings.ClientId,
+                ["redirect_uri"] = settings.RedirectUri,
+                ["scope"] = "openid profile",
+                ["state"] = login.State,
+                ["nonce"] = login.Nonce,
+                ["code_challenge"] = WebEncoders.Base64UrlEncode(
+                    SHA256.HashData(Encoding.ASCII.GetBytes(login.CodeVerifier))),
+                ["code_challenge_method"] = "S256",
+            }));
     }
 
     private static async Task<IResult> SignInAsync(

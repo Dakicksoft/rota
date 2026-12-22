@@ -87,6 +87,12 @@ public sealed class RotaApiFactory(string connectionString)
         return client;
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) IdentityProvider.Dispose();
+    }
+
     /// <summary>Kimliği doğrulanmamış istemci.</summary>
     public HttpClient CreateAnonymousClient() => CreateClient();
 }

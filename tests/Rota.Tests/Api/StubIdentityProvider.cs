@@ -13,17 +13,19 @@ namespace Rota.Tests.Api;
 /// anahtarları ve token ucu. Token'lar gerçekten imzalanıyor; böylece uygulamanın imza,
 /// issuer, audience, süre ve nonce denetimi taklit edilmeden sınanabiliyor.
 /// </summary>
-internal sealed class StubIdentityProvider
+internal sealed class StubIdentityProvider : IDisposable
 {
     public const string ClientBaseUrl = "https://localhost:7823";
     public const string ClientId = "rota-test-client";
 
     private readonly ConcurrentDictionary<string, Grant> _grants = new();
 
-    private static readonly RsaSecurityKey SigningKey = new(RSA.Create(2048)) { KeyId = "stub-key" };
+    private const string KeyId = "stub-key";
+
+    private readonly RSA _signingKey = RSA.Create(2048);
 
     /// <summary>Aynı kimliği taşıyan ama sağlayıcının yayımlamadığı anahtar.</summary>
-    private static readonly RsaSecurityKey ForgedKey = new(RSA.Create(2048)) { KeyId = "stub-key" };
+    private readonly RSA _forgedKey = RSA.Create(2048);
 
     private sealed record Grant(string? CodeChallenge, string IdToken, string AccessToken);
 
@@ -51,7 +53,8 @@ internal sealed class StubIdentityProvider
                 Expires = token.Expires,
                 Claims = claims,
                 SigningCredentials = new SigningCredentials(
-                    token.ForgedSignature ? ForgedKey : SigningKey, SecurityAlgorithms.RsaSha256),
+                    new RsaSecurityKey(token.ForgedSignature ? _forgedKey : _signingKey) { KeyId = KeyId },
+                    SecurityAlgorithms.RsaSha256),
             });
 
         var code = Guid.NewGuid().ToString("N");
@@ -80,14 +83,14 @@ internal sealed class StubIdentityProvider
 
         if (uri.AbsolutePath == "/stub/keys")
         {
-            var parameters = SigningKey.Rsa.ExportParameters(false);
+            var parameters = _signingKey.ExportParameters(false);
             return Json(new
             {
                 keys = new[]
                 {
                     new
                     {
-                        kty = "RSA", use = "sig", kid = SigningKey.KeyId,
+                        kty = "RSA", use = "sig", kid = KeyId,
                         n = WebEncoders.Base64UrlEncode(parameters.Modulus!),
                         e = WebEncoders.Base64UrlEncode(parameters.Exponent!),
                     },
@@ -116,6 +119,12 @@ internal sealed class StubIdentityProvider
         }
 
         return Json(new { access_token = grant.AccessToken, id_token = grant.IdToken, expires_in = 3600 });
+    }
+
+    public void Dispose()
+    {
+        _signingKey.Dispose();
+        _forgedKey.Dispose();
     }
 
     private static HttpResponseMessage Json<T>(T body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
