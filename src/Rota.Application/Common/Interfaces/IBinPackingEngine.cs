@@ -86,6 +86,7 @@ public sealed record StackingPolicy(bool NoHeavyOnLight = true, bool NoBigOnSmal
     public static StackingPolicy None { get; } = new(false, false);
 }
 
+/// <summary>Yerleştirme motoruna verilen istek.</summary>
 /// <param name="Options">Destek oranı, boşluk, yükleme kipi ve rota katılığı; null ise varsayılan.</param>
 /// <param name="Fixed">
 /// Yeri sabitlenmiş parçalar (elle yerleştirilip "sabitle" denenler). Motor bunlara dokunmaz:

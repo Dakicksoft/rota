@@ -35,7 +35,6 @@ public static class DependencyInjection
         services
             .AddDatabase(configuration)
             .AddFusionCacheService()
-            .AddScoped<IUploadService, FileUploadService>()
             .AddScoped<IExcelService, ExcelService>()
             .AddSingleton<ICargoSheetService, CargoSheetService>()
             .AddSingleton<IApiKeyService, ApiKeyService>()

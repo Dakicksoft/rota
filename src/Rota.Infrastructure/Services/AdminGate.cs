@@ -21,14 +21,13 @@ public sealed class AdminGate(
 {
     public async Task<bool> IsAdminAsync(CancellationToken ct = default)
     {
-        var userId = currentUser.UserId;
-        if (userId is null) return false;
+        if (currentUser.UserId is not { } userId) return false;
 
         var admins = options.Value.Emails;
         if (admins is null || admins.Length == 0) return false;
 
         var email = await db.Users
-            .Where(u => u.Id == userId.Value)
+            .Where(u => u.Id == userId)
             .Select(u => u.Email)
             .FirstOrDefaultAsync(ct);
 

@@ -62,7 +62,7 @@ public sealed class OptimisticConcurrencyTests
         await first.SaveChangesAsync();
 
         b.ApplyEntry(2_000_00, debit: true);
-        try { await second.SaveChangesAsync(); } catch (DbUpdateConcurrencyException) { }
+        try { await second.SaveChangesAsync(); } catch (DbUpdateConcurrencyException) { /* Beklenen çakışma. */ }
 
         await using var check = Session();
         var stored = await check.LedgerAccounts.SingleAsync(x => x.Id == accountId);

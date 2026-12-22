@@ -68,11 +68,11 @@ public class ApplicationUser : IdentityUser<Guid>, IAuditableEntity
     
 
     // ── İlişkiler ────────────────────────────────────────────────────────────
-    public virtual ICollection<ApplicationUserClaim> UserClaims { get; set; }
-    public virtual ICollection<ApplicationUserRole> UserRoles { get; set; }
-    public virtual ICollection<ApplicationUserLogin> Logins { get; set; }
-    public virtual ICollection<ApplicationUserToken> Tokens { get; set; }
-    public virtual ICollection<ApplicationUserPasskey> Passkeys { get; set; }
+    public ICollection<ApplicationUserClaim> UserClaims { get; set; }
+    public ICollection<ApplicationUserRole> UserRoles { get; set; }
+    public ICollection<ApplicationUserLogin> Logins { get; set; }
+    public ICollection<ApplicationUserToken> Tokens { get; set; }
+    public ICollection<ApplicationUserPasskey> Passkeys { get; set; }
 
     // ── Profil yönetimi ──────────────────────────────────────────────────────
 

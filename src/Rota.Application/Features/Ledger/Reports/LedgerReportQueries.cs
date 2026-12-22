@@ -338,6 +338,7 @@ internal sealed record AccountBalance(string Code, string Name, AccountType Type
 /// </summary>
 internal static class AccountBalanceReader
 {
+    /// <summary>Hesap bakiyelerini okur.</summary>
     /// <param name="excludeClosing">
     /// Yıl sonu kapanış devirlerini dışarıda bırakır. Gelir tablosu için zorunludur: kapanış
     /// sonuç hesaplarını sıfırladığı için kapanmış bir yılın gelir tablosu aksi hâlde

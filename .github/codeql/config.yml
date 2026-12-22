@@ -1,10 +1,27 @@
 name: Rota
 queries:
   - uses: security-and-quality
-# Migration'lar EF Core tarafından üretilir.
+# Üretilmiş kod: EF Core migration'ları ve Kiota API istemcisi.
 paths-ignore:
   - src/Migrators/Migrators.PostgreSQL/Migrations
+  - src/Rota.ClientApp/Client
 query-filters:
   # Derlemesiz analizde tipler çözülemediği için "a ?? b" yanlışlıkla özdeş sayılıyor.
   - exclude:
       id: cs/coalesce-of-identical-expressions
+  # Aynı nedenle QuestPDF'in Text çağrıları eskimiş sanılıyor. Gerçek kullanımı derleyici
+  # CS0618 ile bildiriyor.
+  - exclude:
+      id: cs/call-to-obsolete-method
+  # Anonim tiplerdeki "(Guid?)null" dönüşümleri zorunlu; silinirse kod derlenmez.
+  - exclude:
+      id: cs/useless-upcast
+  # Ekran ve arka plan işlerinin sınırında bilinçli: hata bildirilir ya da kayda geçer,
+  # ekran veya iş çökmez.
+  - exclude:
+      id: cs/catch-of-all-exceptions
+  # Biçim tercihi. Yerleştirme motorunun sıcak döngülerinde LINQ ek bellek harcar.
+  - exclude:
+      id:
+        - cs/linq/missed-where
+        - cs/linq/missed-select

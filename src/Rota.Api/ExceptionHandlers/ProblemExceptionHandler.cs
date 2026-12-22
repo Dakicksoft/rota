@@ -56,14 +56,14 @@ public partial class ProblemExceptionHandler : IExceptionHandler
                         : "A unique constraint violation occurred.",
                 Instance = $"{httpContext.Request.Method} {httpContext.Request.Path}",
             },
-            CannotInsertNullException e => new ProblemDetails
+            CannotInsertNullException => new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Null Value Error",
                 Detail = "A required field was null.",
                 Instance = $"{httpContext.Request.Method} {httpContext.Request.Path}",
             },
-            MaxLengthExceededException e => new ProblemDetails
+            MaxLengthExceededException => new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "Max Length Exceeded",

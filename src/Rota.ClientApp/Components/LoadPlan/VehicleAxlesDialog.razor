@@ -142,7 +142,7 @@
     protected override async Task OnInitializedAsync()
     {
         try { _axles = await LoadPlans.GetVehicleAxlesAsync(VehicleId); }
-        catch (HttpRequestException) { }
+        catch (HttpRequestException) { /* Aks bilgisi alınamazsa form boş açılır. */ }
 
         if (_axles is null)
         {

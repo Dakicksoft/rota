@@ -205,7 +205,7 @@ public sealed class Discount : BaseAuditableSoftDeleteEntity, ICompanyScoped, IA
 
         var amount = Type switch
         {
-            DiscountType.Percent => (long)Math.Round(subtotal * Value / 100m, MidpointRounding.AwayFromZero),
+            DiscountType.Percent => (long)Math.Round((decimal)subtotal * Value / 100m, MidpointRounding.AwayFromZero),
             DiscountType.Amount => Value,
             DiscountType.FreeDelivery => Math.Max(0, deliveryFee),
             _ => 0,

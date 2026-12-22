@@ -27,6 +27,7 @@ public static class RealtimeChannels
     public static string Conversation(Guid id) => $"conversation:{id:N}";
 }
 
+/// <summary>Sürücü konumunun değiştiğini bildiren olay.</summary>
 /// <param name="Name">
 /// Sürücünün adı. Yük olarak taşınıyor çünkü canlı harita, olayı gönderen sürücüyü ilk
 /// yüklemedeki listede bulamayabiliyor (o sırada konumu yoktu ya da sonradan eklendi) —
@@ -36,6 +37,7 @@ public sealed record DriverLocationEvent(
     Guid DriverId, double Longitude, double Latitude, double? Heading, double? Speed, DateTime At, Guid? OrderId,
     string Name);
 
+/// <summary>Araç konumunun değiştiğini bildiren olay.</summary>
 /// <param name="At">
 /// Cihazın kaydettiği an, sunucunun aldığı an değil. Telematik verisi gecikmeli ve toplu
 /// gelebiliyor; alınma zamanını kullanmak, bir saat önce kaydedilmiş bir noktayı haritada

@@ -221,6 +221,7 @@ public sealed class LoadPlanPdfEndpointRegistrar : IEndpointRegistrar
 
     public sealed record StepImageBody(int Number, string DataUrl);
 
+    /// <summary>Yükleme planı PDF isteğinin gövdesi.</summary>
     /// <param name="IncludeSteps">Adım sayfaları basılsın mı; görüntüler <paramref name="StepImages"/>'tan.</param>
     public sealed record LoadPlanPdfBody(
         List<ViewBody>? Views, LoadPlanWorkOrder? WorkOrder = null,

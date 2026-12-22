@@ -8,7 +8,7 @@ namespace Rota.Infrastructure.Services;
 /// </summary>
 public class CurrentUserContext : ICurrentUserContext
 {
-    private static AsyncLocal<ClaimsPrincipal?> _currentUser = new AsyncLocal<ClaimsPrincipal?>();
+    private static readonly AsyncLocal<ClaimsPrincipal?> _currentUser = new AsyncLocal<ClaimsPrincipal?>();
 
     public ClaimsPrincipal? GetCurrentUser() => _currentUser.Value;
 

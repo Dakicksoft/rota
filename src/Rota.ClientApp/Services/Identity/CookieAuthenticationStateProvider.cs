@@ -122,39 +122,17 @@ public class CookieAuthenticationStateProvider(ApiClient apiClient, UserProfileS
 
     public async Task LoginAsync(LoginRequest request, bool remember = true, CancellationToken cancellationToken = default)
     {
-        var indexedDb = serviceProvider.GetRequiredService<IndexedDbCache>();
         var onlineStatusInterop = serviceProvider.GetRequiredService<OnlineStatusInterop>();
-        try
+        if (await onlineStatusInterop.GetOnlineStatusAsync())
         {
-            var isOnline = await onlineStatusInterop.GetOnlineStatusAsync();
-            if (isOnline)
+            await apiClient.Account.Login2fa.PostAsync(request, options =>
             {
-                // Online login
-                var response = await apiClient.Account.Login2fa.PostAsync(request, options =>
-                {
-                    options.QueryParameters.UseCookies = remember;
-                    options.QueryParameters.UseSessionCookies = !remember;
-                }, cancellationToken);
-               
-            }
-           
-            // Refresh authentication state
-            NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
+                options.QueryParameters.UseCookies = remember;
+                options.QueryParameters.UseSessionCookies = !remember;
+            }, cancellationToken);
         }
-        catch (ProblemDetails)
-        {
-            throw;
-        }
-        catch (ApiException)
-        {
-            // Log and re-throw API exception
-            throw;
-        }
-        catch (Exception)
-        {
-            // Log and re-throw general exception
-            throw;
-        }
+
+        NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
     }
 
 

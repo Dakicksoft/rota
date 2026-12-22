@@ -76,11 +76,11 @@ internal class UserInfoEnricher : ILogEventEnricher
     {
         var userName = _httpContextAccessor.HttpContext?.User?.Identity?.Name ?? "";
         var headers = _httpContextAccessor.HttpContext?.Request?.Headers;
-        var clientIp = headers != null && headers.ContainsKey("X-Forwarded-For")
-        ? headers["X-Forwarded-For"].ToString().Split(',').First().Trim()
+        var clientIp = headers != null && headers.TryGetValue("X-Forwarded-For", out var forwardedFor)
+        ? forwardedFor.ToString().Split(',').First().Trim()
         : _httpContextAccessor.HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "";
-        var clientAgent = headers != null && headers.ContainsKey("User-Agent")
-            ? headers["User-Agent"].ToString()
+        var clientAgent = headers != null && headers.TryGetValue("User-Agent", out var userAgent)
+            ? userAgent.ToString()
             : "";
         var activity = _httpContextAccessor.HttpContext?.Features.Get<IHttpActivityFeature>()?.Activity;
         if (activity != null)

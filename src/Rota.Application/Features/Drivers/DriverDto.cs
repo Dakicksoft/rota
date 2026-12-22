@@ -5,6 +5,7 @@ using Rota.Domain.Common;
 
 namespace Rota.Application.Features.Drivers;
 
+/// <summary>Sürücü bilgisi.</summary>
 /// <param name="HasAccount">
 /// Sürücünün mobil uygulamaya girebileceği bir hesabı var mı. Kullanıcı kimliğinin kendisi
 /// dışarı verilmiyor: konsolun bu bilgiyle yapacağı tek şey "hesap aç" ile "parolayı sıfırla"

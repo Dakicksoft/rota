@@ -36,7 +36,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var emailSender = endpoints.ServiceProvider.GetRequiredService<IEmailSender<TUser>>();
-        var linkGenerator = endpoints.ServiceProvider.GetRequiredService<LinkGenerator>();
         var logger = endpoints.ServiceProvider.GetRequiredService<ILogger<IEndpointRouteBuilder>>();
         string? confirmEmailEndpointName = null;
         var routeGroup = endpoints.MapGroup("/account").WithTags("Authentication", "Account Management");
@@ -394,9 +393,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
                 return TypedResults.Unauthorized();
             }
             IdentityResult result;
-         
-            
-            var wasAlreadyConfirmed = await userManager.IsEmailConfirmedAsync(user);
             if (string.IsNullOrEmpty(changedEmail))
             {
                 result = await userManager.ConfirmEmailAsync(user, code);
@@ -517,7 +513,7 @@ public static class IdentityApiAdditionalEndpointsExtensions
                 });
             }
 
-            var idTokenRequestContent = new FormUrlEncodedContent
+            using var idTokenRequestContent = new FormUrlEncodedContent
             ([
                 new KeyValuePair<string, string>("code", code),
                 new KeyValuePair<string, string>("client_id", clientId),
@@ -543,12 +539,11 @@ public static class IdentityApiAdditionalEndpointsExtensions
             try
             {
                 var userManager = context.RequestServices.GetRequiredService<UserManager<TUser>>();
-                var dbcontext = context.RequestServices.GetRequiredService<ApplicationDbContext>();
                 var signInManager = context.RequestServices.GetRequiredService<SignInManager<TUser>>();
                 var validatedUser = await GoogleJsonWebSignature.ValidateAsync
                 (
                     validationSettings: new() { Audience = [clientId] },
-                    jwt: idTokenContent?.id_token
+                    jwt: idTokenContent.id_token
                 );
                 var email = validatedUser.Email;
                 var user = await userManager.FindByEmailAsync(email);
@@ -570,7 +565,7 @@ public static class IdentityApiAdditionalEndpointsExtensions
                     appUser.AvatarUrl = validatedUser.Picture;
                     appUser.TimeZoneId = TimeZoneInfo.Local.Id;
                     appUser.EmailConfirmed = true;
-                    appUser.RefreshToken = idTokenContent!.refresh_token;
+                    appUser.RefreshToken = idTokenContent.refresh_token;
                     appUser.RefreshTokenExpiryTime = DateTime.UtcNow.AddSeconds(idTokenContent.expires_in);
 
                     var createResult = await userManager.CreateAsync(user);
@@ -698,7 +693,7 @@ public static class IdentityApiAdditionalEndpointsExtensions
             }
 
             // Exchange the authorization code for tokens
-            var tokenRequestContent = new FormUrlEncodedContent
+            using var tokenRequestContent = new FormUrlEncodedContent
             ([
                 new KeyValuePair<string, string>("code", code),
                 new KeyValuePair<string, string>("client_id", clientId),
@@ -732,9 +727,7 @@ public static class IdentityApiAdditionalEndpointsExtensions
                     return Results.BadRequest("Email not found in the token claims.");
                 }
                 var oid = principal.Claims.FirstOrDefault(c => c.Type == "oid")?.Value ?? tokenContent.id_token;
-                var given_name = principal.Claims.FirstOrDefault(c => c.Type == "given_name")?.Value;
                 var userManager = context.RequestServices.GetRequiredService<UserManager<TUser>>();
-                var dbcontext = context.RequestServices.GetRequiredService<ApplicationDbContext>();
                 var signInManager = context.RequestServices.GetRequiredService<SignInManager<TUser>>();
 
                 var user = await userManager.FindByEmailAsync(email);
@@ -771,7 +764,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
                 }
                 else
                 {
-                    var userId= await userManager.GetUserIdAsync(user);
                     await userManager.AddLoginAsync(user, new UserLoginInfo("Microsoft", oid, "Microsoft"));
                 }
 
@@ -833,7 +825,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
          (ClaimsPrincipal claimsPrincipal, HttpContext context, [FromBody] Enable2faRequest request) =>
         {
             var userManager = context.RequestServices.GetRequiredService<UserManager<TUser>>();
-            var urlEncoder = context.RequestServices.GetRequiredService<UrlEncoder>();
             var user = await userManager.GetUserAsync(claimsPrincipal);
             if (user is null)
             {
@@ -845,15 +836,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
                 await userManager.ResetAuthenticatorKeyAsync(user);
                 unformattedKey = await userManager.GetAuthenticatorKeyAsync(user);
             }
-            var sharedKey = FormatKey(unformattedKey!);
-            var email = await userManager.GetEmailAsync(user);
-            var authenticatorUri = string.Format(
-                CultureInfo.InvariantCulture,
-                AuthenticatorUriFormat,
-                urlEncoder.Encode(request.AppName ?? "Blazor Aspire"),  // 使用用户提供的 appName 或默认值
-                urlEncoder.Encode(email!),
-                unformattedKey);
-
             var isValid = await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, request.VerificationCode);
             if (isValid)
             {
@@ -956,7 +938,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
         (ClaimsPrincipal claimsPrincipal, HttpContext context) =>
         {
             var userManager = context.RequestServices.GetRequiredService<UserManager<TUser>>();
-            var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Disable2FA");
             var user = await userManager.GetUserAsync(claimsPrincipal);
             if (user is null)
             {

@@ -214,11 +214,9 @@ public class ApplicationDbContextInitializer(
 
         // Kiracı-kapsamlı entity'ler seed sırasında HTTP bağlamı (CompanyId claim'i) olmadan eklendiği
         // için TenantInterceptor devreye giremez; CompanyId'yi burada elle bağlıyoruz.
-        var scoped = new List<ICompanyScoped>();
         T Track<T>(T entity) where T : ICompanyScoped
         {
             entity.CompanyId = companyId;
-            scoped.Add(entity);
             return entity;
         }
 
@@ -763,7 +761,7 @@ public class ApplicationDbContextInitializer(
         ];
 
         context.TripExpenses.AddRange(rows.Select((row, index) => scope(TripExpense.Create(
-            manifest.Id, row.Type, row.Amount, now.AddDays(-4).AddHours(index * 3),
+            manifest.Id, row.Type, row.Amount, now.AddDays(-4).AddHours(index * 3d),
             row.Description, driverId, isReimbursable: row.Type == TripExpenseType.PerDiem))));
 
         await context.SaveChangesAsync();
@@ -1090,7 +1088,9 @@ public class ApplicationDbContextInitializer(
         {
             var months = ComplianceDocument.DefaultValidityMonths(type);
             var expires = months is null ? (DateOnly?)null : today.AddDays(expiresInDays);
-            var issued = expires?.AddMonths(-(months ?? 12)) ?? today.AddYears(-3);
+            var issued = months is { } validity
+                ? today.AddDays(expiresInDays).AddMonths(-validity)
+                : today.AddYears(-3);
 
             documents.Add(scope(ComplianceDocument.Create(
                 holderType, holderId, type, issued, expires,

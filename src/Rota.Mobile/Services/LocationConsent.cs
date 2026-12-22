@@ -322,7 +322,7 @@ public sealed class LocationConsent
             // ara duruma yol açardı.
             Preferences.Default.Remove(BackgroundAskedKey);
         }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { /* Tercih yazılamadı; soru yeniden sorulur. */ }
     }
 
     private static async Task<bool> DiscloseAsync()
@@ -347,7 +347,7 @@ public sealed class LocationConsent
     private static void Write(string value)
     {
         try { Preferences.Default.Set(Key, value); }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { /* Tercih yazılamadı; soru yeniden sorulur. */ }
     }
 
     private static bool ReadFlag(string key)
@@ -359,6 +359,6 @@ public sealed class LocationConsent
     private static void WriteFlag(string key)
     {
         try { Preferences.Default.Set(key, true); }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { /* Tercih yazılamadı; soru yeniden sorulur. */ }
     }
 }

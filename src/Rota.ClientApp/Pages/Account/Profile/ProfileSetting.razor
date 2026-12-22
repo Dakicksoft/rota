@@ -131,7 +131,7 @@
             request.AddOrReplacePart("cropSize_height", "text/plain", $"{150}");
             request.AddOrReplacePart($"__{antiforgeryToken.HeaderName}", "text/plain", $"{antiforgeryToken.RequestToken}");
             var filename = file.Name;
-            var stream = new MemoryStream();
+            using var stream = new MemoryStream();
             await file.OpenReadStream(int.MaxValue).CopyToAsync(stream);
             request.AddOrReplacePart($"files[0]", "application/octet-stream", stream, filename);
             var response = await ApiClient.FileManagement.Image.PostAsync(request);

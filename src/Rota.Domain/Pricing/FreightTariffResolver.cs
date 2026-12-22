@@ -101,7 +101,7 @@ public static class FreightTariffResolver
         var quantity = QuantityFor(best.Lane.Basis, query);
         var brackets = bracketsByLane.TryGetValue(best.Lane.Id, out var found)
             ? found
-            : (IReadOnlyList<FreightBracket>)[];
+            : [];
 
         var bracket = MatchBracket(brackets, quantity);
 
@@ -122,11 +122,8 @@ public static class FreightTariffResolver
     /// </summary>
     private static int? Score(FreightLane lane, string origin, string destination, TransportMode? mode)
     {
-        if (lane.Mode is { } laneMode)
-        {
-            // Satır belirli bir moda yazılmışsa sorgu da o modu istemeli.
-            if (mode is null || mode != laneMode) return null;
-        }
+        // Satır belirli bir moda yazılmışsa sorgu da o modu istemeli.
+        if (lane.Mode is { } laneMode && mode != laneMode) return null;
 
         var originScore = lane.OriginCity == origin ? 2 : lane.IsWildcardOrigin ? 1 : 0;
         if (originScore == 0) return null;
