@@ -176,7 +176,7 @@ public static class PlacementRules
             }
 
             if (policy.NoBigOnSmall && largestBase > 0
-                && (long)dim.LengthMm * dim.WidthMm > largestBase * BigOnSmallTolerance)
+                && (double)dim.LengthMm * dim.WidthMm > largestBase * BigOnSmallTolerance)
                 return false;
 
             if (maxStackCount is { } maxCount && sameItemLevel + 1 > maxCount) return false;
@@ -455,6 +455,7 @@ public static class PlacementRules
     /// <summary>Karayolunda izin verilen azami araç yüksekliği (mm).</summary>
     public const int MaxRoadHeightMm = 4_000;
 
+    /// <summary>Yerleşimin taban kullanımını hesaplar.</summary>
     /// <param name="deckHeightMm">Kasa tabanının yerden yüksekliği; verilirse yerden ölçüler de hesaplanır.</param>
     public static FloorMetrics? ComputeFloorMetrics(
         Dimensions3D bay, IReadOnlyList<PlacedItem> placed, int? deckHeightMm = null)
@@ -562,7 +563,7 @@ public static class PlacementRules
         CargoBaySpec spec, IReadOnlyList<PlacedItem> placed)
     {
         double bayLength = spec.Bay.LengthMm;
-        if (bayLength == 0) return (0, 0, true);
+        if (spec.Bay.LengthMm == 0) return (0, 0, true);
 
         if (spec.Axles is { } axles)
         {

@@ -246,7 +246,7 @@ internal static class Dim
         IReadOnlyDictionary<string, string> labels, string? hint = null)
     {
         var body = labels.Aggregate(
-            (Expression)selector.Body,
+            selector.Body,
             (rest, pair) => Expression.Condition(
                 Expression.Equal(selector.Body, Expression.Constant(pair.Key, typeof(string))),
                 Expression.Constant(pair.Value, typeof(string)),

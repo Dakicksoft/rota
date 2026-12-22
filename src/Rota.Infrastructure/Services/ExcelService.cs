@@ -166,7 +166,7 @@ public class ExcelService : IExcelService
         }
 
         // Create a DataTable from the header row.
-        var dt = new DataTable();
+        using var dt = new DataTable();
         bool titlesInFirstRow = true;
         foreach (var cell in ws.Range(1, 1, 1, lastCellUsed).Cells())
         {

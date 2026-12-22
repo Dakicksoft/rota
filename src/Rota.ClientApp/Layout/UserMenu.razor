@@ -10,7 +10,7 @@
                 <div class="avatar-container">
                     @if (RendererInfo.Name == "WebAssembly")
                     {
-                        @if (_isOnline == false)
+                        @if (!_isOnline)
                         {
                             <div class="rotating-border @(LayoutService.IsDarkMode ? "dark-mode" : "light-mode")"></div>
                         }

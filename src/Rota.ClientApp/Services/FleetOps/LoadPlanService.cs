@@ -155,6 +155,7 @@ public sealed class WorkOrderModel
     public string? DeliveryCountry { get; set; }
 }
 
+/// <summary>İş emri ve kayıt durumu.</summary>
 /// <param name="IsSaved">Alanlar planda kayıtlı mı, yoksa araç ve seferden öneri mi.</param>
 public sealed record WorkOrderDto(WorkOrderModel WorkOrder, bool IsSaved);
 

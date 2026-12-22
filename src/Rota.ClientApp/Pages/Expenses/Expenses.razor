@@ -467,7 +467,7 @@
 
     private async Task CreateClaimAsync()
     {
-        if (string.IsNullOrWhiteSpace(_newTitle) || _newDate is null)
+        if (string.IsNullOrWhiteSpace(_newTitle) || _newDate is not { } newDate)
         {
             Snackbar.Add("Fiş başlığı ve tarihi zorunlu.", Severity.Warning);
             return;
@@ -476,7 +476,7 @@
         var lines = _newLines
             .Where(l => l.Net > 0 && !string.IsNullOrWhiteSpace(l.Description))
             .Select(l => new NewExpenseLine(
-                l.Category, l.Description, DateOnly.FromDateTime(_newDate.Value),
+                l.Category, l.Description, DateOnly.FromDateTime(newDate),
                 (long)Math.Round(l.Net * 100, MidpointRounding.AwayFromZero),
                 l.VatRate, l.DocumentKind, null, null, null))
             .ToList();

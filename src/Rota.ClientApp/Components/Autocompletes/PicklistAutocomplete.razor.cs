@@ -21,10 +21,8 @@ public class PicklistAutocomplete<T> : MudAutocomplete<string>
 
     private Task<IEnumerable<string>> SearchFunc_(string? value, CancellationToken cancellation = default)
     {
-        if (!Data.ContainsKey(Picklist))
+        if (!Data.TryGetValue(Picklist, out var list))
             return Task.FromResult(Enumerable.Empty<string>());
-
-        var list = Data[Picklist];
 
         if (string.IsNullOrEmpty(value))
             return Task.FromResult(list.AsEnumerable());

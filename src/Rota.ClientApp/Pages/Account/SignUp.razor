@@ -105,7 +105,7 @@
 
 @code {
     private bool waiting = false;
-    private SignupModel model = new();
+    private readonly SignupModel model = new();
 
     /// <summary>Formun içindeki hata satırı — VKN çakışması dahil.</summary>
     private string? _error;

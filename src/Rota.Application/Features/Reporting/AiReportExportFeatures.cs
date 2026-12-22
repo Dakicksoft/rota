@@ -135,7 +135,7 @@ internal sealed class ExportAiReportHandler(
         null => null,
         DateTime date => date.ToString("dd.MM.yyyy", Turkish),
         decimal number => number.ToString(kind == ReportValueKind.Number ? "N0" : "N2", Turkish),
-        var other => other.ToString(),
+        { } other => other.ToString(),
     };
 
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");

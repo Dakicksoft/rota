@@ -21,6 +21,7 @@ public sealed record AxleZoneLoad(int FromMm, int ToMm, double LoadKg, int MaxLo
     public bool IsOver => LoadKg > MaxLoadKg;
 }
 
+/// <summary>Aks ve bölge yüklerinin dökümü.</summary>
 /// <param name="SuggestedShiftMm">
 /// Sınır aşılmışsa, yükün bütün olarak kapıya doğru en az ne kadar kaydırılması her sınırı
 /// sağlar; böyle bir kaydırma yoksa null.

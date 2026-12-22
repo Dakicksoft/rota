@@ -8,6 +8,7 @@ using Rota.Domain.Ledger;
 
 namespace Rota.Application.Features.Ledger.CurrentAccount;
 
+/// <summary>Cari hesap ekstresinin bir satırı.</summary>
 /// <param name="Debit">Yerel para biriminde. Yabancı para belgesi çevrilmiş hâlde gelir.</param>
 /// <param name="OriginalCurrency">Belgenin kendi para birimi; yerelse null.</param>
 public sealed record StatementLineDto(

@@ -4,6 +4,7 @@ namespace Rota.ClientApp.Services.FleetOps;
 
 // ── Cari hesap ───────────────────────────────────────────────────────────────
 // Taraf tipi sunucudaki enum adıyla string olarak taşınır.
+/// <summary>Cari hesap ekstresinin bir satırı.</summary>
 /// <param name="Debit">Yerel para biriminde; yabancı para belgesi çevrilmiş gelir.</param>
 public sealed record StatementLineDto(
     DateOnly Date, string Kind, string KindLabel, string DocumentNo, string Description,
@@ -34,6 +35,7 @@ public sealed record CurrentAccountSummaryDto(
     Guid PartyId, string PartyName, string Kind, long Balance,
     long BalanceAmount, string BalanceLabel, DateOnly? LastMovementAt);
 
+/// <summary>Cari hesabın açılış bakiyesi.</summary>
 /// <param name="Amount">Kuruş, yerel para. Pozitif borç bakiye, negatif alacak bakiye.</param>
 public sealed record CurrentAccountOpeningDto(
     Guid PartyId, string Kind, long Amount, DateOnly AsOf, string? Notes);

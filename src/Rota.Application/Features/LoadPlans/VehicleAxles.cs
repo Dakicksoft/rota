@@ -33,6 +33,7 @@ public sealed record SetVehicleAxlesCommand(
     Guid VehicleId, int? MaxFrontAxleLoadKg, int? MaxRearAxleLoadKg, AxleProfile? Profile)
     : IRequest<VehicleAxlesResult>;
 
+/// <summary>Aks bilgisini kaydetme sonucu.</summary>
 /// <param name="Error">Null ise kaydedildi.</param>
 public sealed record VehicleAxlesResult(bool Found, string? Error = null);
 

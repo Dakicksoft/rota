@@ -4,6 +4,7 @@ using Rota.Domain.Enums;
 
 namespace Rota.Application.Features.ServiceRates;
 
+/// <summary>Hizmet tarifesi.</summary>
 /// <param name="CodCalculationMethod"><c>flat</c> | <c>percent</c>; yüzde tahsil edilen tutar üzerinden.</param>
 /// <param name="PeakHoursCalculationMethod"><c>flat</c> | <c>percent</c>; yüzde <b>navlun</b> üzerinden.</param>
 /// <param name="PeakHoursStart">Pencere boşsa yoğun saat ücreti her saat uygulanır.</param>

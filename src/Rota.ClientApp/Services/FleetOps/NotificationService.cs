@@ -21,6 +21,7 @@ public sealed class NotificationApiService(IHttpClientFactory httpClientFactory)
 {
     private HttpClient Http => httpClientFactory.CreateClient("apiservice");
 
+    /// <summary>Bildirimleri sayfa sayfa getirir.</summary>
     /// <param name="mine">
     /// Yalnızca oturumdaki kullanıcıya adreslenmiş bildirimler. Hangi kullanıcı olduğu
     /// sunucuda oturumdan çözülür; istemci bir kimlik göndermez.

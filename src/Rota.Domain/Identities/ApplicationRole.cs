@@ -23,6 +23,6 @@ public class ApplicationRole : IdentityRole<Guid>
     /// <summary>Yerleşik (sistem) rol mü? Öyleyse silinemez/yeniden adlandırılamaz.</summary>
     public bool IsSystem { get; set; }
 
-    public virtual ICollection<ApplicationRoleClaim> RoleClaims { get; set; }
-    public virtual ICollection<ApplicationUserRole> UserRoles { get; set; }
+    public ICollection<ApplicationRoleClaim> RoleClaims { get; set; }
+    public ICollection<ApplicationUserRole> UserRoles { get; set; }
 }

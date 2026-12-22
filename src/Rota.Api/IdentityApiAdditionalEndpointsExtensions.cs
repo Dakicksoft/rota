@@ -35,7 +35,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var emailSender = endpoints.ServiceProvider.GetRequiredService<IEmailSender<TUser>>();
-        var linkGenerator = endpoints.ServiceProvider.GetRequiredService<LinkGenerator>();
         var logger = endpoints.ServiceProvider.GetRequiredService<ILogger<IEndpointRouteBuilder>>();
         string? confirmEmailEndpointName = null;
         var routeGroup = endpoints.MapGroup("/account").WithTags("Authentication", "Account Management");
@@ -393,9 +392,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
                 return TypedResults.Unauthorized();
             }
             IdentityResult result;
-         
-            
-            var wasAlreadyConfirmed = await userManager.IsEmailConfirmedAsync(user);
             if (string.IsNullOrEmpty(changedEmail))
             {
                 result = await userManager.ConfirmEmailAsync(user, code);
@@ -467,7 +463,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
          (ClaimsPrincipal claimsPrincipal, HttpContext context, [FromBody] Enable2faRequest request) =>
         {
             var userManager = context.RequestServices.GetRequiredService<UserManager<TUser>>();
-            var urlEncoder = context.RequestServices.GetRequiredService<UrlEncoder>();
             var user = await userManager.GetUserAsync(claimsPrincipal);
             if (user is null)
             {
@@ -479,15 +474,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
                 await userManager.ResetAuthenticatorKeyAsync(user);
                 unformattedKey = await userManager.GetAuthenticatorKeyAsync(user);
             }
-            var sharedKey = FormatKey(unformattedKey!);
-            var email = await userManager.GetEmailAsync(user);
-            var authenticatorUri = string.Format(
-                CultureInfo.InvariantCulture,
-                AuthenticatorUriFormat,
-                urlEncoder.Encode(request.AppName ?? "Blazor Aspire"),  // 使用用户提供的 appName 或默认值
-                urlEncoder.Encode(email!),
-                unformattedKey);
-
             var isValid = await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, request.VerificationCode);
             if (isValid)
             {
@@ -590,7 +576,6 @@ public static class IdentityApiAdditionalEndpointsExtensions
         (ClaimsPrincipal claimsPrincipal, HttpContext context) =>
         {
             var userManager = context.RequestServices.GetRequiredService<UserManager<TUser>>();
-            var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Disable2FA");
             var user = await userManager.GetUserAsync(claimsPrincipal);
             if (user is null)
             {

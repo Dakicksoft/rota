@@ -36,7 +36,7 @@ public sealed class PdfReportServiceTests
 
         var rows = Enumerable.Range(1, rowCount)
             .Select(r => (IReadOnlyList<string?>)Enumerable.Range(1, columnCount)
-                .Select(c => (string?)$"Değer {r}-{c}").ToList())
+                .Select(string? (c) => $"Değer {r}-{c}").ToList())
             .ToList();
 
         return new PdfTable("Sefer Kârlılığı", "01.08.2026 – 31.08.2026", columns, rows);

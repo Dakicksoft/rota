@@ -15,6 +15,7 @@ public sealed record SplitPlanDto(
     double VolumeUtilizationPercent, double WeightUtilizationPercent, double TotalWeightKg,
     int UnplacedCount, DateTime? LoadingCompletedAt);
 
+/// <summary>Yükü araçlara bölmenin sonucu.</summary>
 /// <param name="LeftBehindCount">Hiçbir araca girmeyen parça; son aracın planında nedenleriyle durur.</param>
 public sealed record SplitLoadResult(IReadOnlyList<SplitPlanDto> Plans, int LeftBehindCount);
 

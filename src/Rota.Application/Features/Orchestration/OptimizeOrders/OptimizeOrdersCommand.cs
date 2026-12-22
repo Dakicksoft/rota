@@ -9,6 +9,7 @@ namespace Rota.Application.Features.Orchestration.OptimizeOrders;
 
 public sealed record ManifestSummary(Guid ManifestId, Guid DriverId, int StopCount, double TotalDistanceMeters);
 
+/// <summary>Rota iyileştirmesinin sonucu.</summary>
 /// <param name="Warnings">
 /// Engellemeyen uyarılar: zaten seferde olduğu için elenen siparişler, kapasite/ekipman
 /// uyumsuzlukları. Sevkiyatçı ekranında gösterilir — sessizce yutulmaz.

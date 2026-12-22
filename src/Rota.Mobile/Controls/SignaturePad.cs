@@ -101,7 +101,7 @@ public sealed class SignaturePad : GraphicsView
             {
                 if (stroke.Count < 2) continue;
 
-                var path = new PathF();
+                using var path = new PathF();
                 path.MoveTo(stroke[0].X, stroke[0].Y);
 
                 for (var i = 1; i < stroke.Count; i++)

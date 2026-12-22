@@ -249,8 +249,8 @@ public sealed class PayTRPaymentGateway(HttpClient httpClient, ILogger<PayTRPaym
 
         try
         {
-            using var response = await httpClient.PostAsync(
-                TokenUrl, new FormUrlEncodedContent(form), cancellationToken);
+            using var content = new FormUrlEncodedContent(form);
+            using var response = await httpClient.PostAsync(TokenUrl, content, cancellationToken);
             var payload = await response.Content.ReadAsStringAsync(cancellationToken);
 
             using var doc = JsonDocument.Parse(payload);

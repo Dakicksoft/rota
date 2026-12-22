@@ -220,7 +220,7 @@ public sealed class DriverMobileEndpointRegistrar : IEndpointRegistrar
                 {
                     null => Results.NotFound(),
                     { Success: false } failed => Results.UnprocessableEntity(new { error = failed.Error }),
-                    var ok => Results.Ok(ok),
+                    _ => Results.Ok(result),
                 };
             })
             .Produces<UpdateActivityResult>()

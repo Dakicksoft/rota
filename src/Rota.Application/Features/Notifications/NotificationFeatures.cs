@@ -22,6 +22,7 @@ public sealed record NotificationPreferenceDto(
     bool IsDefault);
 
 // ── Bildirim listesi ─────────────────────────────────────────────────────────
+/// <summary>Bildirimleri listeler.</summary>
 /// <param name="Mine">
 /// Yalnızca oturumdaki panel kullanıcısına adreslenmiş bildirimler. Çandaki rozet bunu
 /// kullanır: bildirim merkezi bir denetim kaydıdır (şirketin müşteriye ne gönderdiği orada

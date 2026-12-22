@@ -26,12 +26,12 @@ public sealed class ChatClientSmokeTests
     {
         // Test ikilisinden çözüm köküne çık: bin/Debug/net10.0 → tests/Rota.Tests → kök.
         var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Rota.slnx")))
+        while (directory is not null && !File.Exists(Path.Join(directory.FullName, "Rota.slnx")))
             directory = directory.Parent;
 
         Assert.That(directory, Is.Not.Null, "Rota.slnx bulunamadı — çözüm kökü tespit edilemedi.");
 
-        var path = Path.Combine(directory!.FullName, "src", "Rota.Api", "appsettings.json");
+        var path = Path.Join(directory!.FullName, "src", "Rota.Api", "appsettings.json");
         Assert.That(File.Exists(path), $"appsettings.json bulunamadı: {path}");
 
         return AiOptions.Read(new ConfigurationBuilder().AddJsonFile(path).Build());

@@ -90,10 +90,10 @@
                     @* Rapor sonucu turdan bağımsız tutuluyor: turlar sunucudan tazeleniyor ve
                        yapılandırılmış sonuç o yoldan geri gelmiyor. Panelde dar bir alan var,
                        bu yüzden yalnız grafik gösterilip tablo tam ekrana bırakılıyor. *@
-                    @if (_report is { Success: true, } report)
+                    @if (_report is { Success: true })
                     {
                         <MudPaper Outlined="true" Elevation="0" Class="pa-2 mb-2">
-                            <ReportView Result="report" ShowTable="false" Height="180px" />
+                            <ReportView Result="_report" ShowTable="false" Height="180px" />
                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.OpenInFull" FullWidth="true"
                                        OnClick="OpenInReports">Tam ekranda aç</MudButton>

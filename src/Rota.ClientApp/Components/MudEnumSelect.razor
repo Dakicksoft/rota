@@ -58,23 +58,6 @@
         return attributes.Length > 0 ? attributes[0].Description : val!.ToString()!;
     }
 
-    private T SetFlag<T>(T flag, bool set)
-    {
-        var value = Value as Enum;
-
-        var underlyingType = Enum.GetUnderlyingType(EnumOrUnderlyingType!);
-
-        // note: AsInt mean: math integer vs enum (not the c# int type)
-        dynamic valueAsInt = Convert.ChangeType(value!, underlyingType);
-        dynamic flagAsInt = Convert.ChangeType(flag!, underlyingType);
-        if (set)
-            valueAsInt |= flagAsInt;
-        else
-            valueAsInt &= ~flagAsInt;
-
-        return (T)valueAsInt;
-    }
-
     private void Setup()
     {
         if (ChildContent == null)

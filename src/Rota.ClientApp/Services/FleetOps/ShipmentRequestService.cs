@@ -19,6 +19,7 @@ public sealed class ShipmentRequestService(IHttpClientFactory httpClientFactory)
 {
     private HttpClient Http => httpClientFactory.CreateClient("apiservice");
 
+    /// <summary>Müşteri taleplerini sayfa sayfa getirir.</summary>
     /// <param name="status">Boş bırakılırsa tüm durumlar döner.</param>
     public async Task<PagedRequests?> GetAsync(string? status = "Pending", int page = 1, CancellationToken ct = default)
     {

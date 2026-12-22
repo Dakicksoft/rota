@@ -78,6 +78,7 @@ public static class CreditPolicy
     /// </summary>
     public const int OverdueApprovalDays = 14;
 
+    /// <summary>Yeni işin müşterinin kredi durumuna göre alınıp alınamayacağını değerlendirir.</summary>
     /// <param name="creditLimit">Müşterinin limiti; null ise limitsiz.</param>
     /// <param name="newOrderAmount">Alınmak istenen yeni işin tutarı (kuruş).</param>
     public static CreditCheckResult Evaluate(

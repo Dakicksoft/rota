@@ -64,12 +64,15 @@ public sealed class BenchmarkScenarioTests
     private static int BlockedCount(IReadOnlyList<PlacedItem> placed)
     {
         static bool Lap(int a, int al, int b, int bl) => Math.Min(a + al, b + bl) - Math.Max(a, b) > 0;
-        static bool InWay(PlacedItem a, PlacedItem b) =>
-            Lap(a.Position.Y, a.OrientedDimensions.WidthMm, b.Position.Y, b.OrientedDimensions.WidthMm)
-            && ((a.Position.X >= b.Position.X + b.OrientedDimensions.LengthMm
-                 && Lap(a.Position.Z, a.OrientedDimensions.HeightMm, b.Position.Z, b.OrientedDimensions.HeightMm))
-                || (a.Position.Z >= b.Position.Z + b.OrientedDimensions.HeightMm
-                    && Lap(a.Position.X, a.OrientedDimensions.LengthMm, b.Position.X, b.OrientedDimensions.LengthMm)));
+        static bool SameLane(PlacedItem a, PlacedItem b) =>
+            Lap(a.Position.Y, a.OrientedDimensions.WidthMm, b.Position.Y, b.OrientedDimensions.WidthMm);
+        static bool InFront(PlacedItem a, PlacedItem b) =>
+            a.Position.X >= b.Position.X + b.OrientedDimensions.LengthMm
+            && Lap(a.Position.Z, a.OrientedDimensions.HeightMm, b.Position.Z, b.OrientedDimensions.HeightMm);
+        static bool OnTop(PlacedItem a, PlacedItem b) =>
+            a.Position.Z >= b.Position.Z + b.OrientedDimensions.HeightMm
+            && Lap(a.Position.X, a.OrientedDimensions.LengthMm, b.Position.X, b.OrientedDimensions.LengthMm);
+        static bool InWay(PlacedItem a, PlacedItem b) => SameLane(a, b) && (InFront(a, b) || OnTop(a, b));
 
         return placed.Count(b => placed.Any(a => a.DeliverySequence > b.DeliverySequence && InWay(a, b)));
     }
