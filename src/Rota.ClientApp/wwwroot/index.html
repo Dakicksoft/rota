@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Basic SEO -->
+    <meta name="description" content="Rota — lojistik operasyon sistemi. Sipariş, filo, sevkiyat, mağaza ve muhasebe tek yerde. Her yük, doğru rotada." />
+    <meta name="keywords" content="lojistik yazılımı, filo yönetimi, sevkiyat, rota optimizasyonu, yük planlama, kargo takip, Blazor, .NET 10" />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="Muhammet Şahin" />
+
+    <!-- Social Media (Open Graph) -->
+    <meta property="og:title" content="Rota — Lojistik Operasyon Sistemi" />
+    <meta property="og:description" content="Sipariş oluştur, sürücü ata, canlı takip et, teslim al. Yük planlamadan e-faturaya kadar tek platform." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://app.rota.solutions/" />
+    <meta property="og:image" content="https://app.rota.solutions/icon-512.png" />
+    <meta property="og:site_name" content="Rota" />
+    <meta property="og:locale" content="tr_TR" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rota — Lojistik Operasyon Sistemi" />
+    <meta name="twitter:description" content="Her yük, doğru rotada. Sipariş, filo ve sevkiyat yönetimi." />
+    <meta name="twitter:image" content="https://app.rota.solutions/icon-512.png" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+        {
+          "@@context": "https://schema.org",
+          "@@type": "SoftwareApplication",
+          "name": "Rota",
+          "author": {
+            "@@type": "Person",
+            "name": "Muhammet Şahin"
+          },
+          "applicationCategory": "BusinessApplication",
+          "description": "Lojistik operasyon sistemi: sipariş, filo, sevkiyat, yük planlama ve muhasebe.",
+          "url": "https://app.rota.solutions/",
+          "inLanguage": "tr-TR",
+          "runtimePlatform": ".NET 10"
+        }
+    </script>
+
+    <title>Rota — Lojistik Operasyon Sistemi</title>
+    <base href="/" />
+
+    <!-- Geist — arayüz yazı tipi; Geist Mono — plaka, takip no, tutar gibi kodlar.
+         Dosyalar UiKit'te (_content/Rota.UiKit/fonts), @font-face app.css'te.
+         Preload: ilk boyamada sistem fontundan Geist'e atlama görünmesin. -->
+    <link rel="preload" href="_content/Rota.UiKit/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+
+    <link rel="stylesheet" href="_content/Rota.UiKit/css/app.css" />
+    <!-- Mobil tarayıcı çubuğunu marka rengine boyar. -->
+    <meta name="theme-color" content="#14375F" />
+
+    <!-- Marka ikonları: SVG'yi destekleyen tarayıcılar vektörü, diğerleri PNG/ICO'yu kullanır. -->
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link href="manifest.webmanifest" rel="manifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+
+</head>
+
+<body>
+    <div id="app">
+        <div class="site-logo">
+            <figure id="logo">
+                <!-- Rota amblemi: güzergâh kendini çizer, varış noktası nabız atar.
+                     Saf SVG/SMIL animasyon — harici animasyon kütüphanesi gerektirmez. -->
+                <svg width="100%" height="100%" viewBox="0 0 48 48" fill="none" role="img" aria-label="Rota">
+                    <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                          stroke="#14375F" stroke-width="3.6" stroke-linecap="round"
+                          stroke-dasharray="62" stroke-dashoffset="62">
+                        <animate attributeName="stroke-dashoffset" values="62;0;0;62"
+                                 keyTimes="0;0.45;0.85;1" dur="3.2s" repeatCount="indefinite"/>
+                    </path>
+                    <circle cx="34" cy="14" r="4.4" fill="#F59E0B" opacity="0">
+                        <animate attributeName="opacity" values="0;0;1;1;0"
+                                 keyTimes="0;0.42;0.5;0.85;1" dur="3.2s" repeatCount="indefinite"/>
+                        <animate attributeName="r" values="4.4;5.2;4.4"
+                                 keyTimes="0;0.5;1" dur="1.6s" begin="1.5s" repeatCount="indefinite"/>
+                    </circle>
+                </svg>
+            </figure>
+            <div class="site-title">
+                <div id="logo-text" class="site-title-text">
+                    <span class="brand">R</span><span class="brand">o</span><span class="brand">t</span><span class="brand">a</span><span class="highlight">.</span>
+                    <p>Yükleniyor ...</p>
+                    <div class="progress">
+                        <div id="progressbar" class="progress-bar progress-bar-striped active" role="progressbar" style="width: var(--blazor-load-percentage, 0%)"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+
+            .progress {
+                width: 100%;
+                height: 4px;
+                background-color: rgba(20, 55, 95, 0.12);
+                border-radius: 2px;
+                overflow: hidden;
+                margin-top: 6px;
+                margin-bottom: 0;
+                position: relative;
+            }
+
+            .progress-bar {
+                height: 100%;
+                background: linear-gradient(90deg, #14375F, #1E4E85);
+                transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+                border-radius: 2px;
+            }
+
+            .progress-bar-striped {
+                background-image: linear-gradient(
+                    45deg,
+                    rgba(255, 255, 255, 0.18) 25%,
+                    transparent 25%,
+                    transparent 50%,
+                    rgba(255, 255, 255, 0.18) 50%,
+                    rgba(255, 255, 255, 0.18) 75%,
+                    transparent 75%,
+                    transparent
+                );
+                background-size: 1rem 1rem;
+            }
+
+            .progress-bar-striped.active {
+                animation: progress-bar-stripes 0.8s linear infinite;
+            }
+
+            @keyframes progress-bar-stripes {
+                from { background-position: 1rem 0; }
+                to   { background-position: 0 0; }
+            }
+
+            body {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                min-height: 100vh;
+                font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                background-color: #F7F9FC;
+                color: #0F1E33;
+            }
+
+            .site-logo {
+                display: flex;
+                align-items: center;
+                transform: translateZ(0);
+            }
+
+            [id="logo"] {
+                position: relative;
+                flex: 0 0 3.75rem;
+                width: 3.75rem;
+                z-index: 2;
+            }
+
+            [id="logo"] polygon {
+                transform-origin: 50%;
+            }
+
+            [id="logo"] circle {
+                transform-origin: 60% 60%;
+            }
+
+            .site-title {
+                position: relative;
+                overflow: hidden;
+                margin-left: -1.5rem;
+                z-index: 1;
+                transform: translateZ(0);
+            }
+
+            .site-title-text {
+                padding: 0.25rem 0.375rem 0.25rem 1.75rem;
+                color: #0F1E33;
+                font-size: 2rem;
+                font-weight: 700;
+                letter-spacing: -0.03em;
+            }
+
+            .site-title-text span {
+                display: inline-block;
+                color: #0F1E33;
+                opacity: 0;
+            }
+
+            .site-title-text span.highlight {
+                color: #F59E0B;
+            }
+
+            .site-title-text p {
+                font-size: 0.75rem;
+                font-weight: 500;
+                color: #5A6B82;
+                letter-spacing: 0.04em;
+                text-transform: uppercase;
+                padding-bottom: 0.25rem;
+                margin-bottom: 0;
+            }
+        </style>
+        <script>
+            // Amblem artık kendi SVG/SMIL animasyonunu çalıştırıyor (halkalar döner, sinyal
+            // noktası nabız atar). Burada yalnızca marka yazısı ve ilerleme çubuğu belirir.
+            const logoIntro = anime.timeline({ autoplay: true, delay: 150 });
+
+            logoIntro.add({
+                targets: '#logo',
+                scale: [0.85, 1],
+                opacity: [0, 1],
+                easing: 'easeOutElastic(1, 0.75)',
+                duration: 800
+            }).add({
+                targets: '#logo-text span',
+                opacity: [0, 1],
+                translateX: ['-1.2em', 0],
+                easing: 'easeOutExpo',
+                duration: 280,
+                offset: '-=400',
+                delay: anime.stagger(70)
+            }).add({
+                targets: '#logo-text p',
+                opacity: [0, 1],
+                translateY: ['0.5em', 0],
+                easing: 'easeOutExpo',
+                duration: 200
+            }).add({
+                targets: '#logo-text .progress',
+                opacity: [0, 1],
+                scaleX: [0.6, 1],
+                easing: 'easeOutExpo',
+                duration: 200
+            });
+        </script>
+    </div>
+
+    <div id="blazor-error-ui">
+        Beklenmeyen bir hata oluştu.
+        <a href="." class="reload">Yenile</a>
+        <span class="dismiss">×</span>
+    </div>
+    <script src="_framework/blazor.webassembly.js" ></script>
+    <script>
+        navigator.serviceWorker.register('service-worker.js');
+
+    </script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="js/onlinestatus.js"></script>
+    <script src="js/indexeddbstorage.js"></script>
+    <script src="js/downloadfile.js"></script>
+    <script src="js/commandpalette.js"></script>
+    <script src="js/opsmap.js"></script>
+    <script src="js/loadplan3d-vehicles.js"></script>
+    <script src="js/loadplan3d.js"></script>
+    <script>
+        window.displayModeInterop = {
+            getDisplayMode: function () {
+                if (window.matchMedia('(display-mode: standalone)').matches) return 'standalone';
+                if (window.matchMedia('(display-mode: fullscreen)').matches) return 'fullscreen';
+                if (window.matchMedia('(display-mode: minimal-ui)').matches) return 'minimal-ui';
+                return 'browser';
+            }
+        };
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,89 @@
+@page "/order-received/{TrackingCode}"
+@page "/{StoreSlug}/order-received/{TrackingCode}"
+@inject CheckoutService Api
+@inject NavigationManager Navigation
+@inject StoreOptions Store
+
+<PageTitle>Siparişiniz alındı</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="pb-10">
+    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-6 mt-4">
+        <MudStack Spacing="4" AlignItems="AlignItems.Center">
+            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success"
+                     Style="font-size:4rem" aria-hidden="true" />
+
+            <MudStack Spacing="1" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.h5" Align="Align.Center">Siparişiniz alındı</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" Align="Align.Center">
+                    Hazırlanmaya başlandığında bilgilendirileceksiniz.
+                </MudText>
+            </MudStack>
+
+            @* Takip numarası siparişi bulmanın tek yolu — kopyalanabilir ve seçilebilir
+               olması gerekiyor, ekran görüntüsünden okumak zorunda kalmamalı. *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-3" Style="width:100%">
+                <MudStack Spacing="1" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Takip numaranız</MudText>
+                    <MudText Typo="Typo.h6" Style="user-select:all;letter-spacing:.05em">
+                        @TrackingCode
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+
+            @if (_loading)
+            {
+                <ContentLoader Variant="LoaderVariant.Table" Rows="2" />
+            }
+            else if (_tracking is { History.Count: > 0 })
+            {
+                <MudTimeline TimelinePosition="TimelinePosition.Start" Class="align-self-stretch">
+                    @foreach (var step in _tracking.History)
+                    {
+                        <MudTimelineItem Color="@(step.Complete ? Color.Success : Color.Default)"
+                                         Size="Size.Small">
+                            <MudStack Spacing="0">
+                                <MudText Typo="Typo.body2" Class="font-weight-medium">@step.Status</MudText>
+                                @if (!string.IsNullOrWhiteSpace(step.Details))
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@step.Details</MudText>
+                                }
+                                @if (step.At is { } at)
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                    </MudText>
+                                }
+                            </MudStack>
+                        </MudTimelineItem>
+                    }
+                </MudTimeline>
+            }
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       OnClick="@(() => Navigation.NavigateTo(Store.Url("")))">
+                Alışverişe devam et
+            </MudButton>
+        </MudStack>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    [Parameter] public string TrackingCode { get; set; } = "";
+
+    private OrderTrackingDto? _tracking;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _tracking = await Api.GetTrackingAsync(TrackingCode);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

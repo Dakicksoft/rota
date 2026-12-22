@@ -1,0 +1,91 @@
+﻿@page "/account/confirm-email-change"
+@using System.ComponentModel.DataAnnotations
+@using System.Text.Json
+<PageTitle>E-posta değişikliğini onayla</PageTitle>
+<div class="auth-form">
+    <MudText Typo="Typo.h5" Class="auth-form-title">E-posta değişikliğini onayla</MudText>
+    <div class="d-flex flex-column gap-2">
+        @if (string.IsNullOrEmpty(message))
+        {
+            <EditForm Model="@model" OnValidSubmit="OnValidSubmit">
+                <DataAnnotationsValidator />
+                <div class="d-flex flex-column gap-2">
+                    <MudText>E-posta adresinizi <b>@model.NewEmail</b> olarak değiştirmeyi onaylamak için şifrenizi girin.</MudText>
+                    <MudTextField InputType="InputType.Password" Label="Şifre" @bind-Value="model.Password" For="@(() => model.Password)" ShrinkLabel="true" Immediate="true"></MudTextField>
+                    <MudButton ButtonType="ButtonType.Submit" FullWidth="true" Variant="Variant.Filled" Color="Color.Primary">Değişikliği Onayla</MudButton>
+                </div>
+            </EditForm>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Error">@message</MudAlert>
+        }
+    </div>
+</div>
+@code {
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "userId")]
+    public string? UserId { get; set; }
+    [SupplyParameterFromQuery(Name = "changedEmail")]
+    public string? ChangedEmail { get; set; }
+    private EmailChangeConfirmModel model = new();
+    private string? message;
+    protected override void OnInitialized()
+    {
+        if (string.IsNullOrEmpty(Code))
+        {
+            message = "Bu bağlantı eksik veya bozuk görünüyor. E-postanızdaki bağlantıya tekrar tıklayın.";
+        }
+        else
+        {
+            try
+            {
+                
+            }
+            catch (Exception e)
+            {
+                message = e.Message;
+                Logger.LogError(e, e.Message);
+            }
+        }
+    }
+     
+    
+
+    private async Task OnValidSubmit(EditContext context)
+    {
+        try
+        {
+            // await PocketbaseClient.Auth.User.ConfirmEmailChangeAsync(model.EmailChangeResetToken, model.Password);
+            // var result = await PocketbaseClient.Sdk.User.AuthenticateWithPasswordAsync(model.NewEmail, model.Password);
+            // if (result?.Record?.Verified ?? false)
+            // {
+            //     StateHasChanged();
+            // }
+            // else
+            // {
+            //     Snackbar.Add(L["Your account is not verified. Please check your email for the verification link."], Severity.Error);
+            // }
+           
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, e.Message);
+            Snackbar.Add("E-posta değişikliğiniz şu an onaylanamadı. Birazdan tekrar deneyin.", Severity.Error);
+        }
+    }
+
+    public class EmailChangeConfirmModel
+    {
+        [Required]
+        public string EmailChangeResetToken { get; set; } = string.Empty;
+        public string NewEmail { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Şifrenizi girin.")]
+        [StringLength(30, ErrorMessage = "Şifre 8 ile 30 karakter arasında olmalı.", MinimumLength = 8)]
+        [RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$",
+            ErrorMessage = "Şifre en az 8 karakter olmalı; bir büyük harf, bir küçük harf, bir rakam ve bir özel karakter (örn. !, ?, *) içermeli.")]
+        public string Password { get; set; } = string.Empty;
+       
+    }
+}

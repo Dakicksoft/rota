@@ -1,0 +1,57 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <RootNamespace>Rota.Api</RootNamespace>
+        <AssemblyName>Rota.Api</AssemblyName>
+        <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+        <UserSecretsId>rota-api</UserSecretsId>
+
+    </PropertyGroup>
+    <PropertyGroup>
+        <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)</OpenApiDocumentsDirectory>
+        <!-- Bu hedef, şemayı üretmek için uygulamayı gerçekten çalıştırır (DB migration dahil) —
+             Docker/CI build ortamlarında veritabanına erişim olmadığından build'i kırar.
+             Rota.Api.json'u güncellemek gerektiğinde yerelde
+             `dotnet build /p:OpenApiGenerateDocumentsOnBuild=true` ile elle üretilebilir. -->
+        <OpenApiGenerateDocumentsOnBuild>false</OpenApiGenerateDocumentsOnBuild>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Bogus" Version="35.6.5" />
+        <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
+        <!-- Dolaylı gelen açıklı sürümü yükseltir (GHSA-jhxf-6qff-p2jg). -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+        <PackageReference Include="Microsoft.OpenApi" Version="2.13.0" />
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+        <PackageReference Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.16">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.16">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+        <PackageReference Include="Scalar.AspNetCore" Version="3.5.2" />
+        <PackageReference Include="Scrutor" Version="7.0.0" />
+
+        <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\Rota.ServiceDefaults\Rota.ServiceDefaults.csproj" />
+        <ProjectReference Include="..\Migrators\Migrators.PostgreSQL\Migrators.PostgreSQL.csproj" />
+
+    </ItemGroup>
+    <ItemGroup>
+      <Content Include="..\..\.dockerignore">
+        <Link>.dockerignore</Link>
+      </Content>
+    </ItemGroup>
+    <ItemGroup>
+      <Folder Include="log\" />
+    </ItemGroup>
+
+</Project>

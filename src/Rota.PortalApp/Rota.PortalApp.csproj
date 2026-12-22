@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+    <!--
+        Kurumsal müşteri portalı.
+
+        Yük taşıtan müşterinin kendi sevkiyatlarını izlediği, belgelerine ulaştığı ve
+        yeni taşıma talebi girdiği uygulama. Konsoldan (Rota.ClientApp) ve e-ticaret
+        vitrininden ayrı bir uygulama: kitlesi, markası ve dağıtım adresi farklı, ve
+        ödeme akışındaki bir hata sevkiyat takibini düşürmemeli.
+
+        Ortak olan tek şey tasarım sistemi (Rota.UiKit) ve kimlik doğrulama sözleşmesi
+        (/portal/v1/auth). Kimlik konsol kullanıcılarından tamamen ayrı: müşteriler
+        CustomerAccount üzerinden giriyor, ApplicationUser üzerinden değil.
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <RootNamespace>Rota.PortalApp</RootNamespace>
+        <AssemblyName>Rota.PortalApp</AssemblyName>
+        <BlazorWebAssemblyLoadAllGlobalizationData>true</BlazorWebAssemblyLoadAllGlobalizationData>
+        <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Rota.UiKit\Rota.UiKit.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.16" PrivateAssets="all" />
+        <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
+        <PackageReference Include="Blazored.LocalStorage" Version="4.5.0" />
+        <PackageReference Include="MudBlazor" Version="9.16.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Content Include="..\..\.dockerignore">
+        <Link>.dockerignore</Link>
+      </Content>
+    </ItemGroup>
+
+</Project>

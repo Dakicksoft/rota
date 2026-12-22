@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Görev detayı.
+
+    Sürücü buraya adresi okumak, müşteriyi aramak ve işi bir adım ileri taşımak için
+    giriyor. Eylem düğmeleri en altta ve büyük: telefon tek elle tutuluyor, başparmak
+    ekranın üst yarısına zor yetişiyor.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Rota.Mobile.Pages.TaskDetailPage"
+             Title="Görev">
+
+    <!-- Root: iPad'de yatay dolgusu kod arkasından büyütülüyor (WideScreen). -->
+    <Grid x:Name="Root" RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Spacing="12" Padding="16,12,16,16">
+
+                <!-- ── Başlık ─────────────────────────────────────────── -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                <Label x:Name="PublicIdLabel" Style="{StaticResource SectionTitle}" FontFamily="GeistMono" />
+                                <Label x:Name="ScheduleLabel" Style="{StaticResource Caption}" />
+                            </VerticalStackLayout>
+
+                            <Border Grid.Column="1" x:Name="StatusChip" Padding="12,5"
+                                    StrokeShape="RoundRectangle 9" StrokeThickness="0"
+                                    VerticalOptions="Start">
+                                <Label x:Name="StatusChipLabel" FontSize="12"
+                                       FontFamily="GeistSemibold"
+                                       TextColor="{StaticResource White}" />
+                            </Border>
+                        </Grid>
+
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ── Adresler ───────────────────────────────────────── -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="16">
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="ALIM" Style="{StaticResource FieldLabel}" />
+                            <Label x:Name="PickupLabel" FontSize="15" />
+                        </VerticalStackLayout>
+
+                        <BoxView HeightRequest="1" />
+
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="TESLİM" Style="{StaticResource FieldLabel}" />
+                            <Label x:Name="DropoffLabel" FontSize="15" />
+                        </VerticalStackLayout>
+
+                        <!-- Navigasyon yalnızca koordinat varsa: adresi haritada
+                             bulamayan bir düğme, sürücüyü yolun kenarında bırakırdı. -->
+                        <Button x:Name="NavigateButton" Text="Haritada aç"
+                                Style="{StaticResource OutlineButton}"
+                                IsVisible="False" Clicked="OnNavigateClicked" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ── Müşteri ────────────────────────────────────────── -->
+                <Border x:Name="CustomerCard" Style="{StaticResource Card}" IsVisible="False">
+                    <VerticalStackLayout Spacing="12">
+                        <VerticalStackLayout Spacing="5">
+                            <Label Text="MÜŞTERİ" Style="{StaticResource FieldLabel}" />
+                            <Label x:Name="CustomerLabel" FontSize="15" />
+                        </VerticalStackLayout>
+
+                        <Button x:Name="CallButton" Text="Ara"
+                                Style="{StaticResource OutlineButton}"
+                                IsVisible="False" Clicked="OnCallClicked" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ── Yük ────────────────────────────────────────────── -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="YÜK" Style="{StaticResource FieldLabel}" />
+                        <Label x:Name="ParcelLabel" FontSize="15" />
+                        <Label x:Name="PodLabel" Style="{StaticResource Caption}" IsVisible="False" />
+
+                        <!-- Barkod her durumda açık: sürücü yüklerken de teslim ederken
+                             de parçaları doğruluyor. -->
+                        <Button Text="Barkod okut"
+                                Style="{StaticResource OutlineButton}"
+                                Clicked="OnScanClicked" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ── Not ────────────────────────────────────────────── -->
+                <Border x:Name="NotesCard" Style="{StaticResource Card}" IsVisible="False">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="NOT" Style="{StaticResource FieldLabel}" />
+                        <Label x:Name="NotesLabel" FontSize="15" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border x:Name="ErrorPanel" IsVisible="False"
+                        BackgroundColor="{StaticResource Error}"
+                        Stroke="Transparent" Padding="14" StrokeShape="RoundRectangle 12">
+                    <Label x:Name="ErrorLabel" TextColor="{StaticResource White}" FontSize="14" />
+                </Border>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- ── Eylemler ───────────────────────────────────────────────── -->
+        <!-- Hangi düğmelerin görüneceğini sunucu söylüyor (NextActivities). Telefon
+             siparişin akışını bilmiyor; kendi listesini uydursaydı sürücü, sunucunun
+             reddedeceği bir düğmeye basardı. -->
+        <Border Grid.Row="1" Padding="16,12,16,16" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <VerticalStackLayout x:Name="ActionStack" Spacing="10" />
+        </Border>
+    </Grid>
+</ContentPage>

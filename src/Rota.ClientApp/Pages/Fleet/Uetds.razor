@@ -1,0 +1,217 @@
+@page "/fleet/uetds"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject UetdsClientService UetdsApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>U-ETDS Bildirimleri</PageTitle>
+
+<PageShell Title="U-ETDS Eşya Bildirimi" Description="Yetki belgeli taşımacı her eşya taşımasını hareketten önce Ulaştırma Bakanlığı'na bildirmek zorunda. Bildirmemenin idari para cezası ve yetki belgesi uyarı puanı var; puan birikince belge askıya alınır ve şirket taşıma yapamaz. Bildirim iki adım: bakanlıkta sefer açılır, sonra bildirim sonlandırılır — sonlandırılmamış bildirim yapılmış sayılmaz.">
+    <ChildContent>
+    @if (_board is { } board)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Onaylandı" Value="@board.Confirmed" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Bekliyor" Value="@board.Pending" ValueColor="@(board.Pending > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Başarısız" Value="@board.Failed" ValueColor="@(board.Failed > 0 ? Color.Error : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Gecikmiş bildirim" Value="@board.Late" ValueColor="@(board.Late > 0 ? Color.Error : Color.Default)" />
+            </MudItem>
+        </MudGrid>
+    }
+
+    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudSelect T="string" @bind-Value="_status" @bind-Value:after="LoadAsync" Label="Durum"
+                   Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Style="max-width:200px" Clearable="true">
+            <MudSelectItem T="string" Value="@("Kuyrukta")">Kuyrukta</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Gonderildi")">Gönderildi</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Onaylandi")">Onaylandı</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Basarisiz")">Başarısız</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Taslak")">Taslak</MudSelectItem>
+        </MudSelect>
+        <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="ProcessAsync">
+            Kuyruğu şimdi işlet
+        </MudButton>
+    </MudStack>
+
+    <MudPaper Outlined="true" Elevation="0">
+        <MudTable Breakpoint="Breakpoint.Md" Items="_rows" Dense="true" Hover="true" Loading="_busy" Elevation="0"
+                  RowClassFunc="@((row, _) => row.IsLate && row.Status != "Onaylandi" ? "mud-error-text" : "")">
+            <HeaderContent>
+                <MudTh>Sefer</MudTh>
+                <MudTh>Araç</MudTh>
+                <MudTh>Sürücü</MudTh>
+                <MudTh>Hareket</MudTh>
+                <MudTh Style="text-align:right">Yük</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Referans</MudTh>
+                <MudTh Style="text-align:right">İşlem</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Sefer">@context.ManifestNumber</MudTd>
+                <MudTd DataLabel="Araç">
+                    @context.PlateNumber
+                    @if (!string.IsNullOrWhiteSpace(context.TrailerPlate))
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary"> / @context.TrailerPlate</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Sürücü">@context.DriverName</MudTd>
+                <MudTd DataLabel="Hareket">
+                    @(context.DepartureAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—")
+                    @if (context.IsLate && context.Status != "Onaylandi")
+                    {
+                        <MudTooltip Text="Bildirim hareketten sonra yapılıyor; geç bildirim de cezalıdır.">
+                            <MudIcon Icon="@Icons.Material.Filled.Warning" Size="Size.Small" Color="Color.Error" />
+                        </MudTooltip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Yük" Style="text-align:right">
+                    @context.LoadCount adet · @context.TotalWeightKg.ToString("N0") kg
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="StatusColor(context.Status)">@context.StatusLabel</MudChip>
+                    @if (context.Missing.Count > 0)
+                    {
+                        <MudTooltip Text="@string.Join(" · ", context.Missing)">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">
+                                @context.Missing.Count eksik
+                            </MudChip>
+                        </MudTooltip>
+                    }
+                    @if (context.Error is { } err)
+                    {
+                        <MudTooltip Text="@err">
+                            <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" Color="Color.Error" />
+                        </MudTooltip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Referans">
+                    @if (context.SeferReferansNo is { } referans)
+                    {
+                        <MudText Typo="Typo.caption">@referans</MudText>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(context.TakipNo))
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Takip: @context.TakipNo</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="İşlem" Style="text-align:right">
+                    @if (context.Status is "Basarisiz" or "Taslak")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick="() => RequeueAsync(context)">Yeniden dene</MudButton>
+                    }
+                    @if (context.Status is not ("IptalEdildi" or "Onaylandi"))
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   OnClick="() => CancelAsync(context)">İptal</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private string? _status;
+    private bool _busy;
+    private UetdsBoardDto? _board;
+    private List<UetdsNotificationDto> _rows = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        try
+        {
+            _board = await UetdsApi.GetBoardAsync(_status);
+            _rows = _board?.Notifications ?? [];
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ProcessAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await UetdsApi.ProcessAsync();
+
+            if (result is null) { Snackbar.Add("Kuyruk işlenemedi.", Severity.Error); return; }
+
+            Snackbar.Add(
+                $"{result.Processed} bildirim işlendi: {result.Sent} sefer açıldı, "
+                + $"{result.Confirmed} sonlandırıldı, {result.Failed} başarısız.",
+                result.Failed > 0 ? Severity.Warning : Severity.Success);
+
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RequeueAsync(UetdsNotificationDto row)
+    {
+        var error = await UetdsApi.RequeueAsync(row.Id);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Bildirim kuyruğa alındı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task CancelAsync(UetdsNotificationDto row)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Bildirimi iptal et",
+            Message = row.SeferReferansNo is null
+                ? "Bildirim henüz bakanlığa gitmedi; yalnızca yerel kayıt iptal edilecek."
+                : $"Bakanlıktaki {row.SeferReferansNo} referanslı sefer iptal edilecek. "
+                  + "Taşıma gerçekten yapılmadıysa iptal zorunludur.",
+            YesText = "İptal et",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await UetdsApi.CancelAsync(row.ManifestId, "Panelden iptal edildi.");
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Bildirim iptal edildi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Onaylandi" => Color.Success,
+        "Gonderildi" => Color.Info,
+        "Kuyrukta" => Color.Warning,
+        "Basarisiz" => Color.Error,
+        "IptalEdildi" => Color.Default,
+        _ => Color.Default,
+    };
+}

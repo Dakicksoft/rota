@@ -1,0 +1,234 @@
+﻿@page "/account/signin"
+@inject ISignInManagement SignInManagement
+@using System.ComponentModel.DataAnnotations
+@using Rota.ClientApp.Services.Identity
+
+<PageTitle>Giriş yap</PageTitle>
+<div class="auth-form">
+    <div>
+        <MudText Typo="Typo.h5" Class="auth-form-title">
+            @(RequiresTwoFactor ? "İki adımlı doğrulama" : "Giriş yap")
+        </MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            @(RequiresTwoFactor
+                ? "Doğrulama uygulamanızdaki 6 haneli kodu girin."
+                : "Lojistik operasyon sisteminize devam edin.")
+        </MudText>
+    </div>
+
+    @if (_error is { } error)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1"
+                  ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+            @error
+        </MudAlert>
+    }
+
+    <EditForm Model="@model" OnValidSubmit="OnValidSubmit">
+        <DataAnnotationsValidator />
+        <div class="d-flex flex-column gap-3">
+            @if (RequiresTwoFactor)
+            {
+               
+                <MudTextField @bind-Value="model.TwoFactorCode" For="@(() => model.TwoFactorCode)"
+                              Label="6 haneli kod" Placeholder="123456"
+                              Required="true" RequiredError="Doğrulama kodunu girin."
+                              UserAttributes="@TwoFactorAttributes" />
+
+                @* Geri dönüş yolu: kod ekranına düşen kullanıcı eskiden burada kilitli
+                   kalıyor, çıkmak için sayfayı yenilemek zorundaydı. *@
+                <MudButton Variant="Variant.Text" Size="Size.Small" Class="align-self-start"
+                           StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="BackToCredentials">
+                    Farklı bir hesapla giriş yap
+                </MudButton>
+            }
+            else
+            {
+               
+                <MudTextField @bind-Value="model.Username" For="@(() => model.Username)"
+                              Label="E-posta" Placeholder="ornek@eposta.com"
+                              InputType="InputType.Email"
+                              Required="true" RequiredError="E-posta adresinizi girin."
+                              UserAttributes="@UsernameAttributes" />
+
+                <PasswordInput Field="@(() => model.Password)" @bind-Value="@model.Password" Label="Şifre"
+                               RequiredError="Şifrenizi girin." Immediate="false"
+                               Autocomplete="current-password" />
+
+                <div class="d-flex flex-row align-center justify-space-between">
+                    <MudCheckBox T="bool" @bind-Value="model.RememberMe" Color="Color.Default" Dense="true">
+                        Beni hatırla
+                    </MudCheckBox>
+                    <MudLink Href="/account/forgetpassword" Typo="Typo.body2">Şifremi unuttum</MudLink>
+                </div>
+            }
+
+            <MudButton ButtonType="ButtonType.Submit" FullWidth="true" Variant="Variant.Filled"
+                       Color="Color.Primary" Size="Size.Large" Disabled="_busy" Class="mt-1">
+                @if (_busy)
+                {
+                    <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                    <span>Giriş yapılıyor…</span>
+                }
+                else
+                {
+                    <span>@(RequiresTwoFactor ? "Doğrula" : "Giriş yap")</span>
+                }
+            </MudButton>
+        </div>
+    </EditForm>
+
+    @if (!RequiresTwoFactor)
+    {
+        <MudDivider Class="my-2" />
+        <div class="d-flex flex-row gap-1 justify-center">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Hesabınız yok mu?</MudText>
+            <MudLink Href="/account/signup" Typo="Typo.body2">Hesap oluştur</MudLink>
+        </div>
+    }
+
+    <MudText Typo="Typo.overline" Class="auth-form-version">@(AppSettings.Version)</MudText>
+</div>
+
+@code {
+
+    private SignInModel model = new();
+
+
+    private bool RequiresTwoFactor = false;
+
+    private bool _busy;
+
+    /// <summary>Formun içindeki hata satırı. Bildirimden farkı: kaybolmuyor.</summary>
+    private string? _error;
+
+    // Parola yöneticisi ipuçları. MudTextField bu sözlüğü iç <input> öğesine aktarıyor.
+    private static readonly Dictionary<string, object> UsernameAttributes = new()
+    {
+        ["autocomplete"] = "username",
+        ["inputmode"] = "email",
+        ["spellcheck"] = "false",
+    };
+
+    private static readonly Dictionary<string, object> TwoFactorAttributes = new()
+    {
+        ["autocomplete"] = "one-time-code",
+        ["inputmode"] = "numeric",
+        ["maxlength"] = "6",
+    };
+
+    private async Task OnValidSubmit(EditContext context)
+    {
+        if (_busy) return;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            await SignInManagement.LoginAsync(new Api.Client.Models.LoginRequest() { Email = model.Username, Password = model.Password, TwoFactorCode = model.TwoFactorCode }, model.RememberMe);
+            StateHasChanged();
+        }
+        catch (ProblemDetails e)
+        {
+            if (e.Detail == "RequiresTwoFactor")
+            {
+                RequiresTwoFactor = true;
+                _error = null;
+            }
+            else if (e.Detail == "NotAllowed")
+            {
+                _error = "Hesabınız henüz etkinleştirilmemiş. Kayıt olurken gönderdiğimiz doğrulama e-postasındaki bağlantıya tıklayın.";
+            }
+            else if (RequiresTwoFactor && e.Detail == "Failed")
+            {
+                _error = "Kod doğru değil. Uygulamanızdaki güncel 6 haneli kodu girin.";
+            }
+            else
+            {
+                _error = "E-posta veya şifre hatalı. Kontrol edip tekrar deneyin.";
+            }
+        }
+        catch (ApiException e)
+        {
+            if (e.ResponseStatusCode == 404)
+            {
+                _error = "Bu e-posta adresiyle bir hesap bulamadık. Adresi kontrol edin veya yeni hesap oluşturun.";
+            }
+            else
+            {
+                _error = "E-posta veya şifre hatalı. Kontrol edip tekrar deneyin.";
+            }
+        }
+        catch (HttpRequestException e)
+        {
+            Logger.LogError(e, "Kimlik doğrulama servisine ulaşılamadı.");
+                _error = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "Giriş sırasında beklenmeyen hata.");
+            _error = "Beklenmeyen bir hata oluştu. Tekrar deneyin.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void BackToCredentials()
+    {
+        RequiresTwoFactor = false;
+        _error = null;
+        model.TwoFactorCode = string.Empty;
+        model.Password = string.Empty;
+    }
+
+    private async Task LoginWithGoogle()
+    {
+        try
+        {
+            var result = await ApiClient.Account.Google.LoginUrl.GetAsync(x => x.QueryParameters.State = Navigation.BaseUri);
+            if (!string.IsNullOrEmpty(result))
+            {
+                Navigation.NavigateTo(result);
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, e.Message);
+            Snackbar.Add("Kimlik doğrulama başarısız oldu. Lütfen e-postanızı ve şifrenizi kontrol edin ve tekrar deneyin.", Severity.Error);
+        }
+    }
+
+    private async Task LoginWithMicrosoft()
+    {
+        try
+        {
+            var result = await ApiClient.Account.Microsoft.LoginUrl.GetAsync(x => x.QueryParameters.State = Navigation.BaseUri);
+            if (!string.IsNullOrEmpty(result))
+            {
+                Navigation.NavigateTo(result);
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, e.Message);
+            Snackbar.Add("Kimlik doğrulama başarısız oldu. Lütfen kimlik bilgilerinizi kontrol edin ve tekrar deneyin.", Severity.Error);
+        }
+    }
+
+
+    public class SignInModel
+    {
+        [Required(ErrorMessage = "E-posta adresinizi girin.")]
+        [EmailAddress(ErrorMessage = "Bu e-posta adresi geçerli görünmüyor. Örnek: ornek@eposta.com")]
+        public string Username { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Şifrenizi girin.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Display(Name = "Beni hatırla")] public bool RememberMe { get; set; } = true;
+        [MaxLength(6)] public string TwoFactorCode { get; set; } = string.Empty;
+    }
+
+}

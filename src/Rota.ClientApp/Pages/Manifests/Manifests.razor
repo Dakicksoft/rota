@@ -1,0 +1,495 @@
+@page "/manifests"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Components.LoadPlan
+@using Rota.ClientApp.Components.Manifest
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ManifestService ManifestApi
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>Sefer Planları</PageTitle>
+
+<PageShell Title="Sefer Planları" Description="Optimize edilmiş ya da elle kurulmuş sürücü turları. Durak sırası aynı zamanda teslim sırasıdır — yük planı bu sırayı kullanır (ilk durak kapıya en yakın istiflenir).">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="NewManifestAsync">Yeni Sefer</MudButton>
+    </Actions>
+    <ChildContent>
+    <MudGrid Class="mb-3">
+        <MudItem xs="12" md="4">
+            <MudSelect T="string" Value="_status" ValueChanged="OnStatusChanged" Label="Durum"
+                       Dense="true" Clearable="true">
+                <MudSelectItem T="string" Value="@("draft")">Taslak</MudSelectItem>
+                <MudSelectItem T="string" Value="@("in_progress")">Yolda</MudSelectItem>
+                <MudSelectItem T="string" Value="@("completed")">Tamamlandı</MudSelectItem>
+                <MudSelectItem T="string" Value="@("cancelled")">İptal</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+
+    <MudTable Breakpoint="Breakpoint.Md" Items="_manifests" Dense="true" Hover="true" Loading="_loading" Elevation="0" Outlined="true">
+        <HeaderContent>
+            <MudTh>Sefer</MudTh>
+            <MudTh Style="text-align:right">Durak</MudTh>
+            <MudTh Style="text-align:right">Mesafe</MudTh>
+            <MudTh Style="text-align:right">Süre</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh Style="text-align:right">İşlem</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Sefer">
+                <MudText Typo="Typo.body2">@context.PublicId</MudText>
+                @if (context.Created is { } created)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@created.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Durak" Style="text-align:right">@context.StopCount</MudTd>
+            <MudTd DataLabel="Mesafe" Style="text-align:right">@Km(context.TotalDistanceMeters)</MudTd>
+            <MudTd DataLabel="Süre" Style="text-align:right">@Duration(context.TotalDurationSeconds)</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">@StatusLabel(context.Status)</MudChip>
+                @if (context.Loading is { } loading)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block"
+                             Color="@(loading.CompletedAt is null ? Color.Inherit : Color.Success)">
+                        @(loading.CompletedAt is { } at
+                            ? $"Yüklendi · {at.ToLocalTime():dd.MM HH:mm}"
+                            : $"Yükleme {loading.LoadedCount} / {loading.TotalCount}")
+                    </MudText>
+                }
+            </MudTd>
+            <MudTd Style="text-align:right">
+                <MudTooltip Text="Yük planı">
+                    <MudIconButton aria-label="Yük planı" Size="Size.Small" Icon="@Icons.Material.Filled.ViewInAr"
+                                   OnClick="@(() => ShowLoadPlanAsync(context))" />
+                </MudTooltip>
+                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem OnClick="@(() => ShowStopsAsync(context))">Durakları gör</MudMenuItem>
+                    <MudMenuItem OnClick="@(() => ShowConsolidationAsync(context))">Yük ve maliyet paylaşımı</MudMenuItem>
+                    @if (context.Status == "draft")
+                    {
+                        <MudMenuItem OnClick="@(() => ReassignAsync(context))">Sürücü/araç değiştir</MudMenuItem>
+                        <MudMenuItem OnClick="@(() => StartAsync(context))">Seferi başlat</MudMenuItem>
+                    }
+                    @if (context.Status == "in_progress")
+                    {
+                        <MudMenuItem OnClick="@(() => CompleteAsync(context))">Tamamla</MudMenuItem>
+                    }
+                    @if (context.Status is "draft" or "in_progress")
+                    {
+                        <MudMenuItem OnClick="@(() => CancelAsync(context))">İptal et</MudMenuItem>
+                    }
+                </MudMenu>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Typo="Typo.body2">
+                Sefer planı yok. Dispatch ekranından atanmamış siparişleri optimize ederek sefer oluşturabilirsiniz.
+            </MudText>
+        </NoRecordsContent>
+    </MudTable>
+
+    @if (_stops.Count > 0)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudText Typo="Typo.subtitle2">@_stopsTitle — duraklar</MudText>
+                <MudStack Row Spacing="1" AlignItems="AlignItems.Center">
+                    @if (CanReorderStops)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   Disabled="@(!_stopsDirty || _stopsBusy)" OnClick="SaveStopOrderAsync">
+                            Sırayı Kaydet
+                        </MudButton>
+                    }
+                    <MudIconButton aria-label="Kapat" Size="Size.Small" Icon="@Icons.Material.Filled.Close" OnClick="CloseStops" />
+                </MudStack>
+            </MudStack>
+
+            @if (HasStopCoordinates)
+            {
+                <div id="@_mapId" style="height:320px; border-radius:6px; overflow:hidden" class="mb-2"></div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-3 d-block">@RouteSummary</MudText>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    Durakların adres konumu girilmediği için harita çizilemiyor.
+                </MudAlert>
+            }
+
+            @if (CanReorderStops)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2 d-block">
+                    Oklarla teslim sırasını değiştirin; kaydedince mesafeler ve harita yeniden hesaplanır.
+                </MudText>
+            }
+
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr>
+                        <th>#</th><th>Tür</th><th>Adres</th><th>Durum</th>
+                        <th style="text-align:right">Önceki duraktan</th><th>Tahmini varış</th>
+                        @if (CanReorderStops) { <th style="text-align:right">Sıra</th> }
+                        @if (CanMarkStops) { <th style="text-align:right">İşlem</th> }
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < _stops.Count; i++)
+                    {
+                        var index = i;
+                        var stop = _stops[index];
+                        <tr>
+                            <td>@(index + 1)</td>
+                            <td>
+                                <MudChip T="string" Size="Size.Small"
+                                         Color="@(stop.StopType == "pickup" ? Color.Info : Color.Default)">
+                                    @(stop.StopType == "pickup" ? "Alım" : "Teslim")
+                                </MudChip>
+                            </td>
+                            <td>@(stop.PlaceName ?? "—")</td>
+                            <td>@StopStatusLabel(stop.Status)</td>
+                            <td style="text-align:right">@Km(stop.DistanceFromPrevMeters)</td>
+                            <td>@(stop.EstimatedArrival?.ToLocalTime().ToString("HH:mm") ?? "—")</td>
+                            @if (CanReorderStops)
+                            {
+                                <td style="text-align:right; white-space:nowrap">
+                                    <MudIconButton aria-label="Yukarı taşı" Size="Size.Small" Icon="@Icons.Material.Filled.KeyboardArrowUp"
+                                                   Disabled="@(index == 0)" OnClick="@(() => MoveStop(index, -1))" />
+                                    <MudIconButton aria-label="Aşağı taşı" Size="Size.Small" Icon="@Icons.Material.Filled.KeyboardArrowDown"
+                                                   Disabled="@(index == _stops.Count - 1)" OnClick="@(() => MoveStop(index, 1))" />
+                                </td>
+                            }
+                            @if (CanMarkStops)
+                            {
+                                <td style="text-align:right; white-space:nowrap">
+                                    @if (stop.Status is "pending" or "arrived")
+                                    {
+                                        <MudMenu Icon="@Icons.Material.Filled.MoreHoriz" Size="Size.Small" Dense="true"
+                                                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                                            @if (stop.Status == "pending")
+                                            {
+                                                <MudMenuItem OnClick="@(() => MarkStopAsync(stop, "arrived"))">Varıldı</MudMenuItem>
+                                            }
+                                            <MudMenuItem OnClick="@(() => MarkStopAsync(stop, "completed"))">Tamamlandı</MudMenuItem>
+                                            <MudMenuItem OnClick="@(() => MarkStopAsync(stop, "skipped"))">Atlandı</MudMenuItem>
+                                        </MudMenu>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<ManifestDto> _manifests = new();
+    private List<ManifestStopDto> _stops = new();
+    private ManifestDto? _stopsManifest;
+    private string? _status, _stopsTitle;
+    private bool _loading = true, _stopsDirty, _stopsBusy;
+
+    // Sıra yalnız taslak seferde değişir; yolda sefer sürücünün yürüttüğü rotadır.
+    private bool CanReorderStops => _stopsManifest?.Status == "draft";
+
+    // Durak işaretleme yalnız yoldaki seferde: yürütme kaydı ancak araç yola çıkınca anlamlı.
+    // Sürücü mobilden işi kapattığında durak zaten kendiliğinden kapanıyor; bu, dispeçin
+    // sahadan telefonla gelen bilgiyi işleyebilmesi için.
+    private bool CanMarkStops => _stopsManifest?.Status == "in_progress";
+
+    // ── Durak haritası ──────────────────────────────────────────────────────
+    private readonly string _mapId = $"manifest-map-{Guid.CreateVersion7():N}";
+    private ManifestRouteDto? _route;
+    private bool _mapInitialized, _drawPending;
+
+    private bool HasStopCoordinates => _stops.Any(s => s.Longitude is not null && s.Latitude is not null);
+
+    /// <summary>
+    /// Harita altındaki tek satırlık özet. Karayolu rotası ile kuş uçuşu tahmini ayırt ediliyor:
+    /// rotalama servisi kapalıyken çizilen düz çizgiyi gerçek güzergâh sanmak, sürücüye
+    /// verilecek süreyi olduğundan kısa gösterirdi.
+    /// </summary>
+    private string RouteSummary
+    {
+        get
+        {
+            if (_route is null) return "Rota hesaplanıyor…";
+
+            var distance = $"{_route.DistanceMeters / 1000:N1} km";
+            var duration = Duration(_route.DurationSeconds);
+
+            return _route.IsRoadRoute
+                ? $"Karayolu rotası: {distance} · {duration}"
+                : $"Rotalama servisine ulaşılamadı — duraklar kuş uçuşu birleştirildi (tahmini {distance} · {duration}).";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_drawPending) return;
+
+        _drawPending = false;
+        await DrawStopsMapAsync();
+    }
+
+    private async Task DrawStopsMapAsync()
+    {
+        var points = _stops
+            .Where(s => s.Longitude is not null && s.Latitude is not null)
+            .Select(s => new
+            {
+                sequence = s.Sequence,
+                longitude = s.Longitude,
+                latitude = s.Latitude,
+                stopType = s.StopType,
+                label = s.PlaceName,
+                // Uğranmış durak solgun çizilir; kalan iş öne çıksın.
+                visited = s.Status is "completed" or "arrived" or "skipped",
+            })
+            .ToArray();
+
+        if (points.Length == 0 || _stopsManifest is not { } manifest) return;
+
+        try
+        {
+            _mapInitialized = await JS.InvokeAsync<bool>(
+                "opsMap.init", _mapId, points[0].longitude, points[0].latitude, 12);
+
+            if (!_mapInitialized) return;
+
+            // Geometri dış servisten gelir; gecikse de duraklar hemen çizilsin diye önce
+            // düz çizgiyle gösterilip yanıt gelince yol çizgisiyle değiştiriliyor.
+            await JS.InvokeVoidAsync("opsMap.showRoute", points, null);
+
+            _route = await ManifestApi.GetRouteAsync(manifest.Id);
+
+            if (_route?.GeometryJson is not null)
+                await JS.InvokeVoidAsync("opsMap.showRoute", points, _route.GeometryJson);
+
+            StateHasChanged();
+        }
+        catch (JSDisconnectedException) { /* sayfa kapanırken JS bağlamı gitmiş olabilir */ }
+        catch (Exception)
+        {
+            Snackbar.Add("Harita çizilemedi.", Severity.Warning);
+        }
+    }
+
+    private async Task DisposeMapAsync()
+    {
+        if (!_mapInitialized) return;
+
+        _mapInitialized = false;
+        try { await JS.InvokeVoidAsync("opsMap.dispose"); }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    public async ValueTask DisposeAsync() => await DisposeMapAsync();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task OnStatusChanged(string? status)
+    {
+        _status = status;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await ManifestApi.GetManifestsAsync(status: _status);
+            _manifests = result?.Items ?? new();
+        }
+        catch { Snackbar.Add("Sefer planları yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task ShowLoadPlanAsync(ManifestDto manifest)
+    {
+        var parameters = new DialogParameters<LoadPlanDialog>
+        {
+            { x => x.Source, "Manifest" },
+            { x => x.SourceId, manifest.Id },
+            { x => x.Title, manifest.PublicId },
+            { x => x.DefaultVehicleId, manifest.VehicleId },
+        };
+
+        await DialogService.ShowAsync<LoadPlanDialog>("Yük Planı", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true });
+    }
+
+    /// <summary>
+    /// Seferin ticari tarafı: hangi siparişler aynı araçta ve maliyet nasıl paylaşılıyor.
+    /// Geniş diyalog — tablo ve paylaştırma paneli yan yana sığsın.
+    /// </summary>
+    private async Task ShowConsolidationAsync(ManifestDto manifest)
+    {
+        var parameters = new DialogParameters<ConsolidationDialog>
+        {
+            { x => x.ManifestId, manifest.Id },
+            { x => x.Title, manifest.PublicId },
+        };
+
+        await DialogService.ShowAsync<ConsolidationDialog>("Yük ve maliyet paylaşımı", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true });
+
+        await LoadAsync();
+    }
+
+    private async Task ShowStopsAsync(ManifestDto manifest)
+    {
+        var detail = await ManifestApi.GetManifestAsync(manifest.Id);
+        _stops = detail?.Stops.OrderBy(s => s.Sequence).ToList() ?? new();
+        _stopsManifest = manifest;
+        _stopsTitle = manifest.PublicId;
+        _stopsDirty = false;
+        _route = null;
+        _drawPending = true;   // harita çizimi div oluştuktan sonra (OnAfterRender) yapılır
+    }
+
+    private async Task CloseStops()
+    {
+        _stops.Clear();
+        _stopsManifest = null;
+        _stopsDirty = false;
+        _route = null;
+        _drawPending = false;
+        await DisposeMapAsync();
+    }
+
+    private void MoveStop(int index, int delta)
+    {
+        var target = index + delta;
+        if (target < 0 || target >= _stops.Count) return;
+
+        (_stops[index], _stops[target]) = (_stops[target], _stops[index]);
+        _stopsDirty = true;
+    }
+
+    private async Task SaveStopOrderAsync()
+    {
+        if (_stopsManifest is not { } manifest) return;
+
+        _stopsBusy = true;
+        try
+        {
+            var (ok, error) = await ManifestApi.ReorderStopsAsync(
+                manifest.Id, _stops.Select(s => s.Id).ToList());
+
+            if (!ok)
+            {
+                Snackbar.Add(error ?? "Sıra kaydedilemedi.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Durak sırası kaydedildi; mesafeler yeniden hesaplandı.", Severity.Success);
+            await ShowStopsAsync(manifest);   // bacak mesafeleri sunucudan tazelenir
+            await LoadAsync();                // sefer toplamları listede de güncellenir
+        }
+        finally { _stopsBusy = false; }
+    }
+
+    private async Task MarkStopAsync(ManifestStopDto stop, string action)
+    {
+        var (ok, error) = await ManifestApi.MarkStopAsync(stop.Id, action);
+
+        if (!ok)
+        {
+            Snackbar.Add(error ?? "Durak işaretlenemedi.", Severity.Error);
+            return;
+        }
+
+        if (_stopsManifest is { } manifest) await ShowStopsAsync(manifest);
+    }
+
+    private async Task NewManifestAsync()
+    {
+        var dialog = await DialogService.ShowAsync<NewManifestDialog>("Yeni Sefer Planı",
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+
+        if (await dialog.Result is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task ReassignAsync(ManifestDto manifest)
+    {
+        var parameters = new DialogParameters<ReassignManifestDialog>
+        {
+            { x => x.ManifestId, manifest.Id },
+            { x => x.Title, manifest.PublicId },
+            { x => x.CurrentDriverId, manifest.DriverId },
+            { x => x.CurrentVehicleId, manifest.VehicleId },
+        };
+
+        var dialog = await DialogService.ShowAsync<ReassignManifestDialog>(
+            "Sürücü / Araç Değiştir", parameters);
+
+        if (await dialog.Result is { Canceled: false }) await LoadAsync();
+    }
+
+    private async Task StartAsync(ManifestDto manifest)
+    {
+        if (await ManifestApi.StartAsync(manifest.Id)) await LoadAsync();
+        else Snackbar.Add("Sefer başlatılamadı.", Severity.Error);
+    }
+
+    private async Task CompleteAsync(ManifestDto manifest)
+    {
+        if (await ManifestApi.CompleteAsync(manifest.Id)) await LoadAsync();
+        else Snackbar.Add("Sefer tamamlanamadı.", Severity.Error);
+    }
+
+    private async Task CancelAsync(ManifestDto manifest)
+    {
+        if (await ManifestApi.CancelAsync(manifest.Id)) await LoadAsync();
+        else Snackbar.Add("Sefer iptal edilemedi.", Severity.Error);
+    }
+
+    private static string Km(double? meters) =>
+        meters is null or 0 ? "—" : $"{meters.Value / 1000:N1} km";
+
+    private static string Duration(double? seconds)
+    {
+        if (seconds is null or 0) return "—";
+
+        var span = TimeSpan.FromSeconds(seconds.Value);
+        return span.TotalHours >= 1 ? $"{(int)span.TotalHours} sa {span.Minutes} dk" : $"{span.Minutes} dk";
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "completed" => Color.Success,
+        "in_progress" => Color.Info,
+        "cancelled" => Color.Default,
+        _ => Color.Warning,
+    };
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "draft" => "Taslak",
+        "in_progress" => "Yolda",
+        "completed" => "Tamamlandı",
+        "cancelled" => "İptal",
+        _ => status,
+    };
+
+    private static string StopStatusLabel(string status) => status switch
+    {
+        "pending" => "Bekliyor",
+        "arrived" => "Varıldı",
+        "completed" => "Tamamlandı",
+        "skipped" => "Atlandı",
+        _ => status,
+    };
+}

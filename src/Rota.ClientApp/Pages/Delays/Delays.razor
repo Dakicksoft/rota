@@ -1,0 +1,207 @@
+@page "/delays"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject DelayService DelayApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Gecikmeler</PageTitle>
+
+<PageShell Title="Randevu Gecikmeleri" Description="Gecikmenin kime yazılacağı ceza ve tazminat müzakeresinin dayanağıdır">
+    <ChildContent>
+    @if (_stats is { } stats)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Zamanında varış (son 30 gün)"
+                          Value="@($"%{stats.OnTimePercent.ToString("0.#")}")"
+                          Icon="@Icons.Material.Filled.Schedule"
+                          ValueStyle="@ScoreStyle(stats.OnTimePercent)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="@($"Geciken durak / {stats.TotalStops} randevu")"
+                          Value="@stats.LateStops"
+                          Icon="@Icons.Material.Filled.RunningWithErrors" IconColor="Color.Warning" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Toplam gecikme" Value="@FormatDuration(stats.TotalMinutesLate)"
+                          Icon="@Icons.Material.Filled.HourglassBottom" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Sorumlusu belirlenmemiş" Value="@_items.Count"
+                          Icon="@Icons.Material.Filled.HelpOutline" IconColor="Color.Default" />
+            </MudItem>
+        </MudGrid>
+
+        @if (stats.ByFault.Count > 0)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Kusur dağılımı</MudText>
+                <MudStack Row Wrap="Wrap.Wrap" Spacing="2">
+                    @foreach (var (fault, count) in stats.ByFault.OrderByDescending(f => f.Value))
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="@FaultColor(fault)">
+                            @FaultLabel(fault): @count
+                        </MudChip>
+                    }
+                </MudStack>
+            </MudPaper>
+        }
+    }
+
+    <MudText Typo="Typo.subtitle1" Class="mb-2">Sorumluluk bekleyen gecikmeler</MudText>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true">
+            Sorumluluğu belirlenmemiş gecikme yok.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Sipariş / Durak</MudTh>
+                <MudTh>Planlanan</MudTh><MudTh>Fiili</MudTh>
+                <MudTh Style="text-align:right">Gecikme</MudTh>
+                <MudTh>Sebep</MudTh><MudTh>Sorumlu</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Sipariş / Durak">
+                    <span class="app-mono">@(context.OrderPublicId ?? "—")</span>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.Sequence. durak · @(context.PlaceName ?? "adres yok")
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Planlanan">@context.PlannedAt.ToString("dd.MM HH:mm")</MudTd>
+                <MudTd DataLabel="Fiili">@context.ActualAt.ToString("dd.MM HH:mm")</MudTd>
+                <MudTd DataLabel="Gecikme" Style="text-align:right">
+                    <b style="@ScoreStyle(0)">@FormatDuration(context.MinutesLate)</b>
+                </MudTd>
+                <MudTd DataLabel="Sebep">
+                    <MudSelect T="string" Value="@context.Reason" Dense="true" Margin="Margin.Dense"
+                               ValueChanged="@(v => SetReasonAsync(context, v))" Style="min-width:150px">
+                        @foreach (var (value, label) in Reasons)
+                        {
+                            <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudTd>
+                <MudTd DataLabel="Sorumlu">
+                    <MudSelect T="string" Value="@context.FaultParty" Dense="true" Margin="Margin.Dense"
+                               ValueChanged="@(v => SetFaultAsync(context, v))" Style="min-width:140px">
+                        @foreach (var (value, label, _) in Faults)
+                        {
+                            <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudTd>
+                <MudTd>
+                    <MudTooltip Text="Karşı taraf itiraz etti">
+                        <MudIconButton aria-label="Karşı taraf itiraz etti" Size="Size.Small"
+                                       Icon="@(context.IsDisputed ? Icons.Material.Filled.Flag : Icons.Material.Outlined.Flag)"
+                                       Color="@(context.IsDisputed ? Color.Warning : Color.Default)"
+                                       OnClick="@(() => ToggleDisputedAsync(context))" />
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+            Sebep seçildiğinde sorumlu otomatik önerilir; gerekirse elle değiştirin.
+            Örneğin trafik varsayılan olarak taşıyıcıya yazılır ama sel nedeniyle yol kapandıysa
+            mücbir sebep doğru karardır.
+        </MudAlert>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label)[] Reasons =
+    [
+        ("Unknown", "Belirsiz"), ("Traffic", "Trafik"), ("VehicleBreakdown", "Araç arızası"),
+        ("DriverIssue", "Sürücü kaynaklı"), ("LoadingDelay", "Yükleme beklemesi"),
+        ("UnloadingDelay", "Boşaltma beklemesi"), ("DocumentIssue", "Evrak sorunu"),
+        ("Weather", "Hava koşulları"), ("Customs", "Gümrük/resmî işlem"),
+        ("RouteBlocked", "Yol kapalı"), ("Other", "Diğer"),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Faults =
+    [
+        ("Undetermined", "Belirlenmedi", Color.Default),
+        ("Carrier", "Taşıyıcı", Color.Error),
+        ("Shipper", "Gönderici", Color.Warning),
+        ("Consignee", "Alıcı", Color.Warning),
+        ("ForceMajeure", "Mücbir sebep", Color.Info),
+    ];
+
+    private List<WaypointDelayDto> _items = new();
+    private DelayStatisticsDto? _stats;
+    private bool _loading = true;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = await DelayApi.GetOpenAsync() ?? new();
+            _stats = await DelayApi.GetStatisticsAsync(DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+        }
+        catch { Snackbar.Add("Gecikmeler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    /// <summary>
+    /// Sebep değişince sorumlu gönderilmez — sunucu yeni sebebin varsayılanını uygular.
+    /// </summary>
+    private async Task SetReasonAsync(WaypointDelayDto delay, string reason)
+    {
+        if (await DelayApi.AssignFaultAsync(delay.Id, faultParty: null, reason: reason))
+        {
+            Snackbar.Add("Sebep kaydedildi, sorumlu önerildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Kaydedilemedi.", Severity.Error);
+    }
+
+    private async Task SetFaultAsync(WaypointDelayDto delay, string faultParty)
+    {
+        if (await DelayApi.AssignFaultAsync(delay.Id, faultParty))
+        {
+            Snackbar.Add("Sorumluluk kaydedildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Kaydedilemedi.", Severity.Error);
+    }
+
+    private async Task ToggleDisputedAsync(WaypointDelayDto delay)
+    {
+        if (await DelayApi.SetDisputedAsync(delay.Id, !delay.IsDisputed)) await LoadAsync();
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private static string FormatDuration(int minutes) =>
+        minutes < 60 ? $"{minutes} dk" : $"{minutes / 60} sa {minutes % 60} dk";
+
+    private static string FaultLabel(string fault) =>
+        Faults.FirstOrDefault(f => f.Value == fault).Label ?? fault;
+
+    private static Color FaultColor(string fault) =>
+        Faults.FirstOrDefault(f => f.Value == fault) is { Label: not null } m ? m.Color : Color.Default;
+
+    /// <summary>Zamanında varış oranı düştükçe renk uyarıya döner.</summary>
+    private static string ScoreStyle(double percent) => percent switch
+    {
+        0 => "",                                   // gecikme süresi hücresi — nötr
+        >= 95 => "color:var(--mud-palette-success)",
+        >= 85 => "color:var(--mud-palette-warning)",
+        _ => "color:var(--mud-palette-error)",
+    };
+}

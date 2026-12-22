@@ -1,0 +1,173 @@
+@* Elle sefer oluşturma: sevkiyatçı sürücüyü, aracı ve siparişleri kendisi seçer; teslim
+   sırası da seçim sırasıdır ve oklarla düzeltilebilir. Optimizer devreye girmez. *@
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@inject ManifestService ManifestApi
+@inject OrderService Orders
+@inject DriverService Drivers
+@inject VehicleService Vehicles
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Yeni Sefer Planı</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else
+        {
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="Guid?" @bind-Value="_driverId" Label="Sürücü" Dense="true" Required="true">
+                        @foreach (var d in _drivers)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)d.Id)">@d.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="Araç (boşsa sürücünün aracı)" Dense="true" Clearable="true">
+                        @foreach (var v in _vehicles)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)v.Id)">
+                                @v.Name @(string.IsNullOrWhiteSpace(v.PlateNumber) ? "" : $"({v.PlateNumber})")
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">Atanmamış siparişler</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2 d-block">
+                        İşaretlenen sipariş teslim sırasının sonuna eklenir.
+                    </MudText>
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-2" Style="max-height:300px; overflow-y:auto">
+                        @if (_orders.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Atanmamış sipariş yok.</MudText>
+                        }
+                        @foreach (var order in _orders)
+                        {
+                            <MudCheckBox T="bool" Dense="true"
+                                         Value="@_selection.Contains(order.Id)"
+                                         ValueChanged="@(on => Toggle(order.Id, on))"
+                                         Label="@($"{order.PublicId} — {order.Type}")" />
+                        }
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">Teslim sırası (@_selection.Count)</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2 d-block">
+                        İlk sıradaki durak önce teslim edilir; yük planında kapıya en yakın istiflenir.
+                    </MudText>
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-2" Style="max-height:300px; overflow-y:auto">
+                        @if (_selection.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Sipariş seçilmedi.</MudText>
+                        }
+                        @for (var i = 0; i < _selection.Count; i++)
+                        {
+                            var index = i;
+                            var order = _orders.FirstOrDefault(o => o.Id == _selection[index]);
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Class="py-1">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary"
+                                         Style="width:20px; text-align:right; font-variant-numeric:tabular-nums">
+                                    @(index + 1)
+                                </MudText>
+                                <MudText Typo="Typo.body2" Style="flex:1">@(order?.PublicId ?? "—")</MudText>
+                                <MudIconButton aria-label="Yukarı taşı" Size="Size.Small" Icon="@Icons.Material.Filled.KeyboardArrowUp"
+                                               Disabled="@(index == 0)" OnClick="@(() => Move(index, -1))" />
+                                <MudIconButton aria-label="Aşağı taşı" Size="Size.Small" Icon="@Icons.Material.Filled.KeyboardArrowDown"
+                                               Disabled="@(index == _selection.Count - 1)" OnClick="@(() => Move(index, 1))" />
+                            </MudStack>
+                        }
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_notes" Label="Not (opsiyonel)" Lines="2" />
+                </MudItem>
+            </MudGrid>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Route"
+                   Disabled="@(_busy || _driverId is null || _selection.Count == 0)"
+                   OnClick="CreateAsync">Sefer Oluştur</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    private List<OrderDto> _orders = new();
+    private List<DriverDto> _drivers = new();
+    private List<VehicleDto> _vehicles = new();
+
+    // Seçim sırası teslim sırasıdır; oklarla düzeltilebilir.
+    private readonly List<Guid> _selection = new();
+
+    private Guid? _driverId, _vehicleId;
+    private string? _notes;
+    private bool _loading = true, _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var orders = await Orders.GetOrdersAsync(pageSize: 200, status: "created");
+            _orders = (orders?.Items ?? new()).Where(o => o.DriverAssignedId is null).ToList();
+
+            var drivers = await Drivers.GetDriversAsync(pageSize: 200);
+            _drivers = drivers?.Items ?? new();
+
+            var vehicles = await Vehicles.GetVehiclesAsync(pageSize: 200);
+            _vehicles = vehicles?.Items ?? new();
+        }
+        catch { Snackbar.Add("Veriler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private void Toggle(Guid orderId, bool on)
+    {
+        if (on && !_selection.Contains(orderId)) _selection.Add(orderId);
+        if (!on) _selection.Remove(orderId);
+    }
+
+    private void Move(int index, int delta)
+    {
+        var target = index + delta;
+        if (target < 0 || target >= _selection.Count) return;
+
+        (_selection[index], _selection[target]) = (_selection[target], _selection[index]);
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_driverId is not { } driverId || _selection.Count == 0) return;
+
+        _busy = true;
+        try
+        {
+            var result = await ManifestApi.CreateAsync(driverId, _vehicleId, _selection, notes: _notes);
+
+            if (!result.Ok)
+            {
+                Snackbar.Add(result.Error ?? "Sefer oluşturulamadı.", Severity.Error);
+                return;
+            }
+
+            foreach (var warning in result.Warnings) Snackbar.Add(warning, Severity.Warning);
+            Snackbar.Add("Sefer planı oluşturuldu.", Severity.Success);
+            MudDialog.Close(DialogResult.Ok(result.Id));
+        }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,840 @@
+@page "/orders/new"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject OrderService OrderService
+@inject OrderConfigService OrderConfigService
+@inject PlaceService PlaceService
+@inject ContactService ContactService
+@inject ShipmentRequestService RequestApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Yeni Sipariş</PageTitle>
+
+@*
+    Siparişin elle açıldığı tek ekran.
+
+    Sunucudaki CreateOrder ucu (yük + koliler + duraklar + takip numarası tek işlemde)
+    baştan vardı ama onu çağıran bir arayüz yoktu: konsolda sipariş yalnızca vitrin
+    ödemesinden ya da API anahtarıyla entegrasyondan doğuyordu. Operatörün telefonla
+    gelen bir işi sisteme girmesi mümkün değildi.
+
+    ADRESLER TEK LİSTEDEN: yükün alım/teslim adresi (Payload.PickupId/DropoffId) duraklardan
+    türetiliyor, ayrıca sorulmuyor. İki ayrı yerde sormak, aynı adresi iki kez yazdırmak ve
+    ikisinin çelişmesine izin vermek demekti — durak listesi sıralı olduğu için zaten asıl
+    kaynak o.
+*@
+<PageShell Title="Yeni Sipariş"
+           Description="Yük, koliler ve duraklar tek kayıtta oluşur; takip numarası siparişle birlikte üretilir.">
+    <Actions>
+        <MudButton Href="/orders" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">
+            Siparişlere dön
+        </MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_request is { } request)
+    {
+        @*
+            Talepten gelindiğinde: müşterinin yazdığı serbest metin adresler burada
+            duruyor, çünkü onlardan adres kaydı üretmek yanlış koordinatlı bir noktayla
+            rotayı bozardı. Operatör bunları okuyup listeden doğru adresi seçiyor.
+        *@
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            <MudText Typo="Typo.subtitle2">@request.CustomerName talebinden oluşturuluyor</MudText>
+            <MudText Typo="Typo.body2">Alım: @request.PickupAddress</MudText>
+            <MudText Typo="Typo.body2">Teslim: @request.DropoffAddress</MudText>
+            @if (!string.IsNullOrWhiteSpace(request.CargoDescription))
+            {
+                <MudText Typo="Typo.body2">Yük: @request.CargoDescription</MudText>
+            }
+            <MudText Typo="Typo.caption" Class="d-block mt-1">
+                Sipariş oluşturulduğunda talep otomatik olarak bu siparişe bağlanacak.
+            </MudText>
+        </MudAlert>
+    }
+
+    <MudStack Spacing="4">
+
+        <AppSection Title="Sipariş" Icon="@Icons.Material.Filled.Assignment"
+                    Description="Siparişin tipi ve hangi durum akışını izleyeceği.">
+            <MudGrid>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_type" Label="Tip" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var option in OrderTypes)
+                        {
+                            <MudSelectItem T="string" Value="@option.Code">@option.Label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudSelect T="Guid?" @bind-Value="_orderConfigId" Label="Durum akışı"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                               HelperText="Boş bırakılırsa varsayılan akış">
+                        @foreach (var config in _configs)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)config.Id)">@config.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudAutocomplete T="ContactDto" Value="_customer" ValueChanged="OnCustomerChanged"
+                                     SearchFunc="SearchCustomersAsync" ToStringFunc="@(c => ContactLabel(c))"
+                                     Label="Müşteri" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Clearable="true" ResetValueOnEmptyText="true"
+                                     HelperText="Cari riski siparişten önce kontrol edilir" />
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="4">
+                    <MudDatePicker @bind-Date="_scheduledDate" Label="Planlanan gün"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudTimePicker @bind-Time="_scheduledTime" Label="Planlanan saat"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <MudSwitch T="bool" @bind-Value="_podRequired" Color="Color.Primary"
+                                   Label="Teslim kanıtı zorunlu" />
+                        @if (_podRequired)
+                        {
+                            <MudSelect T="string" @bind-Value="_podMethod" Label="Yöntem" Dense="true"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:130px">
+                                <MudSelectItem T="string" Value="@("signature")">İmza</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("photo")">Fotoğraf</MudSelectItem>
+                            </MudSelect>
+                        }
+                    </MudStack>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField T="string" @bind-Value="_notes" Label="Not" Lines="2"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  HelperText="Sürücünün ve operasyonun göreceği serbest not" />
+                </MudItem>
+            </MudGrid>
+        </AppSection>
+
+        <AppSection Title="Yük" Icon="@Icons.Material.Filled.Inventory2"
+                    Description="Ödeme yöntemi ve kapıda tahsilat. Alım/teslim adresi duraklardan gelir.">
+            <MudGrid>
+                <MudItem xs="12" md="4">
+                    <MudTextField T="string" @bind-Value="_payloadType" Label="Yük tipi"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  HelperText="Serbest metin — ör. palet, ambalajlı, dökme" />
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_paymentMethod" Label="Ödeme yöntemi"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@_cod"
+                               HelperText="@(_cod ? "Kapıda tahsilatta nakde sabitlenir" : null)">
+                        <MudSelectItem T="string" Value="@("prepaid")">Peşin / faturalı</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("cash")">Nakit</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12" md="4">
+                    <MudAutocomplete T="PlaceDto" @bind-Value="_returnPlace"
+                                     SearchFunc="SearchPlacesAsync" ToStringFunc="@(p => PlaceLabel(p))"
+                                     Label="İade adresi" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Clearable="true" ResetValueOnEmptyText="true"
+                                     HelperText="Teslim edilemeyen yük buraya döner (opsiyonel)" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudSwitch T="bool" @bind-Value="_cod" Color="Color.Primary"
+                               Label="Kapıda tahsilat var (COD)" />
+                </MudItem>
+
+                @if (_cod)
+                {
+                    <MudItem xs="12" sm="6" md="4">
+                        <MudNumericField T="decimal?" @bind-Value="_codAmount" Label="Tahsil edilecek tutar"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Format="N2"
+                                         Adornment="Adornment.End" AdornmentText="₺"
+                                         HelperText="Sürücü teslimde bu tutarı tahsil eder" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6" md="4">
+                        <MudSelect T="string" @bind-Value="_codCurrency" Label="Para birimi"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelectItem T="string" Value="@("TRY")">TRY</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("USD")">USD</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("EUR")">EUR</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                }
+            </MudGrid>
+        </AppSection>
+
+        <AppSection Title="Duraklar" Icon="@Icons.Material.Filled.Route"
+                    Description="Sıra rotanın kendisi: ilk alım noktası yükün alım adresi, son teslim noktası teslim adresi olur.">
+            <MudStack Spacing="3">
+                @foreach (var stop in _stops)
+                {
+                    var index = _stops.IndexOf(stop);
+
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3" @key="stop">
+                        <MudGrid>
+                            <MudItem xs="12" sm="2" Class="d-flex align-center">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Primary">@(index + 1)</MudChip>
+                                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small"
+                                                   Disabled="@(index == 0)" OnClick="@(() => MoveStop(stop, -1))"
+                                                   aria-label="Yukarı taşı" />
+                                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small"
+                                                   Disabled="@(index == _stops.Count - 1)" OnClick="@(() => MoveStop(stop, 1))"
+                                                   aria-label="Aşağı taşı" />
+                                </MudStack>
+                            </MudItem>
+
+                            <MudItem xs="12" sm="3">
+                                <MudSelect T="string" @bind-Value="stop.Type" Label="Durak tipi"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="string" Value="@("pickup")">Alım</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("dropoff")">Teslim</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("stop")">Ara durak</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+
+                            <MudItem xs="12" sm="5">
+                                <MudAutocomplete T="PlaceDto" @bind-Value="stop.Place"
+                                                 SearchFunc="SearchPlacesAsync" ToStringFunc="@(p => PlaceLabel(p))"
+                                                 Label="Adres" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 Clearable="true" ResetValueOnEmptyText="true"
+                                                 Error="@(_attempted && stop.Place is null)"
+                                                 ErrorText="Adres seçin" />
+                            </MudItem>
+
+                            <MudItem xs="12" sm="2" Class="d-flex align-center justify-end">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                                               Disabled="@(_stops.Count == 1)" OnClick="@(() => _stops.Remove(stop))"
+                                               aria-label="Durağı sil" />
+                            </MudItem>
+
+                            <MudItem xs="12" sm="3">
+                                <MudDatePicker @bind-Date="stop.WindowDate" Label="Randevu günü"
+                                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudTimePicker @bind-Time="stop.WindowStart" Label="Pencere başı"
+                                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudTimePicker @bind-Time="stop.WindowEnd" Label="Pencere sonu"
+                                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudNumericField T="int?" @bind-Value="stop.ServiceMinutes" Label="Durakta (dk)"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" />
+                            </MudItem>
+                            <MudItem xs="6" sm="3" Class="d-flex align-center">
+                                <MudSwitch T="bool" @bind-Value="stop.PodRequired" Color="Color.Primary"
+                                           Label="Bu durakta kanıt" />
+                            </MudItem>
+
+                            <MudItem xs="12">
+                                <MudTextField T="string" @bind-Value="stop.Notes" Label="Durak notu"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+                }
+
+                <div>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AddLocationAlt"
+                               OnClick="AddStop">Durak ekle</MudButton>
+                </div>
+
+                @* Randevu penceresi tek güne bağlı: pencerenin gece yarısını aşması lojistikte
+                   istisna, ayrı bitiş tarihi sormak ise her satıra bir alan daha eklerdi. *@
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Pencere başı ve sonu, randevu gününün saatleridir. Durakta geçen süre rota
+                    hesabına girer.
+                </MudText>
+            </MudStack>
+        </AppSection>
+
+        <AppSection Title="Koliler" Icon="@Icons.Material.Filled.Inventory"
+                    Description="Barkod girilirse koli okutma ekranı bu numarayı bekler; ölçü girilirse yük planına dahil olur.">
+            <MudStack Spacing="3">
+                @if (_parcels.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Koli eklemeden de sipariş açılabilir — taşınan şey sonradan girilebilir.
+                    </MudAlert>
+                }
+
+                @foreach (var parcel in _parcels)
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3" @key="parcel">
+                        <MudGrid>
+                            <MudItem xs="12" sm="4">
+                                <MudTextField T="string" @bind-Value="parcel.Name" Label="Koli adı"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                                              Error="@(_attempted && string.IsNullOrWhiteSpace(parcel.Name) && !string.IsNullOrWhiteSpace(parcel.Barcode))"
+                                              ErrorText="Koli adı zorunlu" />
+                            </MudItem>
+                            <MudItem xs="12" sm="3">
+                                <MudTextField T="string" @bind-Value="parcel.Type" Label="Koli tipi"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudNumericField T="double?" @bind-Value="parcel.Weight" Label="Ağırlık"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudSelect T="string" @bind-Value="parcel.WeightUnit" Label="Birim"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="string" Value="@("kg")">kg</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("g")">g</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("ton")">ton</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="1" Class="d-flex align-center justify-end">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                                               OnClick="@(() => _parcels.Remove(parcel))" aria-label="Koliyi sil" />
+                            </MudItem>
+
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="double?" @bind-Value="parcel.Length" Label="Uzunluk"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="double?" @bind-Value="parcel.Width" Label="Genişlik"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" />
+                            </MudItem>
+                            <MudItem xs="4" sm="2">
+                                <MudNumericField T="double?" @bind-Value="parcel.Height" Label="Yükseklik"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudSelect T="string" @bind-Value="parcel.DimensionsUnit" Label="Ölçü birimi"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="string" Value="@("cm")">cm</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("mm")">mm</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("m")">m</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudNumericField T="decimal?" @bind-Value="parcel.DeclaredValue" Label="Beyan değeri"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Format="N2"
+                                                 Adornment="Adornment.End" AdornmentText="₺" />
+                            </MudItem>
+                            <MudItem xs="6" sm="2">
+                                <MudTextField T="string" @bind-Value="parcel.Sku" Label="SKU"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+
+                            <MudItem xs="12" sm="4">
+                                <MudTextField T="string" @bind-Value="parcel.Barcode" Label="Barkod"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudSelect T="Guid?" @bind-Value="parcel.DestinationId" Label="Teslim durağı"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                           HelperText="Çok duraklı siparişte bu koli nerede iniyor">
+                                    @foreach (var stop in _stops.Where(s => s.Place is not null))
+                                    {
+                                        <MudSelectItem T="Guid?" Value="@((Guid?)stop.Place!.Id)">
+                                            @(_stops.IndexOf(stop) + 1). @PlaceLabel(stop.Place)
+                                        </MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudTextField T="string" @bind-Value="parcel.Description" Label="Açıklama"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+                }
+
+                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="AddParcel">Koli ekle</MudButton>
+
+                    @if (_parcels.Count > 0)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @_parcels.Count koli @(TotalWeightKg > 0 ? $"· toplam {TotalWeightKg:N1} kg" : "")
+                        </MudText>
+                    }
+                </MudStack>
+            </MudStack>
+        </AppSection>
+
+        <AppSection Title="Harici referanslar" Icon="@Icons.Material.Filled.Numbers"
+                    Description="Müşterinin kendi numarası. Telefonda aranan numara bizim sipariş kodumuz değil, budur.">
+            <MudStack Spacing="3">
+                @foreach (var reference in _references)
+                {
+                    <MudGrid @key="reference">
+                        <MudItem xs="12" sm="4">
+                            <MudSelect T="string" @bind-Value="reference.Type" Label="Tür"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                                @foreach (var option in ReferenceTypes)
+                                {
+                                    <MudSelectItem T="string" Value="@option.Code">@option.Label</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField T="string" @bind-Value="reference.Value" Label="Numara"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="10" sm="3">
+                            <MudTextField T="string" @bind-Value="reference.Source" Label="Kaynak"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          HelperText="Numaranın geldiği sistem (opsiyonel)" />
+                        </MudItem>
+                        <MudItem xs="2" sm="1" Class="d-flex align-center justify-end">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small"
+                                           OnClick="@(() => _references.Remove(reference))" aria-label="Referansı sil" />
+                        </MudItem>
+                    </MudGrid>
+                }
+
+                <div>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="AddReference">Referans ekle</MudButton>
+                </div>
+            </MudStack>
+        </AppSection>
+
+        @if (_errors.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning">
+                <MudText Typo="Typo.subtitle2">Sipariş açılamadı</MudText>
+                @foreach (var error in _errors)
+                {
+                    <MudText Typo="Typo.body2">• @error</MudText>
+                }
+            </MudAlert>
+        }
+
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+            <MudStack Row Breakpoint="Breakpoint.Sm" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Spacing="3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @_stops.Count durak · @_parcels.Count koli
+                    @if (PickupPlace is { } pickup && DropoffPlace is { } dropoff)
+                    {
+                        <text> · @PlaceLabel(pickup) → @PlaceLabel(dropoff)</text>
+                    }
+                </MudText>
+
+                <MudStack Row Spacing="2">
+                    <MudButton Variant="Variant.Text" Href="/orders" Disabled="@_saving">Vazgeç</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_saving"
+                               StartIcon="@Icons.Material.Filled.Check" OnClick="SubmitAsync">
+                        @(_saving ? "Oluşturuluyor…" : "Siparişi oluştur")
+                    </MudButton>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudStack>
+
+    </ChildContent>
+</PageShell>
+
+@code {
+    /// <summary>
+    /// Müşteri talebinden geliniyorsa talebin kimliği (<c>/orders/new?requestId=…</c>).
+    /// Sipariş açıldıktan sonra talep bu siparişe bağlanıyor — operatörün ikinci bir
+    /// ekrana gidip elle bağlamasına gerek kalmıyor.
+    /// </summary>
+    [SupplyParameterFromQuery(Name = "requestId")]
+    public Guid? RequestId { get; set; }
+
+    /// <summary>
+    /// Sipariş tipleri ve Türkçe karşılıkları.
+    ///
+    /// <para>Karşılıklar asıl olarak domaindeki <c>OrderFlow.TypeLabel</c>'da; form
+    /// sunucudan veri gelmeden çizildiği için (henüz okunacak sipariş yok) kendi kopyasını
+    /// taşımak zorunda — sipariş listesindeki durum süzgecinde de aynı gerekçe var.
+    /// <c>storefront</c> burada yok: o tipi vitrin ödemesi açar, elle seçilmez.</para>
+    /// </summary>
+    private static readonly (string Code, string Label)[] OrderTypes =
+    [
+        ("transport", "Taşıma"),
+        ("delivery", "Teslimat"),
+        ("pickup", "Alım"),
+        ("return", "İade"),
+        ("transfer", "Transfer"),
+        ("exchange", "Değişim"),
+    ];
+
+    /// <summary>Sunucudaki <c>OrderReferenceType</c> adları ve karşılıkları.</summary>
+    private static readonly (string Code, string Label)[] ReferenceTypes =
+    [
+        ("CustomerOrder", "Müşteri sipariş no"),
+        ("PurchaseOrder", "Satınalma no (PO)"),
+        ("Edi", "EDI kimliği"),
+        ("Wms", "Depo (WMS) referansı"),
+        ("Erp", "ERP kaydı"),
+        ("Bol", "Konşimento no"),
+        ("Container", "Konteyner no"),
+        ("Waybill", "İrsaliye no"),
+        ("Other", "Diğer"),
+    ];
+
+    private List<OrderConfigDto> _configs = [];
+    private ShipmentRequestDto? _request;
+
+    private string _type = "transport";
+    private Guid? _orderConfigId;
+    private ContactDto? _customer;
+    private DateTime? _scheduledDate;
+    private TimeSpan? _scheduledTime;
+    private bool _podRequired;
+    private string _podMethod = "signature";
+    private string? _notes;
+
+    private string? _payloadType;
+    private string _paymentMethod = "prepaid";
+    private PlaceDto? _returnPlace;
+    private bool _cod;
+    private decimal? _codAmount;
+    private string _codCurrency = "TRY";
+
+    // Alım + teslim hazır geliyor: siparişlerin ezici çoğunluğu bir yerden alıp bir yere
+    // götürmek. Boş listeyle açmak, herkesin ilk işini "iki satır ekle" yapardı.
+    private readonly List<StopRow> _stops = [new() { Type = "pickup" }, new() { Type = "dropoff" }];
+    private readonly List<ParcelRow> _parcels = [];
+    private readonly List<ReferenceRow> _references = [];
+
+    private bool _saving;
+    private bool _attempted;
+    private List<string> _errors = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _configs = await OrderConfigService.GetConfigsAsync() ?? [];
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            // Akış listesi gelmezse sipariş yine açılabilir: boş bırakılan akış sunucuda
+            // varsayılana düşüyor. Ekranı hata ile kapatmak, çalışan bir yolu kapatmak olurdu.
+            Snackbar.Add("Durum akışları yüklenemedi; varsayılan akış kullanılacak.", Severity.Info);
+        }
+
+        if (RequestId is { } id) await LoadRequestAsync(id);
+    }
+
+    /// <summary>
+    /// Talepten gelen bilgileri forma taşır. Adresler taşınmıyor: talepteki adres serbest
+    /// metin, buradaki ise kayıtlı bir adres — eşleştirmeyi operatör yapıyor.
+    /// </summary>
+    private async Task LoadRequestAsync(Guid id)
+    {
+        _request = await RequestApi.GetByIdAsync(id);
+
+        if (_request is null)
+        {
+            Snackbar.Add("Talep bulunamadı; sipariş boş formla açılıyor.", Severity.Warning);
+            return;
+        }
+
+        _customer = new ContactDto(
+            _request.CustomerId, "", _request.CustomerName, null, null, null, "customer", "active", null);
+
+        if (_request.RequestedPickupAt is { } requested)
+        {
+            var local = DateTime.SpecifyKind(requested, DateTimeKind.Utc).ToLocalTime();
+            _scheduledDate = local.Date;
+            _scheduledTime = local.TimeOfDay;
+        }
+
+        _notes = string.Join(" · ", new[] { _request.CargoDescription, _request.Notes }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+
+        // Talepte parça sayısı varsa koli satırları hazır geliyor; operatör yalnızca
+        // doğruluyor. Üst sınır var çünkü "120 koli" yazan bir talep, ekranı 120 satırla
+        // açıp kullanılamaz hâle getirirdi.
+        if (_request.PieceCount is { } pieces && pieces > 0)
+        {
+            var perPiece = _request.WeightKg is { } total && total > 0 ? total / pieces : (double?)null;
+
+            for (var i = 1; i <= Math.Min(pieces, 20); i++)
+                _parcels.Add(new ParcelRow
+                {
+                    Name = pieces == 1
+                        ? (string.IsNullOrWhiteSpace(_request.CargoDescription) ? "Koli" : _request.CargoDescription)
+                        : $"Koli {i}",
+                    Weight = perPiece,
+                });
+
+            if (pieces > 20)
+                Snackbar.Add($"Talepte {pieces} parça var; ilk 20 koli satırı hazırlandı.", Severity.Info);
+        }
+    }
+
+    // ── Satır işlemleri ─────────────────────────────────────────────────────
+
+    private void AddStop() => _stops.Add(new StopRow { Type = "stop" });
+
+    /// <summary>Durağı listede kaydırır — sıra rotanın kendisi olduğu için elle düzeltilebilmeli.</summary>
+    private void MoveStop(StopRow stop, int delta)
+    {
+        var index = _stops.IndexOf(stop);
+        var target = index + delta;
+
+        if (index < 0 || target < 0 || target >= _stops.Count) return;
+
+        _stops.RemoveAt(index);
+        _stops.Insert(target, stop);
+    }
+
+    private void AddParcel() => _parcels.Add(new ParcelRow());
+
+    private void AddReference() => _references.Add(new ReferenceRow());
+
+    // ── Arama kutuları ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Adres araması sunucuda yapılıyor: adres sayısı tek sayfaya sığmayabilir ve
+    /// tarayıcıda süzmek, listede olmayan adresi "yok" gösterirdi.
+    /// </summary>
+    private async Task<IEnumerable<PlaceDto>> SearchPlacesAsync(string? text, CancellationToken ct)
+    {
+        try
+        {
+            var result = await PlaceService.GetPlacesAsync(pageSize: 20, search: text, ct: ct);
+            return result?.Items ?? [];
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return [];
+        }
+    }
+
+    private async Task<IEnumerable<ContactDto>> SearchCustomersAsync(string? text, CancellationToken ct)
+    {
+        try
+        {
+            var result = await ContactService.GetContactsAsync(pageSize: 20, type: "customer", search: text, ct: ct);
+            return result?.Items ?? [];
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return [];
+        }
+    }
+
+    private void OnCustomerChanged(ContactDto? customer) => _customer = customer;
+
+    private static string PlaceLabel(PlaceDto? place)
+    {
+        if (place is null) return "";
+
+        var where = string.Join(", ", new[] { place.District, place.City }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+
+        return string.IsNullOrWhiteSpace(where) ? place.Name : $"{place.Name} — {where}";
+    }
+
+    private static string ContactLabel(ContactDto? contact) => contact?.Name ?? "";
+
+    // ── Türetilenler ────────────────────────────────────────────────────────
+
+    private PlaceDto? PickupPlace => _stops.FirstOrDefault(s => s.Type == "pickup" && s.Place is not null)?.Place;
+
+    private PlaceDto? DropoffPlace => _stops.LastOrDefault(s => s.Type == "dropoff" && s.Place is not null)?.Place;
+
+    private double TotalWeightKg => _parcels.Sum(p => ToKilograms(p.Weight, p.WeightUnit));
+
+    private static double ToKilograms(double? weight, string? unit) => (weight ?? 0) * (unit switch
+    {
+        "g" => 0.001,
+        "ton" => 1000,
+        _ => 1,
+    });
+
+    /// <summary>Ekranda TL, sunucuda kuruş — tutarlar tam sayı saklanıyor.</summary>
+    private static long Kurus(decimal lira) => (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// Tarayıcının yerel saatini UTC'ye çevirir. Sunucu her damgayı UTC tutuyor; yerel
+    /// saati olduğu gibi göndermek, saat farkı kadar kaymış bir randevu demekti.
+    /// </summary>
+    private static DateTime? ToUtc(DateTime? date, TimeSpan? time)
+    {
+        if (date is not { } day) return null;
+
+        return DateTime.SpecifyKind(day.Date + (time ?? TimeSpan.Zero), DateTimeKind.Local).ToUniversalTime();
+    }
+
+    // ── Kaydetme ────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Formu doğrular. Boş bırakılmış koli ve referans satırları hata sayılmıyor — kullanıcı
+    /// satırı ekleyip vazgeçmiş olabilir, onlar gönderilmeden atılıyor. Adressiz durak ise
+    /// hata: sıra rotayı belirlediği için sessizce atılan bir durak yanlış rota üretir.
+    /// </summary>
+    private List<string> Validate()
+    {
+        var errors = new List<string>();
+
+        if (_stops.Count == 0)
+            errors.Add("En az bir durak ekleyin.");
+
+        if (_stops.Any(s => s.Place is null))
+            errors.Add("Adresi seçilmemiş durak var; adresi seçin ya da satırı silin.");
+
+        // Barkodu olup adı olmayan koli sessizce atılamaz: barkod girildiyse o koli
+        // gerçekten var demektir ve okutma ekranı onu bekleyecek.
+        if (_parcels.Any(p => string.IsNullOrWhiteSpace(p.Name) && !string.IsNullOrWhiteSpace(p.Barcode)))
+            errors.Add("Barkodu girilmiş kolinin adı da olmalı.");
+
+        if (_cod && _codAmount is not { } amount)
+            errors.Add("Kapıda tahsilat işaretli; tutarı girin.");
+        else if (_cod && _codAmount is { } value && value <= 0)
+            errors.Add("Kapıda tahsilat tutarı sıfırdan büyük olmalı.");
+
+        foreach (var stop in _stops.Where(s => s.WindowStart is { } start && s.WindowEnd is { } end && end < start))
+            errors.Add($"{_stops.IndexOf(stop) + 1}. durakta pencere sonu, başından önce olamaz.");
+
+        return errors;
+    }
+
+    private async Task SubmitAsync()
+    {
+        _attempted = true;
+        _errors = Validate();
+
+        if (_errors.Count > 0) return;
+
+        _saving = true;
+
+        try
+        {
+            var (result, error) = await OrderService.CreateOrderAsync(BuildRequest());
+
+            if (result is null)
+            {
+                _errors = [error ?? "Sipariş oluşturulamadı."];
+                return;
+            }
+
+            // Cari uyarısı siparişi engellemiyor (blokajda sunucu zaten hata döndü) ama
+            // operasyonun görmesi gereken bir şey: tahsilat riski taşıyan bir iş açıldı.
+            if (!string.IsNullOrWhiteSpace(result.CreditWarning))
+                Snackbar.Add(result.CreditWarning, Severity.Warning);
+
+            if (RequestId is { } requestId)
+            {
+                var linkError = await RequestApi.LinkToOrderAsync(requestId, result.Id);
+
+                Snackbar.Add(
+                    linkError is null
+                        ? $"{result.PublicId} oluşturuldu ve talep bu siparişe bağlandı."
+                        : $"{result.PublicId} oluşturuldu ama talep bağlanamadı: {linkError}",
+                    linkError is null ? Severity.Success : Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"{result.PublicId} oluşturuldu · takip {result.TrackingCode}", Severity.Success);
+            }
+
+            Navigation.NavigateTo($"/orders/{result.Id}");
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private CreateOrderRequest BuildRequest()
+    {
+        var waypoints = _stops
+            .Where(s => s.Place is not null)
+            .Select((s, index) => new CreateOrderWaypointInput(
+                s.Place!.Id, index + 1, s.Type,
+                ToUtc(s.WindowDate, s.WindowStart), ToUtc(s.WindowDate, s.WindowEnd),
+                // Durakta geçen süre sunucuda saniye tutuluyor; ekran dakika soruyor.
+                s.ServiceMinutes is { } minutes ? minutes * 60 : null,
+                s.PodRequired, s.PodRequired ? _podMethod : null, Trimmed(s.Notes)))
+            .ToList();
+
+        var parcels = _parcels
+            .Where(p => !string.IsNullOrWhiteSpace(p.Name))
+            .Select(p => new CreateOrderParcelInput(
+                p.Name.Trim(), Trimmed(p.Type), Trimmed(p.Description),
+                p.Weight, p.Weight is null ? null : p.WeightUnit,
+                p.Length, p.Width, p.Height,
+                p.Length is null && p.Width is null && p.Height is null ? null : p.DimensionsUnit,
+                p.DeclaredValue is { } value ? Kurus(value) : null,
+                p.DeclaredValue is null ? null : p.Currency,
+                Trimmed(p.Sku), Trimmed(p.Barcode), p.DestinationId))
+            .ToList();
+
+        var references = _references
+            .Where(r => !string.IsNullOrWhiteSpace(r.Value))
+            .Select(r => new CreateOrderReferenceInput(r.Type, r.Value.Trim(), Trimmed(r.Source)))
+            .ToList();
+
+        var payload = new CreateOrderPayloadInput(
+            PickupPlace?.Id, DropoffPlace?.Id, _returnPlace?.Id, Trimmed(_payloadType),
+            _cod && _codAmount is { } amount ? Kurus(amount) : null,
+            _cod ? _codCurrency : null,
+            // Kapıda tahsilatta ödeme yöntemi nakde sabitleniyor: tahsil edilecek bir tutar
+            // varken "peşin" yazmak, sürücüye çelişkili iki bilgi vermek olurdu.
+            _cod ? "cash" : _paymentMethod);
+
+        return new CreateOrderRequest(
+            _type, _orderConfigId, _customer?.Id, _customer is null ? null : "contact",
+            payload,
+            parcels.Count == 0 ? null : parcels,
+            waypoints.Count == 0 ? null : waypoints,
+            ToUtc(_scheduledDate, _scheduledTime), _podRequired, _podRequired ? _podMethod : null,
+            Trimmed(_notes),
+            references.Count == 0 ? null : references);
+    }
+
+    private static string? Trimmed(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // ── Form satırları ──────────────────────────────────────────────────────
+
+    private sealed class StopRow
+    {
+        public string Type { get; set; } = "pickup";
+        public PlaceDto? Place { get; set; }
+        public DateTime? WindowDate { get; set; }
+        public TimeSpan? WindowStart { get; set; }
+        public TimeSpan? WindowEnd { get; set; }
+        public int? ServiceMinutes { get; set; }
+        public bool PodRequired { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private sealed class ParcelRow
+    {
+        public string Name { get; set; } = "";
+        public string? Type { get; set; }
+        public string? Description { get; set; }
+        public double? Weight { get; set; }
+        public string WeightUnit { get; set; } = "kg";
+        public double? Length { get; set; }
+        public double? Width { get; set; }
+        public double? Height { get; set; }
+        public string DimensionsUnit { get; set; } = "cm";
+        public decimal? DeclaredValue { get; set; }
+        public string Currency { get; set; } = "TRY";
+        public string? Sku { get; set; }
+        public string? Barcode { get; set; }
+        public Guid? DestinationId { get; set; }
+    }
+
+    private sealed class ReferenceRow
+    {
+        public string Type { get; set; } = "CustomerOrder";
+        public string Value { get; set; } = "";
+        public string? Source { get; set; }
+    }
+}

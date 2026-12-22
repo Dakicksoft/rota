@@ -1,0 +1,122 @@
+@using Rota.ClientApp.Services
+@using Rota.ClientApp.Services.FleetOps
+@inject FileClientService FileApi
+@inject ApiLinkService Links
+@inject ISnackbar Snackbar
+
+@*
+    Tek dosyalık ek — beş modülün ortak bileşeni.
+
+    Yükleme ve kayda bağlama iki ayrı adım: dosya önce kiracı kapsamlı depoya yazılıyor,
+    sonra kimliği kaydın alanına geçiyor. Bağlama düşerse dosya ortada kalır ama kayıt
+    yanlış bir kimliğe işaret etmez — tersi, indirmede 404 veren bir ek üretirdi.
+*@
+
+<div class="d-flex align-center gap-2">
+    @if (FileId is { } id)
+    {
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Description"
+                   Href="@Links.FileDownload(id)" Target="_blank">
+            @(string.IsNullOrWhiteSpace(FileName) ? "Eki görüntüle" : FileName)
+        </MudButton>
+    }
+
+    @* MudBlazor 9'da yükleme arayüzü CustomContent ile veriliyor; bağlam bileşenin
+       kendisi ve dosya seçici OpenFilePickerAsync ile açılıyor. Eski sürümlerin
+       ActivatorContent'i artık parametre değil — verilirse sessizce yok sayılır ve
+       bileşen kendi "Browse files" düğmesini basar. *@
+    <MudFileUpload T="IBrowserFile" FilesChanged="UploadAsync"
+                   Accept="@Accept" MaximumFileCount="1" Disabled="_busy">
+        <CustomContent Context="upload">
+            <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.UploadFile" Disabled="_busy"
+                       OnClick="@upload.OpenFilePickerAsync">
+                @(FileId is null ? Label : "Değiştir")
+            </MudButton>
+        </CustomContent>
+    </MudFileUpload>
+
+    @if (_busy)
+    {
+        <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+    }
+</div>
+
+@code {
+    /// <summary>Kayda bağlama ucu, ör. <c>/int/v1/contracts/{id}/file</c>.</summary>
+    [Parameter, EditorRequired] public string AttachRoute { get; set; } = null!;
+
+    /// <summary>Dosya kategorisi — <c>document</c>, <c>receipt</c>, <c>evidence</c>…</summary>
+    [Parameter] public string Type { get; set; } = "document";
+
+    [Parameter] public string Label { get; set; } = "Dosya ekle";
+
+    /// <summary>Kayıtta duran dosya kimliği; varsa indirme bağlantısı gösterilir.</summary>
+    [Parameter] public Guid? FileId { get; set; }
+
+    [Parameter] public string? FileName { get; set; }
+
+    /// <summary>Yükleme tamamlanıp kayda bağlandığında çağrılır — üst sayfa tazelensin.</summary>
+    [Parameter] public EventCallback<Guid> OnAttached { get; set; }
+
+    private bool _busy;
+
+    /// <summary>
+    /// Dosya seçicinin süzgeci. Yalnızca kolaylık: izin listesinin uygulandığı yer
+    /// sunucu (<c>UploadContentTypes</c>), burası tarayıcıya hangi türleri göstereceğini
+    /// söyler. WASM paketi domain derlemesini taşımasın diye liste burada yineleniyor;
+    /// ayrışırsa sonuç yalnızca sunucunun net bir hata mesajı döndürmesi olur.
+    /// </summary>
+    private const string Accept =
+        ".pdf,.png,.jpg,.jpeg,.webp,.heic,.gif,.txt,.csv,.xml,.xls,.xlsx,.doc,.docx,.zip";
+
+    /// <summary>
+    /// Tarayıcı akışının üst sınırı. Sunucu ayrıca kendi sınırını uygular; buradaki
+    /// amaç 25 MB'ı aşan dosyayı ağa hiç çıkarmamak.
+    /// </summary>
+    private const long MaxUploadBytes = 25 * 1024 * 1024;
+
+    private async Task UploadAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+
+        if (file.Size > MaxUploadBytes)
+        {
+            Snackbar.Add($"Dosya çok büyük (en fazla {MaxUploadBytes / 1024 / 1024} MB).", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxUploadBytes);
+            var (uploaded, uploadError) = await FileApi.UploadAsync(stream, file.Name, Type);
+
+            if (uploaded is null)
+            {
+                Snackbar.Add(uploadError, Severity.Error);
+                return;
+            }
+
+            var attachError = await FileApi.AttachAsync(AttachRoute, uploaded.Id);
+
+            if (attachError is not null)
+            {
+                Snackbar.Add(attachError, Severity.Error);
+                return;
+            }
+
+            FileId = uploaded.Id;
+            FileName = uploaded.OriginalName;
+
+            Snackbar.Add($"{file.Name} eklendi.", Severity.Success);
+            await OnAttached.InvokeAsync(uploaded.Id);
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("Dosya okunamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+}

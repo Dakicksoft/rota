@@ -1,0 +1,102 @@
+@using Rota.ClientApp.Services.FleetOps
+
+@*
+    İlk kurulum kartı.
+
+    Neden: yeni bir şirket panele girdiğinde beş sıfır görüyordu. Sıfırlar sistemin
+    çalışmadığını değil, henüz veri girilmediğini anlatıyor — ama bunu ekranda söyleyen
+    bir şey yoktu ve "şimdi ne yapacağım" sorusunun yanıtı menüde saklıydı.
+
+    Kart yalnızca kurulum tamamlanana kadar görünüyor; bittiğinde kendiliğinden
+    kayboluyor. Kalıcı bir "kapat" düğmesi yok çünkü kart zaten geçici: kapatma ihtiyacı
+    duyulacak kadar uzun kalmıyor ve kapatılırsa yarım kalan kurulumun izi kayboluyordu.
+*@
+
+<MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5 mb-6">
+    <MudStack Spacing="4">
+        <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Spacing="4" Wrap="Wrap.Wrap">
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Kuruluma devam edin</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    İlk teslimatınız için @Remaining adım kaldı.
+                </MudText>
+            </MudStack>
+
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary"
+                         Style="font-variant-numeric:tabular-nums">
+                    @Status.CompletedSteps / @Status.TotalSteps
+                </MudText>
+                <MudButton Variant="Variant.Text" Size="Size.Small" Href="/help/onboarding"
+                           EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Rehberi aç
+                </MudButton>
+            </MudStack>
+        </MudStack>
+
+        <MudProgressLinear Color="Color.Primary" Rounded="true" Size="Size.Small"
+                           Value="@Percent" Class="mb-1" />
+
+        <MudGrid Spacing="2">
+            @foreach (var step in Steps())
+            {
+                <MudItem xs="12" sm="6" md="4">
+                    @* Tamamlanan adım da listede kalıyor: neyin bittiğini görmek,
+                       neyin kaldığını görmek kadar bilgilendirici. *@
+                    <MudPaper Outlined="true" Elevation="0"
+                              Class="@($"pa-3 rounded-lg h-100 {(step.Done ? "setup-step-done" : "")}")">
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="3">
+                            <MudIcon Icon="@(step.Done ? Icons.Material.Filled.CheckCircle : step.Icon)"
+                                     Color="@(step.Done ? Color.Success : Color.Primary)"
+                                     Size="Size.Small" />
+
+                            <div style="min-width:0;flex:1">
+                                <MudText Typo="Typo.body2" Class="font-weight-medium">@step.Label</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@step.Hint</MudText>
+                            </div>
+
+                            @if (!step.Done)
+                            {
+                                <MudTooltip Text="@($"{step.Label} — ekrana git")">
+                                    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                                                   Size="Size.Small" Href="@step.Href"
+                                                   aria-label="@($"{step.Label} ekranına git")" />
+                                </MudTooltip>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    </MudStack>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public SetupStatusDto Status { get; set; } = default!;
+
+    private int Remaining => Status.TotalSteps - Status.CompletedSteps;
+
+    private double Percent => (double)Status.CompletedSteps / Status.TotalSteps * 100;
+
+    /// <summary>
+    /// Sıra rehberdeki akışla aynı: araç ve sürücü olmadan sipariş atanamıyor, adres
+    /// olmadan sipariş açılamıyor, tarife olmadan ücret hesaplanamıyor.
+    /// </summary>
+    private IEnumerable<(string Label, string Hint, string Href, string Icon, bool Done)> Steps()
+    {
+        yield return ("Araç ekleyin", "Plaka ve kasa ölçüsü", "/vehicles",
+            Icons.Material.Filled.LocalShipping, Status.HasVehicle);
+
+        yield return ("Sürücü tanımlayın", "Araçla eşleştirin", "/drivers",
+            Icons.Material.Filled.Person, Status.HasDriver);
+
+        yield return ("Adres kaydedin", "Alım ve teslim noktaları", "/places",
+            Icons.Material.Filled.Place, Status.HasPlace);
+
+        yield return ("Tarife tanımlayın", "Teslimat ücreti bunsuz hesaplanamaz", "/service-rates",
+            Icons.Material.Filled.RequestQuote, Status.HasServiceRate);
+
+        yield return ("İlk siparişi oluşturun", "Kolileri ölçüleriyle girin", "/orders",
+            Icons.Material.Filled.AddCircle, Status.HasOrder);
+    }
+}

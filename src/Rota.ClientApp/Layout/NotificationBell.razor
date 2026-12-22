@@ -1,0 +1,58 @@
+@using Rota.ClientApp.Services.FleetOps
+@inject NotificationState Notifications
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@* Çan: okunmamış uygulama içi bildirim sayısı. Sayı NotificationState'ten okunuyor — bildirim
+   merkezi bir kaydı okundu işaretlediğinde rozet beklemeden düşsün diye. Yetkisi olmayan
+   kullanıcıda (403) sessizce boş kalır. *@
+<MudTooltip Delay="500" Text="@TooltipText">
+    <MudBadge Content="_unread" Color="Color.Error" Overlap="true" Visible="_unread > 0" Max="99">
+        <MudIconButton aria-label="@TooltipText" Color="Color.Inherit"
+                       Icon="@(_unread > 0 ? Icons.Material.Filled.Notifications : Icons.Material.Outlined.Notifications)"
+                       OnClick="OpenCentre" />
+    </MudBadge>
+</MudTooltip>
+
+@code {
+    private const int PollSeconds = 60;
+
+    private int _unread;
+    private Timer? _timer;
+
+    private string TooltipText => _unread > 0 ? $"{_unread} okunmamış bildirim" : "Bildirim merkezi";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Notifications.Changed += OnCountChanged;
+
+        await Notifications.RefreshAsync();
+        _unread = Notifications.Unread;
+
+        // Yoklama duruyor: bildirim başka bir kullanıcının işleminden ya da arka plan işinden
+        // de doğabilir. Kullanıcının kendi okuduğu kayıtlar artık buradan değil, merkez
+        // sayfasının tetiklediği tazelemeden geliyor.
+        _timer = new Timer(async _ => await Notifications.RefreshAsync(),
+            null, TimeSpan.FromSeconds(PollSeconds), TimeSpan.FromSeconds(PollSeconds));
+    }
+
+    private void OnCountChanged() => InvokeAsync(() =>
+    {
+        _unread = Notifications.Unread;
+        StateHasChanged();
+    });
+
+    /// <summary>
+    /// Rozetin saydığı kümeye götürür: bana ait, uygulama içi ve okunmamış. Merkez varsayılan
+    /// olarak şirketin bütün bildirim geçmişini listeliyor; oradan müşteriye giden bir SMS
+    /// kaydını okundu işaretlemek rozeti hiç değiştirmediği için sayaç bozuk görünüyordu.
+    /// </summary>
+    private void OpenCentre() => Navigation.NavigateTo(
+        $"/notifications?channel={NotificationState.BadgeChannel}&unread=true&mine=true");
+
+    public void Dispose()
+    {
+        Notifications.Changed -= OnCountChanged;
+        _timer?.Dispose();
+    }
+}

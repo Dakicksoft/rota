@@ -1,0 +1,194 @@
+@page "/dispatch"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject OrderService OrderService
+@inject DriverService DriverService
+@inject OrchestratorService Orchestrator
+@inject ISnackbar Snackbar
+
+<PageTitle>Sevkiyat</PageTitle>
+
+<PageShell Title="Sevkiyat — Otomatik Atama" Description="Atanmamış siparişleri müsait sürücülere tek seferde dağıtın; durak sırası en kısa yolu izler. Dışarıda tutmak istediğiniz sipariş ya da sürücünün işaretini kaldırın." Width="PageWidth.Wide">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoFixHigh"
+        OnClick="OptimizeAsync" Disabled="_busy || _selectedOrders.Count == 0 || _selectedDrivers.Count == 0">
+        Dağıt (@_selectedOrders.Count sipariş → @_selectedDrivers.Count sürücü)
+        </MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3">
+                    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Atanmamış siparişler (@_orders.Count)</MudText>
+                        <MudCheckBox T="bool" Dense="true" Label="Tümü"
+                                     Value="@(_selectedOrders.Count == _orders.Count && _orders.Count > 0)"
+                                     ValueChanged="@(all => ToggleAllOrders(all))" />
+                    </MudStack>
+                    @if (_orders.Count == 0)
+                    {
+                        <EmptyState Icon="@Icons.Material.Outlined.TaskAlt" Title="Atanacak sipariş yok"
+                                    Description="Bütün siparişlerin sürücüsü belli. Yeni sipariş geldiğinde burada görünür.">
+                            <Actions>
+                                <MudButton Variant="Variant.Outlined" Href="/orders/new" StartIcon="@Icons.Material.Filled.Add">Sipariş oluştur</MudButton>
+                            </Actions>
+                        </EmptyState>
+                    }
+                    else
+                    {
+                        <MudList T="string" Dense="true">
+                            @foreach (var o in _orders)
+                            {
+                                <MudListItem T="string">
+                                    <MudCheckBox T="bool" Dense="true"
+                                                 Value="@_selectedOrders.Contains(o.Id)"
+                                                 ValueChanged="@(on => ToggleOrder(o.Id, on))"
+                                                 Label="@OrderLabel(o)" />
+                                </MudListItem>
+                            }
+                        </MudList>
+                    }
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3">
+                    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Uygun sürücüler (@_drivers.Count)</MudText>
+                        <MudCheckBox T="bool" Dense="true" Label="Tümü"
+                                     Value="@(_selectedDrivers.Count == _drivers.Count && _drivers.Count > 0)"
+                                     ValueChanged="@(all => ToggleAllDrivers(all))" />
+                    </MudStack>
+                    @if (_drivers.Count == 0)
+                    {
+                        <EmptyState Icon="@Icons.Material.Outlined.PersonOff" Title="Uygun sürücü yok"
+                                    Description="Sürücü mobil uygulamaya girip çevrimiçi olduğunda burada listelenir.">
+                            <Actions>
+                                <MudButton Variant="Variant.Outlined" Href="/drivers">Sürücüleri gör</MudButton>
+                            </Actions>
+                        </EmptyState>
+                    }
+                    else
+                    {
+                        <MudList T="string" Dense="true">
+                            @foreach (var d in _drivers)
+                            {
+                                <MudListItem T="string">
+                                    <MudCheckBox T="bool" Dense="true"
+                                                 Value="@_selectedDrivers.Contains(d.Id)"
+                                                 ValueChanged="@(on => ToggleDriver(d.Id, on))"
+                                                 Label="@d.Name" />
+                                </MudListItem>
+                            }
+                        </MudList>
+                    }
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<OrderDto> _orders = new();
+    private List<DriverDto> _drivers = new();
+
+    // Varsayılan hepsi seçili: eski "tüm liste gider" davranışı korunur, seçim yalnızca
+    // kapsamı daraltmak isteyene iş çıkarır.
+    private readonly HashSet<Guid> _selectedOrders = new();
+    private readonly HashSet<Guid> _selectedDrivers = new();
+
+    private bool _loading = true, _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            // Atanmamış = henüz oluşturulmuş (created) durumdaki siparişler.
+            var orders = await OrderService.GetOrdersAsync(pageSize: 200, status: "created");
+            _orders = (orders?.Items ?? new()).Where(o => o.DriverAssignedId is null).ToList();
+
+            var drivers = await DriverService.GetDriversAsync(pageSize: 200, status: "available");
+            _drivers = (drivers?.Items ?? new()).Where(d => d.Latitude.HasValue).ToList();
+
+            _selectedOrders.Clear();
+            foreach (var o in _orders) _selectedOrders.Add(o.Id);
+
+            _selectedDrivers.Clear();
+            foreach (var d in _drivers) _selectedDrivers.Add(d.Id);
+        }
+        catch { Snackbar.Add("Veri yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private void ToggleOrder(Guid id, bool on)
+    {
+        if (on) _selectedOrders.Add(id);
+        else _selectedOrders.Remove(id);
+    }
+
+    private void ToggleDriver(Guid id, bool on)
+    {
+        if (on) _selectedDrivers.Add(id);
+        else _selectedDrivers.Remove(id);
+    }
+
+    private void ToggleAllOrders(bool on)
+    {
+        _selectedOrders.Clear();
+        if (on) foreach (var o in _orders) _selectedOrders.Add(o.Id);
+    }
+
+    private void ToggleAllDrivers(bool on)
+    {
+        _selectedDrivers.Clear();
+        if (on) foreach (var d in _drivers) _selectedDrivers.Add(d.Id);
+    }
+
+    private async Task OptimizeAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Orchestrator.OptimizeAsync(
+                _orders.Where(o => _selectedOrders.Contains(o.Id)).Select(o => o.Id),
+                _drivers.Where(d => _selectedDrivers.Contains(d.Id)).Select(d => d.Id),
+                assignAndCommit: true);
+
+            if (result is not null)
+            {
+                Snackbar.Add($"{result.Manifests.Count} sefer planı oluşturuldu, {result.Unassigned.Count} sipariş atanamadı ({result.Optimizer}).",
+                    result.Unassigned.Count == 0 ? Severity.Success : Severity.Info);
+
+                // Kapasite/ekipman uyarıları ve elenen siparişler sessizce yutulmaz.
+                foreach (var warning in result.Warnings ?? [])
+                    Snackbar.Add(warning, Severity.Warning);
+
+                await LoadAsync();
+            }
+            else Snackbar.Add("Optimizasyon başarısız.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// Seçim satırı: takip numarası, müşteri ve varış. Eskiden iç kimlik ve ham tip
+    /// kodu ("storefront") yazıyordu; hangi siparişin seçildiği okunmuyordu.
+    /// </summary>
+    private static string OrderLabel(OrderDto o)
+    {
+        var who = o.CustomerName ?? o.TypeLabel;
+        var to = o.DropoffCity ?? o.DropoffName;
+        return to is null ? $"{o.TrackingCode ?? o.PublicId} · {who}" : $"{o.TrackingCode ?? o.PublicId} · {who} → {to}";
+    }
+}

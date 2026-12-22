@@ -1,0 +1,73 @@
+@*
+    Cari devri — başka programdan geçilirken taşınan açılış bakiyesi.
+
+    İşaret kuralı ekranda yazıyla anlatılıyor: muhasebede pozitif borç, negatif alacak
+    bakiyedir ve bu kural müşteride de tedarikçide de aynıdır. Kullanıcı "tedarikçiye
+    borcumuz" derken eksi girmeli; söylenmezse artı girer ve devir ters yönde işler.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            <b>@PartyName</b> için açılış bakiyesi. Bu tarihten önceki hareketler sistemde yok;
+            devir onların netidir.
+        </MudText>
+
+        <MudNumericField @bind-Value="_amount" Label="Devir tutarı" Format="0.00"
+                         Adornment="Adornment.End" AdornmentText="TRY" Class="mb-1" AutoFocus="true" />
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+            Artı: taraf bize borçlu. Eksi: biz tarafa borçluyuz. Sıfır: devir kaldırılır.
+        </MudText>
+
+        <MudDatePicker @bind-Date="_asOf" Label="Devir tarihi" Class="mb-3"
+                       HelperText="Eski programdan çıkış tarihi." />
+
+        <MudTextField @bind-Value="_notes" Label="Açıklama" Lines="2"
+                      HelperText="Nereden taşındığı — sonradan sorulduğunda cevabı olsun." />
+
+        @* Devir yönü yazıyla teyit ediliyor: işaret hatası ekstreyi baştan bozar. *@
+        <MudAlert Severity="@(_amount == 0 ? Severity.Warning : Severity.Info)" Dense="true" Class="mt-3">
+            @Preview
+        </MudAlert>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter] public string PartyName { get; set; } = "";
+    [Parameter] public decimal Amount { get; set; }
+    [Parameter] public DateOnly AsOf { get; set; }
+    [Parameter] public string? Notes { get; set; }
+
+    /// <summary>Diyaloğun döndürdüğü değer.</summary>
+    public sealed record Opening(decimal Amount, DateOnly AsOf, string? Notes);
+
+    private decimal _amount;
+    private DateTime? _asOf;
+    private string? _notes;
+
+    protected override void OnInitialized()
+    {
+        _amount = Amount;
+        _asOf = AsOf.ToDateTime(TimeOnly.MinValue);
+        _notes = Notes;
+    }
+
+    private string Preview => _amount switch
+    {
+        > 0 => $"{PartyName} bize {_amount:N2} TRY borçlu olarak başlıyor.",
+        < 0 => $"{PartyName}'a {Math.Abs(_amount):N2} TRY borçlu olarak başlıyoruz.",
+        _ => "Tutar sıfır: varsa mevcut devir kaldırılacak.",
+    };
+
+    private void Submit() => Dialog.Close(DialogResult.Ok(new Opening(
+        _amount,
+        _asOf is { } date ? DateOnly.FromDateTime(date) : AsOf,
+        _notes)));
+}

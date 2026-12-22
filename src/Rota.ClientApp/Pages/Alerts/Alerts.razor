@@ -1,0 +1,374 @@
+@page "/alerts"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject AlertService AlertApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Uyarılar</PageTitle>
+
+<PageShell Title="Operasyon Uyarıları" Description="Motor arka planda beş dakikada bir çalışır; gecikme ve vade gibi koşullar kimse bir şey yapmadığı için doğar, olay tabanlı tetikleme bunları yakalayamaz">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy"
+        StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="EvaluateAsync">
+        Şimdi değerlendir
+        </MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_summary is { } summary)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Kritik" Value="@summary.Critical"
+                          Icon="@Icons.Material.Filled.ErrorOutline"
+                          IconColor="@(summary.Critical > 0 ? Color.Error : Color.Default)"
+                          ValueColor="@(summary.Critical > 0 ? Color.Error : Color.Inherit)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Uyarı" Value="@summary.Warning"
+                          Icon="@Icons.Material.Filled.WarningAmber"
+                          IconColor="@(summary.Warning > 0 ? Color.Warning : Color.Default)"
+                          ValueColor="@(summary.Warning > 0 ? Color.Warning : Color.Inherit)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Üstlenilmemiş" Value="@summary.Open"
+                          Icon="@Icons.Material.Filled.NotificationsActive" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Üstlenildi" Value="@summary.Acknowledged"
+                          Icon="@Icons.Material.Filled.CheckCircleOutline" IconColor="Color.Success" />
+            </MudItem>
+        </MudGrid>
+    }
+
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+
+        <MudTabPanel Text="Uyarılar" Icon="@Icons.Material.Filled.NotificationImportant">
+            <MudStack Row Wrap="Wrap.Wrap" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudSelect T="string" Value="_status" ValueChanged="@(v => FilterAsync(status: v))"
+                           Label="Durum" Dense="true" Margin="Margin.Dense" Clearable="true"
+                           Style="min-width:150px">
+                    @foreach (var (value, label) in Statuses)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="string" Value="_severity" ValueChanged="@(v => FilterAsync(severity: v))"
+                           Label="Aciliyet" Dense="true" Margin="Margin.Dense" Clearable="true"
+                           Style="min-width:150px">
+                    @foreach (var (value, label, _) in Severities)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="string" Value="_type" ValueChanged="@(v => FilterAsync(type: v))"
+                           Label="Tip" Dense="true" Margin="Margin.Dense" Clearable="true"
+                           Style="min-width:200px">
+                    @foreach (var (value, label) in Types)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudStack>
+
+            @if (_loading)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_incidents.Count == 0)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true">
+                    Bu filtreyle uyarı yok.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_incidents" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Aciliyet</MudTh><MudTh>Tip</MudTh><MudTh>Konu</MudTh>
+                        <MudTh>Açıklama</MudTh><MudTh>Tetiklenme</MudTh><MudTh>Durum</MudTh>
+                        <MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Aciliyet">
+                            <MudChip T="string" Size="Size.Small" Color="@SeverityColor(context.Severity)">
+                                @SeverityLabel(context.Severity)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Tip">@TypeLabel(context.Type)</MudTd>
+                        <MudTd DataLabel="Konu">
+                            <span class="app-mono">@(context.SubjectLabel ?? "—")</span>
+                        </MudTd>
+                        <MudTd DataLabel="Açıklama" Style="max-width:340px">
+                            <MudText Typo="Typo.body2">@context.Message</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Tetiklenme">
+                            @context.TriggeredAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text">
+                                @StatusLabel(context.Status)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>
+                            <MudStack Row Spacing="0">
+                                @if (context.Status == "Open")
+                                {
+                                    <MudTooltip Text="Üstlen">
+                                        <MudIconButton aria-label="Üstlen" Size="Size.Small" Icon="@Icons.Material.Outlined.PanTool"
+                                                       OnClick="@(() => AcknowledgeAsync(context))" />
+                                    </MudTooltip>
+                                }
+                                @if (context.Status != "Resolved")
+                                {
+                                    <MudTooltip Text="Kapat">
+                                        <MudIconButton aria-label="Kapat" Size="Size.Small" Icon="@Icons.Material.Filled.Check"
+                                                       Color="Color.Success"
+                                                       OnClick="@(() => ResolveAsync(context))" />
+                                    </MudTooltip>
+                                }
+                            </MudStack>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+
+                @if (_totalPages > 1)
+                {
+                    <div class="d-flex justify-center mt-3">
+                        <MudPagination Count="_totalPages" Selected="_page"
+                                       SelectedChanged="@(p => FilterAsync(page: p))" />
+                    </div>
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Kurallar" Icon="@Icons.Material.Filled.Rule">
+            <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Eşik ve bekleme süresi dakika cinsindendir. Bekleme süresi, aynı kayıt için iki
+                    uyarı arasında geçmesi gereken en kısa süredir.
+                </MudText>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy"
+                           StartIcon="@Icons.Material.Filled.AutoFixHigh" OnClick="EnsureDefaultsAsync">
+                    Eksik kuralları kur
+                </MudButton>
+            </MudStack>
+
+            @if (_rules.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Henüz kural yok — "Eksik kuralları kur" ile varsayılan eşiklerle başlayın.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_rules" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Kural</MudTh>
+                        <MudTh Style="text-align:right">Eşik (dk)</MudTh>
+                        <MudTh Style="text-align:right">Bekleme (dk)</MudTh>
+                        <MudTh>Aciliyet</MudTh>
+                        <MudTh Style="text-align:center">Bildirim</MudTh>
+                        <MudTh Style="text-align:center">Webhook</MudTh>
+                        <MudTh Style="text-align:center">Açık</MudTh>
+                        <MudTh Style="text-align:right">Açık uyarı</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Kural">
+                            @context.Name
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                @TypeLabel(context.Type)
+                                @if (context.LastEvaluatedAt is { } evaluated)
+                                {
+                                    <span> · son tur @evaluated.ToLocalTime().ToString("HH:mm")</span>
+                                }
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Eşik" Style="text-align:right">
+                            <MudNumericField T="int" Value="context.ThresholdMinutes" Min="0" Max="43200"
+                                             Dense="true" Margin="Margin.Dense" Style="max-width:110px"
+                                             ValueChanged="@(v => SaveRuleAsync(context with { ThresholdMinutes = v }))" />
+                        </MudTd>
+                        <MudTd DataLabel="Bekleme" Style="text-align:right">
+                            <MudNumericField T="int" Value="context.CooldownMinutes" Min="0" Max="43200"
+                                             Dense="true" Margin="Margin.Dense" Style="max-width:110px"
+                                             ValueChanged="@(v => SaveRuleAsync(context with { CooldownMinutes = v }))" />
+                        </MudTd>
+                        <MudTd DataLabel="Aciliyet">
+                            <MudSelect T="string" Value="@context.Severity" Dense="true" Margin="Margin.Dense"
+                                       Style="min-width:120px"
+                                       ValueChanged="@(v => SaveRuleAsync(context with { Severity = v }))">
+                                @foreach (var (value, label, _) in Severities)
+                                {
+                                    <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.NotifyEnabled" Color="Color.Primary"
+                                       ValueChanged="@(v => SaveRuleAsync(context with { NotifyEnabled = v }))" />
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.WebhookEnabled" Color="Color.Primary"
+                                       ValueChanged="@(v => SaveRuleAsync(context with { WebhookEnabled = v }))" />
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.IsActive" Color="Color.Success"
+                                       ValueChanged="@(v => SaveRuleAsync(context with { IsActive = v }))" />
+                        </MudTd>
+                        <MudTd Style="text-align:right">@context.OpenIncidents</MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label)[] Statuses =
+    [
+        ("Open", "Üstlenilmemiş"), ("Acknowledged", "Üstlenildi"), ("Resolved", "Kapandı"),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Severities =
+    [
+        ("Info", "Bilgi", Color.Info),
+        ("Warning", "Uyarı", Color.Warning),
+        ("Critical", "Kritik", Color.Error),
+    ];
+
+    private static readonly (string Value, string Label)[] Types =
+    [
+        ("OrderDelayed", "Geciken teslimat"),
+        ("OrderUnassigned", "Atanmamış sipariş"),
+        ("DriverOffline", "Sürücü konum göndermiyor"),
+        ("GeofenceBreach", "Hizmet alanı ihlali"),
+        ("MaintenanceDue", "Bakım zamanı geldi"),
+        ("InvoiceOverdue", "Vadesi geçmiş fatura"),
+    ];
+
+    private List<AlertIncidentDto> _incidents = new();
+    private List<AlertRuleDto> _rules = new();
+    private AlertSummaryDto? _summary;
+
+    private string? _status = "Open";
+    private string? _severity;
+    private string? _type;
+    private int _page = 1;
+    private int _totalPages = 1;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        await LoadRulesAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await AlertApi.GetIncidentsAsync(_status, _type, _severity, _page, 25);
+            _incidents = result?.Items ?? new();
+            _totalPages = Math.Max(1, result?.TotalPages ?? 1);
+            _summary = await AlertApi.GetSummaryAsync();
+        }
+        catch { Snackbar.Add("Uyarılar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task FilterAsync(
+        string? status = null, string? severity = null, string? type = null, int? page = null)
+    {
+        if (page is { } p) _page = p;
+        else
+        {
+            _page = 1;
+            if (status is not null) _status = string.IsNullOrEmpty(status) ? null : status;
+            if (severity is not null) _severity = string.IsNullOrEmpty(severity) ? null : severity;
+            if (type is not null) _type = string.IsNullOrEmpty(type) ? null : type;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadRulesAsync() => _rules = await AlertApi.GetRulesAsync() ?? new();
+
+    private async Task AcknowledgeAsync(AlertIncidentDto incident)
+    {
+        if (await AlertApi.AcknowledgeAsync(incident.Id)) await LoadAsync();
+        else Snackbar.Add("Üstlenilemedi.", Severity.Error);
+    }
+
+    private async Task ResolveAsync(AlertIncidentDto incident)
+    {
+        if (await AlertApi.ResolveAsync(incident.Id, "Panelden kapatıldı."))
+        {
+            await LoadAsync();
+            await LoadRulesAsync();
+        }
+        else Snackbar.Add("Kapatılamadı.", Severity.Error);
+    }
+
+    private async Task EvaluateAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await AlertApi.EvaluateAsync();
+            if (result is null) { Snackbar.Add("Değerlendirme başarısız.", Severity.Error); return; }
+
+            Snackbar.Add(
+                $"{result.RulesEvaluated} kural: {result.IncidentsCreated} yeni, "
+                + $"{result.AutoResolved} kapandı, {result.Suppressed} bastırıldı.",
+                result.IncidentsCreated > 0 ? Severity.Warning : Severity.Success);
+
+            await LoadAsync();
+            await LoadRulesAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task EnsureDefaultsAsync()
+    {
+        _busy = true;
+        try
+        {
+            var added = await AlertApi.EnsureDefaultRulesAsync();
+            Snackbar.Add(
+                added > 0 ? $"{added} kural kuruldu." : "Tüm kurallar zaten tanımlı.",
+                Severity.Success);
+
+            await LoadRulesAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SaveRuleAsync(AlertRuleDto rule)
+    {
+        if (await AlertApi.UpsertRuleAsync(
+                rule.Type, rule.Name, rule.ThresholdMinutes, rule.Severity, rule.CooldownMinutes,
+                rule.NotifyEnabled, rule.WebhookEnabled, rule.IsActive))
+        {
+            await LoadRulesAsync();
+        }
+        else Snackbar.Add("Kural kaydedilemedi.", Severity.Error);
+    }
+
+    private static string TypeLabel(string value) =>
+        Types.FirstOrDefault(t => t.Value == value).Label ?? value;
+
+    private static string StatusLabel(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value).Label ?? value;
+
+    private static string SeverityLabel(string value) =>
+        Severities.FirstOrDefault(s => s.Value == value).Label ?? value;
+
+    private static Color SeverityColor(string value) =>
+        Severities.FirstOrDefault(s => s.Value == value) is { Label: not null } match
+            ? match.Color : Color.Default;
+}

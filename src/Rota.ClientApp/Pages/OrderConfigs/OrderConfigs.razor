@@ -1,0 +1,265 @@
+@page "/order-configs"
+@using System.Text.Json
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject OrderConfigService Configs
+@inject ISnackbar Snackbar
+
+<PageTitle>Sipariş Akışları</PageTitle>
+
+<PageShell Title="Sipariş Akışları" Description="Siparişin hangi durumlardan geçeceğini belirleyen akış tanımları">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        OnClick="@(() => _showCreate = !_showCreate)">Akış Ekle</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudGrid>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_name" Label="Ad" Required="true" /></MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_key" Label="Anahtar" Required="true"
+                                  HelperText="Kod tarafında kullanılan tekil ad (ör. standart-teslimat)" />
+                </MudItem>
+                <MudItem xs="12">
+                    @* Value + ValueChanged ayrı verilir: @bind-Value kendi ValueChanged'ını
+                       ürettiği için şablon seçimini yakalayamazdık. *@
+                    <MudSelect T="string" Value="_template" ValueChanged="ApplyTemplate" Label="Şablon" Dense="true">
+                        <MudSelectItem T="string" Value="@("default")">Standart teslimat (created → dispatched → started → completed)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("storefront")">Mağaza siparişi (hazırlanıyor / hazır adımlarıyla)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("custom")">Kendim yazacağım</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_flow" Label="Akış (JSON)" Lines="12" Variant="Variant.Outlined"
+                                  Class="rota-mono"
+                                  HelperText="Boş bırakılırsa sunucu varsayılan akışı uygular." />
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showCreate = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">Tanımlı akış yok — siparişler yerleşik varsayılan akışı kullanır.</MudAlert>
+    }
+    else
+    {
+        @foreach (var config in _items)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-3">
+                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start">
+                    <div>
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                            <MudText Typo="Typo.subtitle1">@config.Name</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default">@config.Key</MudChip>
+                            @if (config.CoreService)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary">yerleşik</MudChip>
+                            }
+                        </MudStack>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            sürüm @config.Version · @config.Status
+                        </MudText>
+                    </div>
+                    <MudIconButton Size="Size.Small"
+                                   aria-label="@(_expanded == config.Id ? "Adımları gizle" : "Adımları göster")"
+                                   aria-expanded="@(_expanded == config.Id ? "true" : "false")"
+                                   Icon="@(_expanded == config.Id ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                                   OnClick="@(() => _expanded = _expanded == config.Id ? null : config.Id)" />
+                </MudStack>
+
+                @if (Steps(config.Flow) is { Count: > 0 } steps)
+                {
+                    <MudStack Row Wrap="Wrap.Wrap" Spacing="1" AlignItems="AlignItems.Center" Class="mt-3">
+                        @for (var i = 0; i < steps.Count; i++)
+                        {
+                            @* Adım yerelde tutulmalı: çip içeriği bir RenderFragment ve döngü
+                               bittikten sonra çalışıyor. Doğrudan steps[i] yazmak, o anda
+                               i == steps.Count olduğu için sayfayı sınır dışı hatasıyla
+                               düşürüyordu. *@
+                            var step = steps[i];
+                            var sonuncu = i == steps.Count - 1;
+
+                            <MudChip T="string" Size="Size.Small" Color="@StepColor(step.Code)">
+                                @step.Label
+                            </MudChip>
+
+                            @if (!sonuncu)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" Class="mud-text-secondary" />
+                            }
+                        }
+                    </MudStack>
+                }
+
+                <MudCollapse Expanded="@(_expanded == config.Id)">
+                    <MudTextField Value="@Pretty(config.Flow)" Label="Akış JSON" Lines="12" ReadOnly="true"
+                                  Variant="Variant.Outlined" Class="mt-3 rota-mono" />
+                </MudCollapse>
+            </MudPaper>
+        }
+    }
+    </ChildContent>
+</PageShell>
+
+<style>
+    .rota-mono .mud-input-slot { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; }
+</style>
+
+@code {
+    private List<OrderConfigDto> _items = new();
+    private bool _loading = true, _busy, _showCreate;
+    private Guid? _expanded;
+
+    private string _name = "", _key = "", _template = "default", _flow = "";
+
+    /// <summary>Yerleşik akışlarla aynı şema — sunucudaki <c>OrderFlow</c> bunları anlıyor.</summary>
+    private const string DefaultFlow = """
+        {
+          "activities": [
+            { "code": "created",    "status": "Oluşturuldu", "sequence": 1, "next": ["dispatched", "canceled"] },
+            { "code": "dispatched", "status": "Sevk edildi",  "sequence": 2, "next": ["started", "canceled"] },
+            { "code": "started",    "status": "Yolda",        "sequence": 3, "next": ["completed", "canceled"] },
+            { "code": "completed",  "status": "Teslim edildi","sequence": 4, "next": [], "complete": true },
+            { "code": "canceled",   "status": "İptal edildi", "sequence": 5, "next": [], "canceled": true }
+          ]
+        }
+        """;
+
+    private const string StorefrontFlow = """
+        {
+          "activities": [
+            { "code": "created",    "status": "Alındı",       "sequence": 1, "next": ["accepted", "canceled"] },
+            { "code": "accepted",   "status": "Onaylandı",    "sequence": 2, "next": ["preparing", "canceled"] },
+            { "code": "preparing",  "status": "Hazırlanıyor", "sequence": 3, "next": ["ready", "canceled"] },
+            { "code": "ready",      "status": "Hazır",        "sequence": 4, "next": ["dispatched", "canceled"] },
+            { "code": "dispatched", "status": "Kuryede",      "sequence": 5, "next": ["started", "canceled"] },
+            { "code": "started",    "status": "Yolda",        "sequence": 6, "next": ["completed", "canceled"] },
+            { "code": "completed",  "status": "Teslim edildi","sequence": 7, "next": [], "complete": true },
+            { "code": "canceled",   "status": "İptal edildi", "sequence": 8, "next": [], "canceled": true }
+          ]
+        }
+        """;
+
+    protected override Task OnInitializedAsync()
+    {
+        _flow = DefaultFlow;
+        return LoadAsync();
+    }
+
+    private void ApplyTemplate(string template)
+    {
+        _template = template;
+        _flow = template switch
+        {
+            "storefront" => StorefrontFlow,
+            "custom" => "",
+            _ => DefaultFlow,
+        };
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _items = await Configs.GetConfigsAsync() ?? new(); }
+        catch { Snackbar.Add("Akışlar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_key))
+        {
+            Snackbar.Add("Ad ve anahtar zorunludur.", Severity.Warning);
+            return;
+        }
+
+        // Bozuk JSON'u sunucuya göndermek yerine burada yakala — hata mesajı daha anlaşılır olur.
+        if (!string.IsNullOrWhiteSpace(_flow) && !IsValidJson(_flow))
+        {
+            Snackbar.Add("Akış JSON'u geçerli değil.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await Configs.CreateAsync(_name, _key, string.IsNullOrWhiteSpace(_flow) ? null : _flow))
+            {
+                Snackbar.Add("Akış eklendi.", Severity.Success);
+                _name = ""; _key = ""; _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi — anahtar zaten kullanılıyor olabilir.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Akıştaki bir adım: rengi belirleyen kod ve ekranda görünen ad.</summary>
+    private sealed record FlowStep(string Code, string Label);
+
+    /// <summary>
+    /// Akış JSON'undaki adımları sırasıyla çıkarır.
+    ///
+    /// <para>Ekranda kodun kendisi değil <c>status</c> alanındaki Türkçe karşılık
+    /// gösterilir — "Sevk edildi", "dispatched" değil. Karşılık boşsa koda düşülür;
+    /// hiç etiket göstermemek, adımı görünmez kılardı.</para>
+    /// </summary>
+    private static List<FlowStep> Steps(string? flow)
+    {
+        if (string.IsNullOrWhiteSpace(flow)) return [];
+
+        try
+        {
+            using var document = JsonDocument.Parse(flow);
+            if (!document.RootElement.TryGetProperty("activities", out var activities)) return [];
+
+            return activities.EnumerateArray()
+                .Select(a => (
+                    Code: a.TryGetProperty("code", out var c) ? c.GetString() ?? "" : "",
+                    Label: a.TryGetProperty("status", out var t) ? t.GetString() ?? "" : "",
+                    Sequence: a.TryGetProperty("sequence", out var s) && s.TryGetInt32(out var n) ? n : 0))
+                .Where(x => x.Code.Length > 0)
+                .OrderBy(x => x.Sequence)
+                .Select(x => new FlowStep(x.Code, x.Label.Length > 0 ? x.Label : x.Code))
+                .ToList();
+        }
+        catch (JsonException) { return []; }
+    }
+
+    private static Color StepColor(string code) => code switch
+    {
+        "completed" => Color.Success,
+        "canceled" => Color.Error,
+        "created" => Color.Default,
+        _ => Color.Info,
+    };
+
+    private static string Pretty(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "";
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (JsonException) { return json; }
+    }
+
+    private static bool IsValidJson(string json)
+    {
+        try { using var _ = JsonDocument.Parse(json); return true; }
+        catch (JsonException) { return false; }
+    }
+}

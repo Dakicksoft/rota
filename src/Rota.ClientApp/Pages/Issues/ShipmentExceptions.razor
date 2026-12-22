@@ -1,0 +1,469 @@
+@page "/shipment-exceptions"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ShipmentExceptionService ExceptionApi
+@inject OrderService OrderApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Sevkiyat İstisnaları</PageTitle>
+
+<PageShell Title="Sevkiyat İstisnaları" Description="Hasar, eksik teslim, ret, adres bulunamadı — hepsi tek disiplinde. Serbest metin nota yazıldığında 'bu ay kaç hasar yaşadık, kaçının parasını aldık' sorusu yanıtlanamaz.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        OnClick="OpenReport" Disabled="_busy">İstisna Bildir</MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_summary is { } summary)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Bekleyen" Value="@summary.Open" ValueColor="@(summary.Open > 0 ? Color.Error : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="İncelemede" Value="@summary.UnderReview" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Value="@FormatMoney(summary.SettledTotal)">
+                    <LabelContent>
+                        Tahsil edilen / @FormatMoney(summary.ClaimedTotal) talep
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Alınamayan (zarar)" Value="@FormatMoney(summary.UnrecoveredTotal)" ValueColor="@(summary.UnrecoveredTotal > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+        </MudGrid>
+
+        @if (summary.ByFault.Count > 0)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Kusur dağılımı</MudText>
+                <MudStack Row Wrap="Wrap.Wrap" Spacing="2">
+                    @foreach (var (fault, count) in summary.ByFault.OrderByDescending(f => f.Value))
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="@FaultColor(fault)">
+                            @FaultLabel(fault): @count
+                        </MudChip>
+                    }
+                </MudStack>
+            </MudPaper>
+        }
+    }
+
+    <MudStack Row Wrap="Wrap.Wrap" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudSelect T="string" Value="_status" ValueChanged="@(v => FilterAsync(status: v))"
+                   Label="Durum" Dense="true" Margin="Margin.Dense" Clearable="true"
+                   Style="min-width:150px">
+            @foreach (var (value, label, _) in Statuses)
+            {
+                <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="string" Value="_type" ValueChanged="@(v => FilterAsync(type: v))"
+                   Label="Tip" Dense="true" Margin="Margin.Dense" Clearable="true"
+                   Style="min-width:200px">
+            @foreach (var (value, label) in Types)
+            {
+                <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSwitch T="bool" Value="_openOnly" ValueChanged="@(v => FilterAsync(openOnly: v))"
+                   Color="Color.Primary" Label="Yalnızca açık" />
+    </MudStack>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true">Bu filtreyle istisna yok.</MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Sipariş</MudTh><MudTh>Tip</MudTh><MudTh>Açıklama</MudTh>
+                <MudTh>Sorumlu</MudTh>
+                <MudTh Style="text-align:right">Talep</MudTh>
+                <MudTh Style="text-align:right">Tahsil</MudTh>
+                <MudTh>Durum</MudTh><MudTh>Kanıt</MudTh><MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Sipariş">
+                    <span class="app-mono">@(context.OrderPublicId ?? "—")</span>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.OccurredAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Tip">@context.TypeLabel</MudTd>
+                <MudTd DataLabel="Açıklama" Style="max-width:280px">
+                    <MudText Typo="Typo.body2">@context.Description</MudText>
+                    @if (context.AffectedQuantity is { } quantity)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@quantity adet</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Sorumlu">
+                    <MudSelect T="string" Value="@context.FaultParty" Dense="true" Margin="Margin.Dense"
+                               Style="min-width:140px"
+                               ValueChanged="@(v => AssignFaultAsync(context, v))">
+                        @foreach (var (value, label, _) in Faults)
+                        {
+                            <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (!context.IsFaultConfirmed)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">öneri</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Talep" Style="text-align:right">
+                    @(context.ClaimAmount is { } claim ? FormatMoney(claim) : "—")
+                </MudTd>
+                <MudTd DataLabel="Tahsil" Style="text-align:right">
+                    @if (context.SettledAmount is { } settled)
+                    {
+                        <span>@FormatMoney(settled)</span>
+                        @if (context.UnrecoveredAmount > 0)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">
+                                @FormatMoney(context.UnrecoveredAmount) zarar
+                            </MudText>
+                        }
+                    }
+                    else
+                    {
+                        <span>—</span>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">
+                        @StatusLabel(context.Status)
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Kanıt">
+                    @* Hasar fotoğrafı olmadan tazminat talebi karşı tarafta dayanaksız kalır. *@
+                    <FileAttachment AttachRoute="@($"/int/v1/shipment-exceptions/{context.Id}/evidence")"
+                                    Type="evidence" Label="Kanıt ekle"
+                                    FileId="@context.EvidenceFileId"
+                                    OnAttached="@(_ => LoadAsync())" />
+                </MudTd>
+                <MudTd>
+                    @if (context.Status is "Open" or "UnderReview")
+                    {
+                        <MudStack Row Spacing="0">
+                            <MudTooltip Text="Talebi düzenle">
+                                <MudIconButton aria-label="Talebi düzenle" Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                               OnClick="@(() => OpenClaimEdit(context))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Tazminatla kapat">
+                                <MudIconButton aria-label="Tazminatla kapat" Size="Size.Small" Icon="@Icons.Material.Filled.Check"
+                                               Color="Color.Success"
+                                               OnClick="@(() => ResolveAsync(context))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Talebi reddet">
+                                <MudIconButton aria-label="Talebi reddet" Size="Size.Small" Icon="@Icons.Material.Filled.Block"
+                                               Color="Color.Error"
+                                               OnClick="@(() => RejectAsync(context))" />
+                            </MudTooltip>
+                        </MudStack>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        @if (_totalPages > 1)
+        {
+            <div class="d-flex justify-center mt-3">
+                <MudPagination Count="_totalPages" Selected="_page"
+                               SelectedChanged="@(p => FilterAsync(page: p))" />
+            </div>
+        }
+    }
+    </ChildContent>
+</PageShell>
+
+@* İstisna bildirimi. Sipariş eskiden GUID olarak elle yazılıyordu; şimdi takip numarası
+   ya da müşteri adıyla aranıp seçiliyor. Liste pencere açılırken bir kez çekiliyor. *@
+<MudDialog @bind-Visible="_reportOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">İstisna bildir</MudText></TitleContent>
+    <DialogContent>
+        <MudAutocomplete T="OrderDto" @bind-Value="_reportOrder" Label="Sipariş" Required="true"
+                         SearchFunc="SearchOrdersAsync" ToStringFunc="@(o => o is null ? "" : OrderLabel(o))"
+                         Placeholder="Takip numarası ya da müşteri" ResetValueOnEmptyText="true"
+                         MaxItems="20" Class="mb-3" />
+        <MudSelect T="string" @bind-Value="_reportType" Label="Tip" Dense="true" Class="mb-3">
+            @foreach (var (value, label) in Types)
+            {
+                <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_reportDescription" Label="Açıklama" Lines="3" Required="true"
+                      Immediate="true" Class="mb-3" />
+        <MudGrid>
+            <MudItem xs="6">
+                <MudNumericField T="int?" @bind-Value="_reportQuantity" Label="Etkilenen adet" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="decimal?" @bind-Value="_reportClaim" Label="Talep (TL)" Min="0" Clearable="true" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _reportOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveReportAsync"
+                   Disabled="@(_busy || !CanReport)">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@* Talep düzenleme yalnızca tutar ve EDI kodunu kapsıyor: kanıt dosyası satırdaki
+   bileşenden yükleniyor, durum ise kapatma/reddetme akışına ait. *@
+<MudDialog @bind-Visible="_claimOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Tazminat talebini düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">@_claimSubject</MudText>
+        <MudNumericField T="decimal?" @bind-Value="_claimAmount" Label="Talep tutarı (TL)" Min="0"
+                         Clearable="true" Class="mb-3" />
+        <MudTextField @bind-Value="_claimEdiCode" Label="EDI sebep kodu"
+                      HelperText="Müşteri EDI ile çalışıyorsa talebin kodu." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _claimOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveClaimAsync" Disabled="_busy">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly (string Value, string Label)[] Types =
+    [
+        ("Damaged", "Hasarlı teslim"), ("Shortage", "Eksik teslim"), ("Overage", "Fazla çıktı"),
+        ("Refused", "Alıcı teslim almadı"), ("AddressNotFound", "Adres bulunamadı"),
+        ("RecipientAbsent", "Alıcı yerinde yok"), ("Lost", "Kayıp"), ("Theft", "Hırsızlık"),
+        ("TemperatureBreach", "Soğuk zincir ihlali"), ("DocumentMissing", "Evrak eksik"),
+        ("MisDelivery", "Yanlış adrese teslim"), ("Other", "Diğer"),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Statuses =
+    [
+        ("Open", "Bekliyor", Color.Error),
+        ("UnderReview", "İncelemede", Color.Warning),
+        ("Resolved", "Kapandı", Color.Success),
+        ("Rejected", "Reddedildi", Color.Default),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Faults =
+    [
+        ("Undetermined", "Belirlenmedi", Color.Default),
+        ("Carrier", "Taşıyıcı", Color.Error),
+        ("Shipper", "Gönderici", Color.Warning),
+        ("Consignee", "Alıcı", Color.Warning),
+        ("ForceMajeure", "Mücbir sebep", Color.Info),
+    ];
+
+    private List<ShipmentExceptionDto> _items = new();
+    private ShipmentExceptionSummaryDto? _summary;
+
+    private string? _status;
+    private string? _type;
+    private bool _openOnly = true;
+    private int _page = 1;
+    private int _totalPages = 1;
+    private bool _loading = true;
+    private bool _busy;
+
+    // ── Bildirim ve talep düzenleme ──────────────────────────────────────────
+    private bool _reportOpen, _claimOpen;
+    private OrderDto? _reportOrder;
+    private List<OrderDto> _reportOrders = [];
+    private string _reportType = "Damaged", _reportDescription = "";
+    private int? _reportQuantity;
+    private decimal? _reportClaim;
+
+    private Guid _claimId;
+    private string _claimSubject = "";
+    private decimal? _claimAmount;
+    private string? _claimEdiCode;
+
+    private bool CanReport =>
+        _reportOrder is not null && !string.IsNullOrWhiteSpace(_reportDescription);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await ExceptionApi.GetAsync(_status, _type, null, _openOnly, _page, 25);
+            _items = result?.Items ?? new();
+            _totalPages = Math.Max(1, result?.TotalPages ?? 1);
+            _summary = await ExceptionApi.GetSummaryAsync();
+        }
+        catch { Snackbar.Add("İstisnalar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task FilterAsync(
+        string? status = null, string? type = null, bool? openOnly = null, int? page = null)
+    {
+        if (page is { } p) _page = p;
+        else
+        {
+            _page = 1;
+            if (status is not null) _status = string.IsNullOrEmpty(status) ? null : status;
+            if (type is not null) _type = string.IsNullOrEmpty(type) ? null : type;
+            if (openOnly is { } o) _openOnly = o;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task AssignFaultAsync(ShipmentExceptionDto exception, string faultParty)
+    {
+        if (await ExceptionApi.AssignFaultAsync(exception.Id, faultParty))
+        {
+            Snackbar.Add("Sorumluluk kaydedildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Kaydedilemedi.", Severity.Error);
+    }
+
+    private async Task ResolveAsync(ShipmentExceptionDto exception)
+    {
+        // Talep tutarının tamamı tahsil edildiği varsayılır; farklıysa muhasebe düzeltir.
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "İstisnayı kapat",
+            $"{exception.TypeLabel} kaydı, talep edilen {FormatMoney(exception.ClaimAmount ?? 0)} TL "
+            + "tahsil edilmiş olarak kapatılacak. Devam edilsin mi?",
+            yesText: "Kapat", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await ExceptionApi.ResolveAsync(exception.Id, exception.ClaimAmount ?? 0, "Panelden kapatıldı."))
+            await LoadAsync();
+        else Snackbar.Add("Kapatılamadı.", Severity.Error);
+    }
+
+    private async Task RejectAsync(ShipmentExceptionDto exception)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Talebi reddet",
+            "Tazminat talebi reddedilecek ve kayıt kapanacak. Devam edilsin mi?",
+            yesText: "Reddet", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await ExceptionApi.RejectAsync(exception.Id, "Panelden reddedildi."))
+            await LoadAsync();
+        else Snackbar.Add("Reddedilemedi.", Severity.Error);
+    }
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static string StatusLabel(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value).Label ?? value;
+
+    private static Color StatusColor(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value) is { Label: not null } m ? m.Color : Color.Default;
+
+    private static string FaultLabel(string value) =>
+        Faults.FirstOrDefault(f => f.Value == value).Label ?? value;
+
+    private static Color FaultColor(string value) =>
+        Faults.FirstOrDefault(f => f.Value == value) is { Label: not null } m ? m.Color : Color.Default;
+
+    // ── İstisna bildirimi ────────────────────────────────────────────────────
+
+    private static string OrderLabel(OrderDto o) =>
+        $"{o.TrackingCode ?? o.PublicId} · {o.CustomerName ?? o.TypeLabel}";
+
+    private Task<IEnumerable<OrderDto>> SearchOrdersAsync(string? text, CancellationToken ct)
+    {
+        IEnumerable<OrderDto> result = string.IsNullOrWhiteSpace(text)
+            ? _reportOrders
+            : _reportOrders.Where(o =>
+                (o.TrackingCode?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+                || o.PublicId.Contains(text, StringComparison.OrdinalIgnoreCase)
+                || (o.CustomerName?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false));
+        return Task.FromResult(result);
+    }
+
+    private async Task OpenReport()
+    {
+        _reportOrder = null;
+        if (_reportOrders.Count == 0)
+        {
+            try { _reportOrders = (await OrderApi.GetOrdersAsync(pageSize: 200))?.Items ?? []; }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                Snackbar.Add("Siparişler yüklenemedi.", Severity.Error);
+            }
+        }
+
+        _reportType = "Damaged";
+        _reportDescription = "";
+        _reportQuantity = null;
+        _reportClaim = null;
+        _reportOpen = true;
+    }
+
+    private async Task SaveReportAsync()
+    {
+        if (_reportOrder is not { Id: var orderId }) return;
+
+        // Tutar kuruşa çevriliyor; sunucu para birimlerini tam sayı tutuyor.
+        var claim = _reportClaim is { } value
+            ? (long)Math.Round(value * 100, MidpointRounding.AwayFromZero)
+            : (long?)null;
+
+        _busy = true;
+        try
+        {
+            if (await ExceptionApi.ReportAsync(orderId, _reportType, _reportDescription, _reportQuantity, claim))
+            {
+                Snackbar.Add("İstisna bildirildi.", Severity.Success);
+                _reportOpen = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Bildirilemedi — sipariş kimliği doğru mu?", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    // ── Tazminat talebi ──────────────────────────────────────────────────────
+
+    private void OpenClaimEdit(ShipmentExceptionDto exception)
+    {
+        _claimId = exception.Id;
+        _claimSubject = $"{exception.TypeLabel} · {exception.OrderPublicId ?? exception.PublicId}";
+        _claimAmount = exception.ClaimAmount is { } kurus ? kurus / 100m : null;
+        _claimEdiCode = exception.EdiReasonCode;
+        _claimOpen = true;
+    }
+
+    private async Task SaveClaimAsync()
+    {
+        var claim = _claimAmount is { } value
+            ? (long)Math.Round(value * 100, MidpointRounding.AwayFromZero)
+            : (long?)null;
+
+        _busy = true;
+        try
+        {
+            if (await ExceptionApi.UpdateClaimAsync(_claimId, claim, _claimEdiCode))
+            {
+                Snackbar.Add("Talep güncellendi.", Severity.Success);
+                _claimOpen = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Güncellenemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+}

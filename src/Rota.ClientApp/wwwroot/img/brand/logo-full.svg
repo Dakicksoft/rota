@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190 56" width="190" height="56" fill="none" role="img" aria-label="Rota">
+  <g transform="translate(0,4)">
+    <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14" fill="none" stroke="#14375F" stroke-width="3.6" stroke-linecap="round"/>
+    <circle cx="34" cy="14" r="4.4" fill="#F59E0B"/>
+  </g>
+  <text x="54" y="36" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="28" font-weight="800" letter-spacing="-1.1"><tspan fill="#0F1E33">Rota</tspan><tspan fill="#F59E0B">.</tspan></text>
+</svg>

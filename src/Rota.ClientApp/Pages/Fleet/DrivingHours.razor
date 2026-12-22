@@ -1,0 +1,237 @@
+@page "/fleet/driving-hours"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject DrivingHoursClientService HoursApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Çalışma-Dinlenme</PageTitle>
+
+<PageShell Title="Çalışma ve Dinlenme Süreleri">
+    <ChildContent>
+    @if (_fleet is { Count: > 0 } fleet)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Mola/dinlenme gereken" Value="@BreakDue(fleet)" ValueColor="@(BreakDue(fleet) > 0 ? Color.Error : Color.Success)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Süresi dolan sürücü" Value="@Blocked(fleet)" ValueColor="@(Blocked(fleet) > 0 ? Color.Error : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Tespit edilen ihlal" Value="@Violations(fleet)" ValueColor="@(Violations(fleet) > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Görevi süren sürücü" Value="@fleet.Count(d => d.OnDuty)" />
+            </MudItem>
+        </MudGrid>
+    }
+
+    @if (_fleet is null)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_fleet.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">Kayıtlı sürücü yok.</MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_fleet" Dense="true" Hover="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Sürücü</MudTh>
+                <MudTh>Kesintisiz sürüş</MudTh>
+                <MudTh>Günlük</MudTh>
+                <MudTh>Haftalık</MudTh>
+                <MudTh>Dinlenme</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Sürücü">
+                    @context.DriverName
+                    @if (context.CurrentActivityLabel is { } activity)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block"
+                                 Color="@(context.OnDuty ? Color.Info : Color.Default)">
+                            @activity
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Kesintisiz sürüş">
+                    @Format(context.Status.ContinuousDrivingMinutes) / 4s 30dk
+                    <MudProgressLinear Value="@Percent(context.Status.ContinuousDrivingMinutes, 270)"
+                                       Color="@(context.Status.BreakDue ? Color.Error : Color.Primary)"
+                                       Class="mt-1" Style="height:4px" />
+                </MudTd>
+                <MudTd DataLabel="Günlük">
+                    @Format(context.Status.ShiftDrivingMinutes) / @Format(context.Status.DailyLimitMinutes)
+                    @if (context.Status.ExtendedDaysThisWeek > 0)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            @context.Status.ExtendedDaysThisWeek uzatma kullanıldı
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Haftalık">
+                    @Format(context.Status.WeeklyDrivingMinutes) / 56s
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        iki hafta @Format(context.Status.FortnightDrivingMinutes) / 90s
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Dinlenme">
+                    @Format(context.Status.DutyWindowMinutes) / 24s
+                    <MudProgressLinear Value="@Percent(context.Status.DutyWindowMinutes, 1440)"
+                                       Color="@(context.Status.DailyRestDue ? Color.Error : Color.Primary)"
+                                       Class="mt-1" Style="height:4px" />
+                    <MudText Typo="Typo.caption" Class="d-block"
+                             Color="@(context.Status.MinutesUntilWeeklyRest == 0 ? Color.Error : Color.Default)">
+                        haftalık dinlenme @FormatDays(context.Status.MinutesSinceWeeklyRest) / 6 gün
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    @if (context.Status.BlockReason is { } reason)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text">
+                            Süremedi
+                        </MudChip>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@reason</MudText>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text">
+                            Sürebilir
+                        </MudChip>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            @Format(context.Status.MinutesRemaining) kaldı
+                        </MudText>
+                    }
+
+                    @foreach (var violation in context.Status.Violations)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">
+                            @violation.Description
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    @if (context.CurrentActivity == "Rest")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick="() => CloseAsync(context)">
+                            Molayı bitir
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick='() => StartAsync(context, "Rest")'>
+                            Molaya al
+                        </MudButton>
+                    }
+                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                               OnClick="() => LoadRecordsAsync(context)">
+                        Çizelge
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+
+    @if (_records is { Count: > 0 } records)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@_recordsTitle — son 7 gün</MudText>
+            <MudTable Breakpoint="Breakpoint.Md" Items="records" Dense="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Faaliyet</MudTh>
+                    <MudTh>Başlangıç</MudTh>
+                    <MudTh>Bitiş</MudTh>
+                    <MudTh Style="text-align:right">Süre</MudTh>
+                    <MudTh>Kaynak</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.ActivityLabel</MudTd>
+                    <MudTd>@context.StartedAt.ToLocalTime().ToString("dd.MM HH:mm")</MudTd>
+                    <MudTd>@(context.EndedAt?.ToLocalTime().ToString("dd.MM HH:mm") ?? "sürüyor")</MudTd>
+                    <MudTd Style="text-align:right">@Format(context.Minutes)</MudTd>
+                    <MudTd>@context.SourceLabel</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<DriverHoursDto>? _fleet;
+    private List<DutyRecordDto>? _records;
+    private string _recordsTitle = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _fleet = null;
+        _fleet = await HoursApi.GetFleetAsync() ?? [];
+    }
+
+    private async Task LoadRecordsAsync(DriverHoursDto driver)
+    {
+        _recordsTitle = driver.DriverName;
+        _records = await HoursApi.GetRecordsAsync(
+            driver.DriverId, DateTime.UtcNow.AddDays(-7), DateTime.UtcNow) ?? [];
+    }
+
+    private async Task StartAsync(DriverHoursDto driver, string activity)
+    {
+        if (!await HoursApi.StartActivityAsync(driver.DriverId, activity))
+        {
+            Snackbar.Add("Faaliyet başlatılamadı.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"{driver.DriverName} molaya alındı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Süren faaliyeti kapatır. Kapatma yolu olmadan molaya alınan sürücünün kaydı
+    /// sonsuza dek açık kalıyor, sürücü yola çıksa bile ekran onu molada sanıyordu.
+    /// </summary>
+    private async Task CloseAsync(DriverHoursDto driver)
+    {
+        if (!await HoursApi.CloseActivityAsync(driver.DriverId))
+        {
+            Snackbar.Add("Faaliyet kapatılamadı.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"{driver.DriverName} molası bitirildi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    // Mola ve günlük dinlenme aynı kartta: ikisi de "şimdi durması gereken sürücü".
+    private static int BreakDue(List<DriverHoursDto> fleet) =>
+        fleet.Count(d => d.Status.BreakDue || d.Status.DailyRestDue);
+    private static int Blocked(List<DriverHoursDto> fleet) => fleet.Count(d => !d.Status.CanDrive);
+    private static int Violations(List<DriverHoursDto> fleet) => fleet.Sum(d => d.Status.Violations.Count);
+
+    private static double Percent(int value, int limit) =>
+        limit == 0 ? 0 : Math.Min(100, value * 100d / limit);
+
+    private static string Format(int minutes) =>
+        minutes >= 60 ? $"{minutes / 60}s {minutes % 60:00}dk" : $"{minutes}dk";
+
+    /// <summary>
+    /// "6 gün 12 saat". Yalnızca tam günü yazmak yanıltıyordu: 6 gün 22 saat "6 gün"
+    /// görünüyor, yanındaki "/ 6 gün" ile birlikte sınıra değmemiş gibi okunuyordu.
+    /// </summary>
+    private static string FormatDays(int minutes)
+    {
+        var days = minutes / 1440;
+        var hours = minutes % 1440 / 60;
+
+        return hours == 0 ? $"{days} gün" : $"{days} gün {hours} saat";
+    }
+}

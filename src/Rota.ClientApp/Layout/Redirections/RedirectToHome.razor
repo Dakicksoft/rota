@@ -1,0 +1,17 @@
+@*
+    Oturumu açık kullanıcıyı giriş ekranından ana sayfaya geri götürür.
+    firstRender ve replace gerekçesi için bkz. <see cref="RedirectToSignIn"/> — iki bileşen
+    birbirine yönlendirdiği için koşulsuz bir NavigateTo ikisi arasında gidip gelme üretiyordu.
+*@
+
+@code {
+    private bool _navigated;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender || _navigated) return;
+
+        _navigated = true;
+        Navigation.NavigateTo("/", replace: true);
+    }
+}

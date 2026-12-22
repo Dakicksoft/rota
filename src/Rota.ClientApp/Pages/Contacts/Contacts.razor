@@ -1,0 +1,374 @@
+@page "/contacts"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ContactService ContactService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Kişiler</PageTitle>
+
+<PageShell Title="Kişiler &amp; Müşteriler" Description="Müşteriler, iletişim kişileri ve müşteri portalı erişimleri.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showCreate = !_showCreate)">Kişi Ekle</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudGrid>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_name" Label="Ad" Required="true" /></MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="string" @bind-Value="_type" Label="Tür" Dense="true">
+                        <MudSelectItem T="string" Value="@("contact")">Kişi</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("customer")">Müşteri</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_phone" Label="Telefon" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_email" Label="E-posta" /></MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showCreate = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.PersonSearch" Title="Henüz kişi yok" Description="Müşteri ekledikçe sipariş, teklif ve cari hesap akışı açılır." />
+    }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Ad</MudTh><MudTh>Tür</MudTh><MudTh>E-posta</MudTh><MudTh>Telefon</MudTh>
+                <MudTh>Portal erişimi</MudTh><MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ad">
+                    @context.Name
+                    @if (IsInactive(context))
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Pasif</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Tür">
+                    <MudChip T="string" Size="Size.Small" Color="@(context.Type == "customer" ? Color.Primary : Color.Default)">@context.TypeLabel</MudChip>
+                </MudTd>
+                <MudTd DataLabel="E-posta">@(context.Email ?? "—")</MudTd>
+                <MudTd DataLabel="Telefon">@(context.Phone ?? "—")</MudTd>
+                <MudTd DataLabel="Portal erişimi">@AccountBadge(context.Id)</MudTd>
+                <MudTd>
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        @* Kişinin kendisiyle ilgili işlemler; altında portal erişimi işlemleri. *@
+                        <MudMenuItem Icon="@Icons.Material.Filled.Edit"
+                                     OnClick="@(() => OpenEdit(context))">Düzenle</MudMenuItem>
+
+                        <MudMenuItem Icon="@(IsInactive(context) ? Icons.Material.Filled.PlayArrow : Icons.Material.Filled.PauseCircle)"
+                                     OnClick="@(() => ToggleContactStatusAsync(context))">
+                            @(IsInactive(context) ? "Yeniden aç" : "Pasife al")
+                        </MudMenuItem>
+
+                        <MudMenuItem Icon="@Icons.Material.Filled.Delete"
+                                     OnClick="@(() => DeleteContactAsync(context))">Sil</MudMenuItem>
+
+                        <MudDivider />
+
+                        @if (_accounts.GetValueOrDefault(context.Id) is { } account)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Password"
+                                         OnClick="@(() => ResetPasswordAsync(account, context.Name))">Parolayı sıfırla</MudMenuItem>
+
+                            @if (account.LockedUntil is not null)
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.LockOpen"
+                                             OnClick="@(() => UnlockAsync(account))">Kilidi kaldır</MudMenuItem>
+                            }
+
+                            <MudMenuItem Icon="@(account.IsActive ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                         OnClick="@(() => ToggleActiveAsync(account))">
+                                @(account.IsActive ? "Hesabı askıya al" : "Hesabı etkinleştir")
+                            </MudMenuItem>
+
+                            @if (account.ActiveSessions > 0)
+                            {
+                                <MudMenuItem Icon="@Icons.Material.Filled.Logout"
+                                             OnClick="@(() => RevokeSessionsAsync(account))">
+                                    Oturumları kapat (@account.ActiveSessions)
+                                </MudMenuItem>
+                            }
+                        }
+                        else
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.PersonAdd"
+                                         OnClick="@(() => CreateAccountAsync(context))">Portal erişimi aç</MudMenuItem>
+                        }
+                    </MudMenu>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Düzenleme yalnızca künye alanlarını gösteriyor: tür, vergi kimliği ve cari risk
+   ayarlarının kendi uçları ve kendi kuralları var. *@
+<MudDialog @bind-Visible="_editOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Kişiyi düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_editName" Label="Ad" Required="true" Immediate="true" Class="mb-3" />
+        <MudTextField @bind-Value="_editTitle" Label="Unvan" Class="mb-3" />
+        <MudTextField @bind-Value="_editEmail" Label="E-posta" InputType="InputType.Email" Class="mb-3" />
+        <MudTextField @bind-Value="_editPhone" Label="Telefon" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveEditAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_editName))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<ContactDto> _items = new();
+
+    /// <summary>Kişi kimliği → portal erişim hesabı. Hesabı olmayan kişiler bu sözlükte yer almaz.</summary>
+    private Dictionary<Guid, CustomerAccountStatusDto> _accounts = new();
+
+    private bool _loading = true, _busy, _showCreate;
+    private string _name = "", _type = "contact";
+    private string? _email, _phone;
+
+    // ── Düzenleme ────────────────────────────────────────────────────────────
+    private bool _editOpen;
+    private Guid _editId;
+    private string _editName = "";
+    private string? _editTitle, _editEmail, _editPhone;
+
+    private static bool IsInactive(ContactDto contact) =>
+        string.Equals(contact.Status, "inactive", StringComparison.OrdinalIgnoreCase);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = (await ContactService.GetContactsAsync())?.Items ?? new();
+
+            // Hesap durumları kişi başına ayrı uçtan gelir; listeyi bekletmemek için paralel çekilir.
+            var lookups = _items
+                .Where(c => c.Type == "customer")
+                .Select(async c => (c.Id, Account: await ContactService.GetAccountAsync(c.Id)));
+
+            _accounts = (await Task.WhenAll(lookups))
+                .Where(x => x.Account is not null)
+                .ToDictionary(x => x.Id, x => x.Account!);
+        }
+        catch { Snackbar.Add("Kişiler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private RenderFragment AccountBadge(Guid contactId) => builder =>
+    {
+        var account = _accounts.GetValueOrDefault(contactId);
+
+        var (label, color) = account switch
+        {
+            null => ("yok", Color.Default),
+            { IsActive: false } => ("askıda", Color.Error),
+            { LockedUntil: not null } => ("kilitli", Color.Warning),
+            { EmailVerified: false } => ("doğrulanmadı", Color.Warning),
+            _ => ("etkin", Color.Success),
+        };
+
+        builder.OpenComponent<MudChip<string>>(0);
+        builder.AddAttribute(1, "Size", Size.Small);
+        builder.AddAttribute(2, "Color", color);
+        builder.AddAttribute(3, "Variant", account is null ? Variant.Text : Variant.Filled);
+        builder.AddAttribute(4, "ChildContent", (RenderFragment)(b => b.AddContent(0, label)));
+        builder.CloseComponent();
+    };
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) { Snackbar.Add("Ad zorunludur.", Severity.Warning); return; }
+        _busy = true;
+        try
+        {
+            if (await ContactService.CreateContactAsync(_name, _type, _email, _phone))
+            {
+                Snackbar.Add("Kişi eklendi.", Severity.Success);
+                _name = ""; _email = _phone = null; _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    // ── Kişi düzenleme, pasife alma, silme ───────────────────────────────────
+
+    private void OpenEdit(ContactDto contact)
+    {
+        _editId = contact.Id;
+        _editName = contact.Name;
+        _editTitle = contact.Title;
+        _editEmail = contact.Email;
+        _editPhone = contact.Phone;
+        _editOpen = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editName)) return;
+
+        _busy = true;
+        try
+        {
+            if (await ContactService.UpdateContactAsync(_editId, _editName, _editTitle, _editEmail, _editPhone))
+            {
+                Snackbar.Add("Kişi güncellendi.", Severity.Success);
+                _editOpen = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Güncellenemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleContactStatusAsync(ContactDto contact)
+    {
+        var target = IsInactive(contact) ? "active" : "inactive";
+
+        _busy = true;
+        try
+        {
+            if (await ContactService.SetContactStatusAsync(contact.Id, target))
+            {
+                Snackbar.Add(IsInactive(contact) ? "Kişi yeniden açıldı." : "Kişi pasife alındı.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteContactAsync(ContactDto contact)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Kişiyi sil",
+            $"{contact.Name} silinecek. Siparişi, faturası ya da portal hesabı varsa silinmez — "
+            + "bunun yerine pasife alabilirsiniz.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var (ok, error) = await ContactService.DeleteContactAsync(contact.Id);
+
+            if (ok)
+            {
+                Snackbar.Add("Kişi silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            // Mesaj hangi belgelerin engellediğini sayıyor; kullanıcı okuyup karar verecek.
+            else Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task CreateAccountAsync(ContactDto contact)
+    {
+        if (string.IsNullOrWhiteSpace(contact.Email))
+        {
+            Snackbar.Add("Giriş hesabı için kişinin e-posta adresi gerekli.", Severity.Warning);
+            return;
+        }
+
+        var result = await ContactService.CreateAccountAsync(contact.Id);
+        if (!result.Succeeded) { Snackbar.Add(result.Error!, Severity.Error); return; }
+
+        await ShowCredentialAsync(contact.Name, result);
+        await LoadAsync();
+    }
+
+    private async Task ResetPasswordAsync(CustomerAccountStatusDto account, string name)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Parolayı sıfırla",
+            $"{name} için yeni bir geçici parola üretilecek ve açık oturumları kapanacak.",
+            yesText: "Sıfırla", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var result = await ContactService.ResetAccountPasswordAsync(account.Id);
+        if (!result.Succeeded) { Snackbar.Add(result.Error!, Severity.Error); return; }
+
+        await ShowCredentialAsync(name, result);
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Üretilen parolayı bir kez gösterir. Sunucu bunu saklamıyor — pencere kapanınca
+    /// tekrar okunamaz, yeniden sıfırlamak gerekir.
+    /// </summary>
+    private async Task ShowCredentialAsync(string name, CustomerCredentialResult result)
+    {
+        await DialogService.ShowMessageBoxAsync(
+            "Giriş bilgileri",
+            (MarkupString)$"""
+                <p><b>{name}</b> için portal giriş bilgileri:</p>
+                <p style="font-family:monospace">
+                  Kullanıcı adı: <b>{result.Email}</b><br/>
+                  Parola: <b>{result.Password}</b>
+                </p>
+                <p style="font-size:.8rem;opacity:.75">
+                  Bu parola yalnızca şimdi görüntülenir; saklanmıyor. Müşteriye iletin ve
+                  ilk girişten sonra değiştirmesini isteyin.
+                </p>
+                """,
+            yesText: "Kopyaladım");
+    }
+
+    private async Task ToggleActiveAsync(CustomerAccountStatusDto account)
+    {
+        if (await ContactService.SetAccountActiveAsync(account.Id, !account.IsActive))
+        {
+            Snackbar.Add(account.IsActive ? "Hesap askıya alındı." : "Hesap etkinleştirildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("İşlem başarısız.", Severity.Error);
+    }
+
+    private async Task UnlockAsync(CustomerAccountStatusDto account)
+    {
+        if (await ContactService.UnlockAccountAsync(account.Id))
+        {
+            Snackbar.Add("Kilit kaldırıldı.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("İşlem başarısız.", Severity.Error);
+    }
+
+    private async Task RevokeSessionsAsync(CustomerAccountStatusDto account)
+    {
+        var count = await ContactService.RevokeAccountSessionsAsync(account.Id);
+        Snackbar.Add($"{count} oturum kapatıldı.", Severity.Success);
+        await LoadAsync();
+    }
+}

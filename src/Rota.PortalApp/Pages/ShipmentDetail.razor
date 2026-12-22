@@ -1,0 +1,304 @@
+@page "/shipments/{Id:guid}"
+@attribute [Authorize]
+@inject ShipmentService Api
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Sevkiyat @(_data?.PublicId ?? "")</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="pb-10">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack"
+               OnClick="@(() => Navigation.NavigateTo("/"))" Class="mb-3">
+        Sevkiyatlarım
+    </MudButton>
+
+    @if (_loading)
+    {
+        <ContentLoader Variant="LoaderVariant.Form" />
+    }
+    else if (_data is null)
+    {
+        @* Sunucu başkasının sevkiyatı için de 404 dönüyor; mesaj ikisini ayırmıyor. *@
+        <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                    Title="Sevkiyat bulunamadı"
+                    Description="Bu sevkiyat size ait değil ya da kaldırılmış olabilir." />
+    }
+    else
+    {
+        <MudStack Spacing="4">
+            @* ── Özet ─────────────────────────────────────────────────── *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start"
+                          Wrap="Wrap.Wrap" Spacing="3">
+                    <MudStack Spacing="1">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Takip numarası</MudText>
+                        <MudText Typo="Typo.h5" Style="font-family:monospace">
+                            @(_data.TrackingCode ?? _data.PublicId)
+                        </MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@_data.TypeLabel</MudText>
+                    </MudStack>
+
+                    <MudChip T="string" Color="@StatusColor(_data.Status)" Size="Size.Medium">
+                        @_data.StatusLabel
+                    </MudChip>
+                </MudStack>
+
+                <MudDivider Class="my-4" />
+
+                <MudGrid Spacing="3">
+                    <MudItem xs="6" sm="4">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Planlanan</MudText>
+                        <MudText Typo="Typo.body2">@Format(_data.ScheduledAt)</MudText>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Oluşturulma</MudText>
+                        <MudText Typo="Typo.body2">@Format(_data.Created)</MudText>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Teslim kanıtı</MudText>
+                        <MudText Typo="Typo.body2">
+                            @(_data.HasProof ? "Alındı" : _data.PodRequired ? "Bekleniyor" : "Gerekmiyor")
+                        </MudText>
+                    </MudItem>
+                </MudGrid>
+
+                @if (!string.IsNullOrWhiteSpace(_data.Notes))
+                {
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Not</MudText>
+                    <MudText Typo="Typo.body2">@_data.Notes</MudText>
+                }
+            </MudPaper>
+
+            @* ── Duraklar ─────────────────────────────────────────────── *@
+            @if (_data.Stops.Count > 0)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">Duraklar</MudText>
+
+                    <MudTimeline TimelinePosition="TimelinePosition.Start">
+                        @foreach (var stop in _data.Stops)
+                        {
+                            <MudTimelineItem Color="@StatusColor(stop.Status)" Size="Size.Small">
+                                <ItemContent>
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">
+                                        @stop.Sequence. @stop.PlaceName
+                                    </MudText>
+                                    @if (!string.IsNullOrWhiteSpace(stop.Address))
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                            @stop.Address
+                                        </MudText>
+                                    }
+                                    @if (stop.WindowStart is not null || stop.WindowEnd is not null)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                            Randevu: @Format(stop.WindowStart) — @Format(stop.WindowEnd)
+                                        </MudText>
+                                    }
+                                    <MudChip T="string" Size="Size.Small" Class="mt-1"
+                                             Color="@StatusColor(stop.Status)">@stop.StatusLabel</MudChip>
+                                </ItemContent>
+                            </MudTimelineItem>
+                        }
+                    </MudTimeline>
+                </MudPaper>
+            }
+
+            @* ── Koliler ──────────────────────────────────────────────── *@
+            @if (_data.Parcels.Count > 0)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">Koliler</MudText>
+
+                    <TableFrame>
+                        <MudTable Items="_data.Parcels" Dense="true" Elevation="0" Breakpoint="Breakpoint.Xs">
+                            <HeaderContent>
+                                <MudTh>Ad</MudTh>
+                                <MudTh>Tür</MudTh>
+                                <MudTh>Ağırlık</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="Ad">@context.Name</MudTd>
+                                <MudTd DataLabel="Tür">@(context.Type ?? "—")</MudTd>
+                                <MudTd DataLabel="Ağırlık">
+                                    @(context.Weight is { } w ? $"{w:0.##} {context.WeightUnit}" : "—")
+                                </MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    </TableFrame>
+                </MudPaper>
+            }
+
+            @* ── Teslim kanıtı ────────────────────────────────────────── *@
+            @*
+                Kanıtın kendisi burada gösteriliyor, "Alındı" yazısı değil: müşterinin
+                sorduğu şey teslimatın yapılıp yapılmadığı ve bunun cevabı imzanın
+                kendisi. Belge de indirilebiliyor — muhasebeye, sigortaya ya da
+                uyuşmazlıkta avukata verilen şey o kâğıt.
+            *@
+            @if (_proofs.Count > 0)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                    <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center"
+                              Wrap="Wrap.Wrap" Spacing="2" Class="mb-3">
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Teslim kanıtı</MudText>
+
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                                   Disabled="@_downloading" OnClick="DownloadProofsAsync">
+                            @(_downloading ? "Hazırlanıyor…" : "PDF indir")
+                        </MudButton>
+                    </MudStack>
+
+                    <MudStack Spacing="4">
+                        @foreach (var proof in _proofs)
+                        {
+                            <div>
+                                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center"
+                                          Class="mb-1">
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">
+                                        @proof.KindLabel
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @Format(proof.At)
+                                    </MudText>
+                                </MudStack>
+
+                                @if (_images.TryGetValue(proof.Id, out var image) && image is not null)
+                                {
+                                    @* İmza beyaz zeminde kaydediliyor; çerçevesiz bir beyaz
+                                       dikdörtgen sayfadan kopuk duruyor. *@
+                                    <div style="background:#fff;border:1px solid var(--mud-palette-lines-default);
+                                                border-radius:8px;padding:6px;">
+                                        <img src="@image" alt="@proof.KindLabel"
+                                             style="display:block;width:100%;max-height:340px;object-fit:contain;" />
+                                    </div>
+                                }
+                                else if (proof.FileId is not null)
+                                {
+                                    <MudSkeleton Height="120px" />
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(proof.Remarks))
+                                {
+                                    <MudText Typo="Typo.body2" Class="mt-2">@proof.Remarks</MudText>
+                                }
+                            </div>
+                        }
+                    </MudStack>
+                </MudPaper>
+            }
+
+            @* ── Hareket geçmişi ──────────────────────────────────────── *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">Hareket geçmişi</MudText>
+
+                @if (_data.Timeline.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Henüz hareket kaydı yok. Sevkiyat yola çıktığında burada görünecek.
+                    </MudText>
+                }
+                else
+                {
+                    @* En yeni üstte: müşteri "en son ne oldu" sorusuyla geliyor. *@
+                    <MudTimeline TimelinePosition="TimelinePosition.Start">
+                        @foreach (var e in Enumerable.Reverse(_data.Timeline))
+                        {
+                            <MudTimelineItem Size="Size.Small"
+                                             Color="@(e.Complete ? Color.Success : Color.Default)">
+                                <ItemContent>
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">@e.Status</MudText>
+                                    @if (!string.IsNullOrWhiteSpace(e.Details))
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                            @e.Details
+                                        </MudText>
+                                    }
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@Format(e.At)</MudText>
+                                </ItemContent>
+                            </MudTimelineItem>
+                        }
+                    </MudTimeline>
+                }
+            </MudPaper>
+        </MudStack>
+    }
+</MudContainer>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ShipmentDetailDto? _data;
+    private List<ProofDto> _proofs = new();
+    private readonly Dictionary<Guid, string?> _images = new();
+    private bool _loading = true, _downloading;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _proofs = new List<ProofDto>();
+        _images.Clear();
+
+        try
+        {
+            _data = await Api.GetDetailAsync(Id);
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        // Kanıtlar detaydan sonra ve ayrıca yükleniyor: sevkiyatın kendisi kanıt
+        // beklerken gecikmemeli, görüntüler de birbirini beklememeli.
+        if (_data is null) return;
+
+        _proofs = await Api.GetProofsAsync(Id) ?? new List<ProofDto>();
+        StateHasChanged();
+
+        foreach (var proof in _proofs.Where(p => p.FileId is not null))
+        {
+            _images[proof.Id] = await Api.GetProofImageAsync(proof.Id);
+            StateHasChanged();
+        }
+    }
+
+    private async Task DownloadProofsAsync()
+    {
+        _downloading = true;
+
+        try
+        {
+            var pdf = await Api.GetProofsPdfAsync(Id);
+
+            if (pdf is null)
+            {
+                Snackbar.Add("Teslim kanıtı indirilemedi. Birazdan tekrar deneyin.", Severity.Error);
+                return;
+            }
+
+            await JS.InvokeVoidAsync("rotaPortal.downloadFile",
+                $"teslim-kaniti-{_data?.PublicId ?? "sevkiyat"}.pdf",
+                "application/pdf", Convert.ToBase64String(pdf));
+        }
+        finally
+        {
+            _downloading = false;
+        }
+    }
+
+    /// <summary>Sunucudan UTC geliyor; tarayıcıda TimeZoneInfo.Local kullanıcının dilimi.</summary>
+    private static string Format(DateTime? value) =>
+        value is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "completed" => Color.Success,
+        "canceled" => Color.Error,
+        "dispatched" or "started" => Color.Info,
+        "created" => Color.Default,
+        _ => Color.Warning,
+    };
+}

@@ -1,0 +1,10 @@
+name: Rota
+queries:
+  - uses: security-and-quality
+# Migration'lar EF Core tarafından üretilir.
+paths-ignore:
+  - src/Migrators/Migrators.PostgreSQL/Migrations
+query-filters:
+  # Derlemesiz analizde tipler çözülemediği için "a ?? b" yanlışlıkla özdeş sayılıyor.
+  - exclude:
+      id: cs/coalesce-of-identical-expressions

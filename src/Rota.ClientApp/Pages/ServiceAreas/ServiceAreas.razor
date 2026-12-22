@@ -1,0 +1,330 @@
+@page "/service-areas"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ServiceAreaService Areas
+@inject ISnackbar Snackbar
+
+<PageTitle>Hizmet Bölgeleri</PageTitle>
+
+<PageShell Title="Hizmet Bölgeleri" Description="Teslimat yaptığınız coğrafi alanlar ve içlerindeki alt bölgeler (geofence)">
+    <Actions>
+        <MudStack Row Spacing="2">
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.AddLocation"
+        OnClick="@(() => _showZone = !_showZone)" Disabled="_areas.Count == 0">Alt Bölge</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        OnClick="@(() => _showArea = !_showArea)">Hizmet Bölgesi</MudButton>
+        </MudStack>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showArea">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Yeni hizmet bölgesi</MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="5"><MudTextField @bind-Value="_areaName" Label="Ad" Required="true" /></MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="string" @bind-Value="_areaType" Label="Tür" Dense="true">
+                        <MudSelectItem T="string" Value="@("city")">Şehir</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("district")">İlçe</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("region")">Bölge</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("country")">Ülke</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="3"><MudTextField @bind-Value="_areaCountry" Label="Ülke kodu" /></MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_areaBorder" Label="Sınır (her satır: boylam, enlem)"
+                                  Lines="5" Variant="Variant.Outlined"
+                                  HelperText="En az 3 nokta. Halka otomatik kapatılır. Boş bırakılırsa sınırsız bölge oluşur." />
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showArea = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAreaAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudCollapse Expanded="_showZone">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Yeni alt bölge</MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="5">
+                    <MudSelect T="Guid?" @bind-Value="_zoneAreaId" Label="Hizmet bölgesi" Dense="true" Required="true">
+                        @foreach (var area in _areas)
+                        {
+                            <MudSelectItem T="Guid?" Value="@area.Id">@area.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="7"><MudTextField @bind-Value="_zoneName" Label="Ad" Required="true" /></MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_zoneBorder" Label="Sınır (her satır: boylam, enlem)"
+                                  Lines="5" Variant="Variant.Outlined" HelperText="En az 3 nokta." />
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showZone = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveZoneAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_areas.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">
+            Henüz hizmet bölgesi yok. Teslimat yaptığınız şehir veya ilçeleri tanımlayarak başlayın.
+        </MudAlert>
+    }
+    else
+    {
+        @foreach (var area in _areas)
+        {
+            var zones = _zones.Where(z => z.ServiceAreaId == area.Id).ToList();
+
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-3">
+                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <span style="width:12px;height:12px;border-radius:3px;background:@(area.Color ?? "#14375F")"></span>
+                        <div>
+                            <MudText Typo="Typo.subtitle1">@area.Name</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @(area.Type ?? "bölge")
+                                @if (!string.IsNullOrWhiteSpace(area.Country)) { <text> · @area.Country</text> }
+                                · @PointCount(area.Border) nokta · @zones.Count alt bölge
+                            </MudText>
+                        </div>
+                    </MudStack>
+                    <MudStack Row Spacing="0">
+                        <MudTooltip Text="Düzenle">
+                            <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                           OnClick="@(() => OpenAreaEdit(area))" />
+                        </MudTooltip>
+                        <MudTooltip Text="@(IsInactive(area.Status) ? "Yeniden aç" : "Pasife al")">
+                            <MudIconButton aria-label="@(IsInactive(area.Status) ? "Yeniden aç" : "Pasife al")" Size="Size.Small"
+                                           Icon="@(IsInactive(area.Status) ? Icons.Material.Filled.PlayArrow : Icons.Material.Filled.PauseCircle)"
+                                           OnClick="@(() => ToggleAreaStatusAsync(area))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Sil">
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => DeleteAreaAsync(area))" />
+                        </MudTooltip>
+                    </MudStack>
+                </MudStack>
+
+                @if (zones.Count > 0)
+                {
+                    <MudDivider Class="my-3" />
+                    <MudStack Spacing="1">
+                        @foreach (var zone in zones)
+                        {
+                            <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                                    <span style="width:8px;height:8px;border-radius:50%;background:@(zone.Color ?? "#F59E0B")"></span>
+                                    <MudText Typo="Typo.body2">@zone.Name</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @(zone.Border?.Length ?? 0) nokta
+                                    </MudText>
+                                </MudStack>
+                                <MudIconButton aria-label="Kapat" Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                               OnClick="@(() => DeleteZoneAsync(zone))" />
+                            </MudStack>
+                        }
+                    </MudStack>
+                }
+            </MudPaper>
+        }
+    }
+    </ChildContent>
+</PageShell>
+
+@* Düzenleme yalnızca ad ve rengi kapsıyor: sınır harita üzerinde çiziliyor, buradan
+   kaydetmek onu temizlerdi. Tür ve ülke için varlıkta davranış yok. *@
+<MudDialog @bind-Visible="_editAreaOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Hizmet alanını düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_editAreaName" Label="Ad" Required="true" Immediate="true" Class="mb-3" />
+        <MudTextField @bind-Value="_editAreaColor" Label="Renk" Placeholder="#14375F"
+                      HelperText="Haritada bölgenin dolgu rengi. Sınır çizimi bu formdan değişmez." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editAreaOpen = false)">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAreaEditAsync"
+                   Disabled="@string.IsNullOrWhiteSpace(_editAreaName)">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // ── Bölge düzenleme ──────────────────────────────────────────────────────
+    private bool _editAreaOpen;
+    private Guid _editAreaId;
+    private string _editAreaName = "";
+    private string? _editAreaColor;
+
+    private List<ServiceAreaDto> _areas = new();
+    private List<ZoneDto> _zones = new();
+    private bool _loading = true, _busy, _showArea, _showZone;
+
+    private string _areaName = "", _areaType = "city", _areaCountry = "TR", _areaBorder = "";
+    private string _zoneName = "", _zoneBorder = "";
+    private Guid? _zoneAreaId;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _areas = await Areas.GetServiceAreasAsync() ?? new();
+            _zones = await Areas.GetZonesAsync() ?? new();
+            _zoneAreaId ??= _areas.FirstOrDefault()?.Id;
+        }
+        catch { Snackbar.Add("Bölgeler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAreaAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_areaName)) { Snackbar.Add("Ad zorunludur.", Severity.Warning); return; }
+
+        var ring = ParseRing(_areaBorder);
+        if (ring is null && !string.IsNullOrWhiteSpace(_areaBorder))
+        {
+            Snackbar.Add("Sınır okunamadı — her satırda 'boylam, enlem' olmalı, en az 3 satır.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            // ServiceArea çok-parçalı sınır bekler: tek halka tek poligon olarak gönderilir.
+            var border = ring is null ? null : new[] { ring };
+
+            if (await Areas.CreateServiceAreaAsync(_areaName, _areaType, _areaCountry, border))
+            {
+                Snackbar.Add("Hizmet bölgesi eklendi.", Severity.Success);
+                _areaName = ""; _areaBorder = ""; _showArea = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SaveZoneAsync()
+    {
+        if (_zoneAreaId is null) { Snackbar.Add("Hizmet bölgesi seçin.", Severity.Warning); return; }
+        if (string.IsNullOrWhiteSpace(_zoneName)) { Snackbar.Add("Ad zorunludur.", Severity.Warning); return; }
+
+        var ring = ParseRing(_zoneBorder);
+        if (ring is null) { Snackbar.Add("Alt bölge için en az 3 noktalı bir sınır gerekli.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            if (await Areas.CreateZoneAsync(_zoneAreaId.Value, _zoneName, ring))
+            {
+                Snackbar.Add("Alt bölge eklendi.", Severity.Success);
+                _zoneName = ""; _zoneBorder = ""; _showZone = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAreaAsync(ServiceAreaDto area)
+    {
+        var (ok, error) = await Areas.DeleteServiceAreaAsync(area.Id);
+
+        if (ok)
+        {
+            Snackbar.Add($"{area.Name} silindi.", Severity.Success);
+            await LoadAsync();
+        }
+        // Eskiden "içinde alt bölge olabilir" diye tahmin ediliyordu; artık sunucu
+        // hangi kaydın engellediğini sayarak söylüyor.
+        else Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+    }
+
+    // ── Düzenleme ve pasife alma ─────────────────────────────────────────────
+
+    private static bool IsInactive(string? status) =>
+        string.Equals(status, "inactive", StringComparison.OrdinalIgnoreCase);
+
+    private void OpenAreaEdit(ServiceAreaDto area)
+    {
+        _editAreaId = area.Id;
+        _editAreaName = area.Name;
+        _editAreaColor = area.Color;
+        _editAreaOpen = true;
+    }
+
+    private async Task SaveAreaEditAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editAreaName)) return;
+
+        // Sınır gönderilmiyor: çizim kendi ucunda, buradan kaydetmek onu silerdi.
+        if (await Areas.UpdateServiceAreaAsync(_editAreaId, _editAreaName, _editAreaColor))
+        {
+            Snackbar.Add("Bölge güncellendi.", Severity.Success);
+            _editAreaOpen = false;
+            await LoadAsync();
+        }
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private async Task ToggleAreaStatusAsync(ServiceAreaDto area)
+    {
+        var target = IsInactive(area.Status) ? "active" : "inactive";
+
+        if (await Areas.SetServiceAreaStatusAsync(area.Id, target))
+        {
+            Snackbar.Add(IsInactive(area.Status) ? "Bölge yeniden açıldı." : "Bölge pasife alındı.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+    }
+
+    private async Task DeleteZoneAsync(ZoneDto zone)
+    {
+        if (await Areas.DeleteZoneAsync(zone.Id))
+        {
+            Snackbar.Add($"{zone.Name} silindi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    /// <summary>
+    /// "boylam, enlem" satırlarını koordinat halkasına çevirir. Geçersiz satır varsa ya da
+    /// 3 noktadan az kalırsa <c>null</c> döner — yarım bir çokgen sunucuya gönderilmez.
+    /// </summary>
+    private static double[][]? ParseRing(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+
+        var points = new List<double[]>();
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2) return null;
+            if (!double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var lon)) return null;
+            if (!double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var lat)) return null;
+
+            points.Add([lon, lat]);
+        }
+
+        return points.Count >= 3 ? points.ToArray() : null;
+    }
+
+    private static int PointCount(double[][][]? border) =>
+        border?.Sum(polygon => polygon.Length) ?? 0;
+}

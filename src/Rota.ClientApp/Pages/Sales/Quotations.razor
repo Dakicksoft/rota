@@ -1,0 +1,186 @@
+@page "/quotations"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject QuotationClientService QuotationApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Fiyat Teklifleri</PageTitle>
+
+<PageShell Title="Fiyat Teklifleri" Description="Kurumsal satışın zinciri talep → teklif → pazarlık → kabul → sipariş. Teklif Excel'de yaşadığı sürece iki soru cevapsız kalır: tekliflerin kaçta kaçı kazanılıyor ve kaybedilenler neden kaybedildi. Pazarlıkta fiyatın üzerine yazılmaz, yeni sürüm çıkarılır — eski sürüm iskonto disiplininin kaydıdır.">
+    <ChildContent>
+    @if (_stats is { } stats)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Kazanma oranı (cevaplananlarda)" Value="@($"%{(stats.WinRate * 100).ToString("N0")}")" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Value="@Money(stats.AcceptedValue)" ValueColor="Color.Success">
+                    <LabelContent>
+                        Kazanılan · @stats.Accepted teklif
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Value="@Money(stats.OpenValue)">
+                    <LabelContent>
+                        Açık teklif · @stats.Open adet
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Cevapsız dolan" Value="@stats.Expired" ValueColor="@(stats.Expired > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+        </MudGrid>
+
+        @if (stats.LossReasons.Count > 0)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Kayıp nedenleri</MudText>
+                <MudStack Row Spacing="2" Wrap="Wrap.Wrap">
+                    @foreach (var reason in stats.LossReasons)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                            @reason.Reason: @reason.Count
+                        </MudChip>
+                    }
+                </MudStack>
+            </MudPaper>
+        }
+    }
+
+    <MudPaper Outlined="true" Elevation="0">
+        <MudTable Breakpoint="Breakpoint.Md" Items="_quotations" Dense="true" Hover="true" Loading="_busy" Elevation="0">
+            <HeaderContent>
+                <MudTh>Teklif</MudTh>
+                <MudTh>Müşteri</MudTh>
+                <MudTh>Konu</MudTh>
+                <MudTh>Geçerlilik</MudTh>
+                <MudTh Style="text-align:right">Tutar</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh Style="text-align:right">İşlem</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Teklif">
+                    @context.Number
+                    @if (context.Revision > 1)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">
+                            rev @context.Revision
+                        </MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Müşteri">@context.CustomerName</MudTd>
+                <MudTd DataLabel="Konu">@context.Title</MudTd>
+                <MudTd DataLabel="Geçerlilik">@context.ValidUntil.ToString("dd.MM.yyyy")</MudTd>
+                <MudTd DataLabel="Tutar" Style="text-align:right">@Money(context.Total)</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="StatusColor(context.Status)">@context.StatusLabel</MudChip>
+                    @if (context.LossReason != "None")
+                    {
+                        <MudTooltip Text="@context.LossNote">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">
+                                @context.LossReasonLabel
+                            </MudChip>
+                        </MudTooltip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="İşlem" Style="text-align:right">
+                    @if (context.Status == "Draft")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                   OnClick="() => SendAsync(context)">Gönder</MudButton>
+                    }
+                    else if (context.Status == "Sent")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                   OnClick="() => AcceptAsync(context)">Kabul</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   OnClick="() => RejectAsync(context)">Ret</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Typo="Typo.body2">Teklif yok.</MudText></NoRecordsContent>
+        </MudTable>
+    </MudPaper>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private bool _busy;
+    private List<QuotationDto> _quotations = [];
+    private QuotationStatsDto? _stats;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        try
+        {
+            _quotations = await QuotationApi.ListAsync() ?? [];
+            _stats = await QuotationApi.StatsAsync();
+        }
+        catch (Exception ex)
+        {
+            // try/finally olmadan hata, tabloyu sonsuza kadar dönen bir yükleme
+            // göstergesinde bırakıyordu: kullanıcı "veri yok mu, yükleniyor mu"
+            // ayrımını yapamıyor, sayfayı bekleyip duruyordu.
+            Snackbar.Add($"Teklifler yüklenemedi: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SendAsync(QuotationDto row)
+    {
+        var error = await QuotationApi.SendAsync(row.Id);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"{row.Number} müşteriye gönderildi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task AcceptAsync(QuotationDto row)
+    {
+        var error = await QuotationApi.AcceptAsync(row.Id);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"{row.Number} kabul edildi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task RejectAsync(QuotationDto row)
+    {
+        // Kayıp nedeni zorunlu; nedensiz ret kazanma oranı analizini anlamsız kılar.
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Teklif reddedildi",
+            Message = $"{row.Number} fiyat gerekçesiyle kaybedildi olarak işaretlenecek. "
+                      + "Farklı bir neden için teklif detayını kullanın.",
+            YesText = "Fiyat nedeniyle kaybedildi",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await QuotationApi.RejectAsync(row.Id, "Price");
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"{row.Number} kayıp olarak işaretlendi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Accepted" => Color.Success,
+        "Sent" => Color.Info,
+        "Rejected" => Color.Error,
+        "Expired" => Color.Warning,
+        _ => Color.Default,
+    };
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

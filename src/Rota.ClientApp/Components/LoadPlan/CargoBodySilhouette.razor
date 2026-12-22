@@ -1,0 +1,122 @@
+@* Aracın yandan görünümü — CargoBodyArt.ViewWidth × CargoBodyArt.ViewHeight birimlik sabit bir
+   çizim alanına çizilir; ölçekleme ve konumlandırma çağıran SVG'nin işidir.
+
+   Siluetler ortak bir ölçeği paylaşır (kabaca 20 birim = 1 m): panelvan tırdan kısa, 20'lik
+   konteyner 40'lıktan kısa çizilir. Yük noktalarının yeri CargoBodyArt.AnchorsFor ile
+   paylaşılır ki işaretçiler tekerlerin üstüne değil, temsil ettikleri noktaya düşsün. *@
+
+<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    @if (Shape is CargoBodyShape.Van)
+    {
+        @* Tek parça gövde: burun eğimli, arka düz. *@
+        <path d="M78 88 L78 58 L94 40 L130 34 L262 34 L262 88 Z"
+              fill="@Body" stroke="@BodyLine" stroke-width="2" />
+        <path d="M84 58 L96 44 L124 40 L124 58 Z" fill="@Glass" stroke="@BodyLine" stroke-width="1.2" />
+        <line x1="130" y1="34" x2="130" y2="88" stroke="@BodyLine" stroke-width="1.2" />
+        @Wheel(104)
+        @Wheel(232)
+    }
+    else if (Shape is CargoBodyShape.RigidTruck)
+    {
+        @* Kabin ve kasa aynı şasi üzerinde; kasa kabinden yüksek. *@
+        <path d="M46 88 L46 54 L62 40 L98 40 L98 88 Z"
+              fill="@Cab" stroke="@CabLine" stroke-width="2" />
+        <path d="M52 54 L65 44 L92 44 L92 54 Z" fill="@Glass" stroke="@CabLine" stroke-width="1.2" />
+        <rect x="102" y="28" width="192" height="56" rx="2"
+              fill="@Body" stroke="@BodyLine" stroke-width="2" />
+        @Ribs(108, 288, 32, 80)
+        <rect x="44" y="84" width="252" height="5" fill="@Chassis" />
+        @Wheel(66)
+        @Wheel(252)
+    }
+    else if (Shape is CargoBodyShape.ContainerChassis && Compact)
+    {
+        @* 20' konteyner kısa şasi üzerinde — arkada iki aks, önde açıkta kalan çeki demiri. *@
+        @Tractor
+        <rect x="74" y="76" width="176" height="7" rx="1.5" fill="@Chassis" />
+        <rect x="120" y="28" width="124" height="48" rx="1.5"
+              fill="@Body" stroke="@BodyLine" stroke-width="2" />
+        @Ribs(126, 226, 32, 72)
+        <rect x="230" y="28" width="14" height="48" rx="1.5"
+              fill="@Accent" stroke="@BodyLine" stroke-width="1.2" />
+        @Wheel(30)
+        @Wheel(68)
+        @Wheel(200)
+        @Wheel(222)
+    }
+    else if (Shape is CargoBodyShape.ContainerChassis)
+    {
+        @* 40' konteyner: şasi boyunca uzanır, arkada üç aks. *@
+        @Tractor
+        <rect x="74" y="76" width="256" height="7" rx="1.5" fill="@Chassis" />
+        <rect x="80" y="28" width="242" height="48" rx="1.5"
+              fill="@Body" stroke="@BodyLine" stroke-width="2" />
+        @Ribs(86, 300, 32, 72)
+        <rect x="304" y="28" width="18" height="48" rx="1.5"
+              fill="@Accent" stroke="@BodyLine" stroke-width="1.2" />
+        @Wheel(30)
+        @Wheel(68)
+        @Wheel(272)
+        @Wheel(294)
+        @Wheel(316)
+    }
+    else
+    {
+        @* Çekici + dorse. Dorse önü çekicinin üstüne biner; kingpin tam orada. *@
+        @Tractor
+        <rect x="72" y="26" width="258" height="58" rx="2"
+              fill="@Body" stroke="@BodyLine" stroke-width="2" />
+        @Ribs(78, 324, 30, 80)
+        <rect x="72" y="84" width="258" height="5" fill="@Chassis" />
+        @* İniş takımı — dorseyi çekicisiz ayakta tutan bacak. *@
+        <line x1="112" y1="89" x2="112" y2="99" stroke="@Chassis" stroke-width="3" />
+        @Wheel(30)
+        @Wheel(68)
+        @Wheel(276)
+        @Wheel(298)
+        @Wheel(320)
+    }
+</g>
+
+@code {
+    [Parameter, EditorRequired] public CargoBodyShape Shape { get; set; }
+
+    /// <summary>Kısa gövde — 20' konteyner; bkz. <see cref="CargoBodyArt.IsCompact"/>.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    // Renkler koyu ve açık temada birlikte okunsun diye sabit: kasa açık gri, kabin mat
+    // lacivert. Marka yeşili burada kullanılmıyor — o renk durum işaretçilerine ayrıldı,
+    // ikisi aynı çizimde yarışmasın.
+    private const string Body = "#e6ecf2";
+    private const string BodyLine = "#94a6b8";
+    private const string Cab = "#3f6493";
+    private const string CabLine = "#2b4260";
+    private const string Glass = "#bcd3ea";
+    private const string Chassis = "#5b6b7c";
+    private const string Accent = "#c3d4e6";
+
+    /// <summary>Çekici — dorseli ve konteynerli siluetlerin ortak parçası.</summary>
+    private RenderFragment Tractor =>@<g>
+        <path d="M10 88 L10 52 L26 34 L54 34 L54 88 Z" fill="@Cab" stroke="@CabLine" stroke-width="2" />
+        <path d="M16 52 L29 39 L48 39 L48 52 Z" fill="@Glass" stroke="@CabLine" stroke-width="1.2" />
+        <rect x="52" y="58" width="26" height="30" fill="@Cab" stroke="@CabLine" stroke-width="1.6" />
+    </g>;
+
+    /// <summary>Tekerlek — lastik, jant ve göbek.</summary>
+    private RenderFragment Wheel(double cx) =>@<g>
+        <circle cx="@N(cx)" cy="94" r="10" fill="#1d2733" stroke="#0f151d" stroke-width="1.5" />
+        <circle cx="@N(cx)" cy="94" r="4.6" fill="#8a99a8" />
+        <circle cx="@N(cx)" cy="94" r="1.6" fill="#3a4553" />
+    </g>;
+
+    /// <summary>Kasa yüzeyindeki dikey oluklar — düz bir dikdörtgeni kasaya benzetir.</summary>
+    private RenderFragment Ribs(double from, double to, double top, double bottom) =>@<g>
+        @for (var x = from; x <= to; x += 11)
+        {
+            <line x1="@N(x)" y1="@N(top)" x2="@N(x)" y2="@N(bottom)"
+                  stroke="@BodyLine" stroke-width="0.8" opacity="0.55" />
+        }
+    </g>;
+
+    private static string N(double value) => IsoView.Fmt(value);
+}

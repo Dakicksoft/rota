@@ -1,0 +1,225 @@
+@using Rota.ClientApp.Services.FleetOps
+@inject LoadPlanService LoadPlans
+@inject ISnackbar Snackbar
+@*
+    Aracın aks geometrisi, darası ve dingil bölgeleri. Gövde tipinin tipik değerleriyle dolu
+    açılır; kullanıcı kendi ruhsat ve üretici değerleriyle düzeltir. Kayıt araca yazılır, yeni
+    planlar onu kullanır; eski planlar kendi dondurulmuş değerinde kalır.
+*@
+<MudDialog>
+    <DialogContent>
+        @if (_axles is null)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else
+        {
+            <MudStack Spacing="3" Style="min-width:min(44rem,85vw)">
+                @if (_usingPreset)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Bu araca aks geometrisi girilmemiş. Aşağıdakiler gövde tipinin tipik değerleridir;
+                        ruhsat ve üretici çizimiyle doğrulayıp kaydedin.
+                    </MudAlert>
+                }
+
+                <div>
+                    <MudText Typo="Typo.subtitle2">@(_semi ? "Dorse" : "Araç")</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Konumlar kasanın burun duvarından ölçülür. Ön aks kasanın önündeyse eksi değer girin.
+                    </MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_frontSupport" Label="@($"{FrontName} yeri (mm)")" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_rearSupport" Label="Arka aks grubu ortası (mm)" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_frontTare" Label="@($"{FrontName} darası (kg)")" Min="0" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField @bind-Value="_rearTare" Label="Arka aks darası (kg)" Min="0" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField T="int?" @bind-Value="_maxFrontLoad" Label="@($"{FrontName} yük sınırı (kg)")" Min="1" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField T="int?" @bind-Value="_maxRearLoad" Label="Arka aks yük sınırı (kg)" Min="1" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField T="int?" @bind-Value="_maxFrontGross" Label="@($"{FrontName} dara dahil (kg)")" Min="1" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField T="int?" @bind-Value="_maxRearGross" Label="Arka aks dara dahil (kg)" Min="1" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudNumericField T="int?" @bind-Value="_maxTotalGross" Label="Azami katar ağırlığı (kg)" Min="1" /></MudItem>
+                    </MudGrid>
+                </div>
+
+                <div>
+                    <MudSwitch T="bool" @bind-Value="_semi" Color="Color.Primary" Label="Çekicili (yarı römork)" />
+                    @if (_semi)
+                    {
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="_wheelbase" Label="Çekici aks mesafesi (mm)" Min="1000" /></MudItem>
+                            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="_fifthWheel" Label="5. teker, çekiş aksının önü (mm)" Min="0" /></MudItem>
+                            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="_tractorFrontTare" Label="Ön aks darası (kg)" Min="0" /></MudItem>
+                            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="_tractorRearTare" Label="Çekiş aksı darası (kg)" Min="0" /></MudItem>
+                            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="_tractorMaxFront" Label="Ön aks sınırı (kg)" Min="1" /></MudItem>
+                            <MudItem xs="6" sm="4"><MudNumericField @bind-Value="_tractorMaxRear" Label="Çekiş aksı sınırı (kg)" Min="1" /></MudItem>
+                        </MudGrid>
+                    }
+                </div>
+
+                <div>
+                    <MudStack Row AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                        <MudText Typo="Typo.subtitle2" Style="flex:1">Dingil bölgeleri</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Başlangıç tablosu:</MudText>
+                        @foreach (var tonnes in ZoneTemplates)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text"
+                                       OnClick="@(() => ApplyZoneTemplate(tonnes))">@tonnes.ToString("0.#", Tr) t</MudButton>
+                        }
+                    </MudStack>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Burundan kapıya sırayla. Başlangıç tablosu yalnız bir örnektir; müşterinizin dingil yükleme
+                        tablosundaki değerleri yazın. Bölge girmezseniz yalnız akslar denetlenir.
+                    </MudText>
+                    @for (var i = 0; i < _zones.Count; i++)
+                    {
+                        var zone = _zones[i];
+                        var number = i + 1;
+                        <MudStack @key="zone" Row AlignItems="AlignItems.Center" Spacing="2">
+                            <MudText Typo="Typo.body2" Style="width:4.5rem">Bölge @number</MudText>
+                            <MudNumericField @bind-Value="zone.Metres" Label="Lademetre" Min="0.1" Step="0.1" Format="0.00" Culture="Tr" />
+                            <MudNumericField @bind-Value="zone.MaxKg" Label="Azami kg" Min="0" Step="100" />
+                            <MudIconButton aria-label="@($"Bölge {number} sil")" Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                           OnClick="@(() => _zones.Remove(zone))" />
+                        </MudStack>
+                    }
+                    <MudStack Row AlignItems="AlignItems.Center" Class="mt-1">
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddZone"
+                                   Disabled="@(_zones.Count >= 20)">Bölge ekle</MudButton>
+                        @if (_zones.Count > 0)
+                        {
+                            var sum = _zones.Sum(z => z.Metres);
+                            var bay = _axles.BayLengthMm / 1_000.0;
+                            <MudText Typo="Typo.caption" Color="@(Math.Abs(sum - bay) <= 0.05 ? Color.Success : Color.Error)">
+                                Toplam @sum.ToString("0.00", Tr) / @bay.ToString("0.00", Tr) m
+                            </MudText>
+                        }
+                    </MudStack>
+                </div>
+
+                @if (_error is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+                }
+            </MudStack>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_axles?.Profile is not null)
+        {
+            <MudButton Color="Color.Error" Disabled="_busy" OnClick="@(() => SaveAsync(null))">Geometriyi kaldır</MudButton>
+        }
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || _axles is null)"
+                   OnClick="@(() => SaveAsync(ToProfile()))">Araca kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public Guid VehicleId { get; set; }
+
+    private static readonly System.Globalization.CultureInfo Tr = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+    private static readonly double[] ZoneTemplates = [20, 21.5, 22, 24];
+
+    private sealed class ZoneRow
+    {
+        public double Metres { get; set; }
+        public int MaxKg { get; set; }
+    }
+
+    private VehicleAxlesDto? _axles;
+    private bool _usingPreset, _busy, _semi;
+    private string? _error;
+
+    private int _frontSupport, _rearSupport, _frontTare, _rearTare;
+    private int? _maxFrontLoad, _maxRearLoad, _maxFrontGross, _maxRearGross, _maxTotalGross;
+    private int _wheelbase = 3_800, _fifthWheel = 600, _tractorFrontTare, _tractorRearTare;
+    private int _tractorMaxFront = 8_000, _tractorMaxRear = 11_500;
+    private readonly List<ZoneRow> _zones = [];
+
+    private string FrontName => _semi ? "Kingpin" : "Ön aks";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _axles = await LoadPlans.GetVehicleAxlesAsync(VehicleId); }
+        catch (HttpRequestException) { }
+
+        if (_axles is null)
+        {
+            Snackbar.Add("Önce araca kasa ölçüsü uygulayın.", Severity.Warning);
+            Dialog.Cancel();
+            return;
+        }
+
+        _usingPreset = _axles.Profile is null;
+        _maxFrontLoad = _axles.MaxFrontAxleLoadKg;
+        _maxRearLoad = _axles.MaxRearAxleLoadKg;
+
+        if ((_axles.Profile ?? _axles.Preset) is not { } p)
+        {
+            // Konteyner ya da özel kasa: tahmin yok, yalnız makul bir başlangıç.
+            _rearSupport = (int)(_axles.BayLengthMm * 0.7);
+            return;
+        }
+
+        _frontSupport = p.FrontSupportMm;
+        _rearSupport = p.RearSupportMm;
+        _frontTare = p.FrontTareKg;
+        _rearTare = p.RearTareKg;
+        _maxFrontGross = p.MaxFrontGrossKg;
+        _maxRearGross = p.MaxRearGrossKg;
+        _maxTotalGross = p.MaxTotalGrossKg;
+        if (p.Tractor is { } t)
+        {
+            _semi = true;
+            (_wheelbase, _fifthWheel) = (t.WheelbaseMm, t.FifthWheelOffsetMm);
+            (_tractorFrontTare, _tractorRearTare) = (t.FrontTareKg, t.RearTareKg);
+            (_tractorMaxFront, _tractorMaxRear) = (t.MaxFrontGrossKg, t.MaxRearGrossKg);
+        }
+        _zones.AddRange(p.Zones.Select(z => new ZoneRow { Metres = z.LengthMm / 1_000.0, MaxKg = z.MaxLoadKg }));
+    }
+
+    /// <summary>
+    /// Dört eşit bölge; payların toplamı toplam yükü biraz aşar ki eşit yayılmış tam yük sığsın,
+    /// uçlara yığılan sığmasın.
+    /// </summary>
+    private void ApplyZoneTemplate(double tonnes)
+    {
+        double[] shares = [0.25, 0.30, 0.30, 0.25];
+        var bay = _axles!.BayLengthMm;
+        var length = bay / shares.Length / 10 * 10;
+        _zones.Clear();
+        for (var i = 0; i < shares.Length; i++)
+            _zones.Add(new ZoneRow
+            {
+                Metres = (i == shares.Length - 1 ? bay - length * (shares.Length - 1) : length) / 1_000.0,
+                MaxKg = (int)(Math.Round(tonnes * shares[i] * 10) * 100),
+            });
+    }
+
+    private void AddZone() => _zones.Add(new ZoneRow
+    {
+        Metres = Math.Max(0.1, Math.Round(_axles!.BayLengthMm / 1_000.0 - _zones.Sum(z => z.Metres), 2)),
+    });
+
+    private AxleProfileDto ToProfile() => new(
+        _frontSupport, _rearSupport, _frontTare, _rearTare, _maxFrontGross, _maxRearGross, _maxTotalGross,
+        _semi ? new(_wheelbase, _fifthWheel, _tractorFrontTare, _tractorRearTare, _tractorMaxFront, _tractorMaxRear) : null,
+        _zones.Select(z => new AxleZoneDto((int)Math.Round(z.Metres * 1_000), z.MaxKg)).ToList());
+
+    private async Task SaveAsync(AxleProfileDto? profile)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            _error = await LoadPlans.SetVehicleAxlesAsync(VehicleId, _maxFrontLoad, _maxRearLoad, profile);
+            if (_error is null) Dialog.Close(DialogResult.Ok(true));
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Kaydedilemedi — bağlantıyı kontrol edin.";
+        }
+        finally { _busy = false; }
+    }
+}

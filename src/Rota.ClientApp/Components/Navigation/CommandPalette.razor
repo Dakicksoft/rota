@@ -1,0 +1,164 @@
+@using Rota.ClientApp.Services.Navigation
+@implements IAsyncDisposable
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+@*
+    ⌘K komut paleti — 66 hedefte arama.
+
+    Neden: konsolda sekiz üst başlığın altında 66 sayfa var. Menüde gezinmek, aranan
+    ekranın hangi grupta olduğunu bilmeyi gerektiriyordu; bir lojistikçi gün içinde
+    beş altı ekran arasında gidip geliyor ve her seferinde bu maliyeti ödüyordu.
+
+    Klavye tamamen kapalı bir döngü: ⌘K açar, yazmak süzer, ok tuşları gezer, Enter
+    gider, Escape kapatır. Fareye hiç gerek yok.
+*@
+
+<MudDialog @bind-Visible="_open" Options="_options">
+    <TitleContent>
+        <MudTextField @bind-Value="Query" @bind-Value:event="oninput"
+                      Placeholder="Sayfa ara — sürücü, fatura, yük planı…"
+                      Variant="Variant.Text" Immediate="true" AutoFocus="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Class="mt-0" InputId="@InputId"
+                      onkeydown="@OnKeyDown" />
+    </TitleContent>
+
+    <DialogContent>
+        @if (_results.Count == 0)
+        {
+            <MudStack AlignItems="AlignItems.Center" Spacing="1" Class="py-8">
+                <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Size="Size.Large" Class="mud-text-secondary" />
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">"@_query" için sonuç yok</MudText>
+            </MudStack>
+        }
+        else
+        {
+            <MudList T="string" Dense="true" Class="pa-0">
+                @for (var i = 0; i < _results.Count; i++)
+                {
+                    var index = i;
+                    var item = _results[i];
+
+                    <MudListItem T="string" OnClick="@(() => Go(item))"
+                                 Class="@(index == _selected ? "rounded-lg mud-selected-item" : "rounded-lg")">
+                        <div class="d-flex align-center" style="gap:12px">
+                            <MudIcon Icon="@(item.Icon ?? Icons.Material.Filled.ChevronRight)"
+                                     Size="Size.Small" Color="Color.Primary" />
+                            <div style="min-width:0">
+                                <MudText Typo="Typo.body2" Class="font-weight-medium">@item.Label</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @item.Group@(string.IsNullOrWhiteSpace(item.Description) ? "" : $" · {item.Description}")
+                                </MudText>
+                            </div>
+                        </div>
+                    </MudListItem>
+                }
+            </MudList>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        @* Kısayol ipucu: paleti klavyeyle kullanmayı öğrenmenin tek yolu burası. *@
+        <MudStack Row Spacing="3" Class="px-2 pb-1" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">↑↓ gez</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">↵ aç</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">esc kapat</MudText>
+        </MudStack>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const string InputId = "rota-command-input";
+
+    private static readonly DialogOptions _options = new()
+    {
+        MaxWidth = MaxWidth.Small,
+        FullWidth = true,
+        CloseOnEscapeKey = true,
+        NoHeader = false,
+    };
+
+    private bool _open;
+    private string _query = string.Empty;
+    private int _selected;
+    private IReadOnlyList<NavDestination> _results = [];
+    private DotNetObjectReference<CommandPalette>? _self;
+
+    /// <summary>Arama kutusu her tuşta yeniden süzüyor; 66 kayıtta bu ölçülemeyecek kadar ucuz.</summary>
+    private string Query
+    {
+        get => _query;
+        set
+        {
+            _query = value;
+            _results = NavigationCatalog.Search(value);
+            _selected = 0;
+        }
+    }
+
+    protected override void OnInitialized() => _results = NavigationCatalog.Search(null);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        _self = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("rotaCommandPalette.register", _self);
+    }
+
+    [JSInvokable]
+    public async Task Toggle()
+    {
+        _open = !_open;
+
+        if (_open)
+        {
+            // Her açılışta temiz başlıyor: önceki aramanın kalıntısı, yeni bir şey
+            // aramak isteyen kullanıcıyı önce silmeye zorlardı.
+            Query = string.Empty;
+            StateHasChanged();
+            await JS.InvokeVoidAsync("rotaCommandPalette.focus", InputId);
+        }
+        else
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (_results.Count == 0) return;
+
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                _selected = (_selected + 1) % _results.Count;
+                break;
+
+            case "ArrowUp":
+                _selected = (_selected - 1 + _results.Count) % _results.Count;
+                break;
+
+            case "Enter":
+                Go(_results[_selected]);
+                break;
+        }
+    }
+
+    private void Go(NavDestination destination)
+    {
+        _open = false;
+        Navigation.NavigateTo(destination.Href);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Dinleyici document'e bağlı: temizlenmezse sayfa değişince ikinci bir tane
+        // eklenir ve ⌘K paleti iki kez açıp kapatır.
+        try { await JS.InvokeVoidAsync("rotaCommandPalette.dispose"); }
+        catch (JSDisconnectedException) { /* devre kapandıysa yapacak bir şey yok */ }
+
+        _self?.Dispose();
+    }
+}

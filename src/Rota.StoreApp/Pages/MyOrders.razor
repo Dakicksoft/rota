@@ -1,0 +1,154 @@
+@page "/orders"
+@page "/{StoreSlug}/orders"
+@attribute [Authorize]
+@inject CheckoutService Api
+@inject NavigationManager Navigation
+@inject StoreOptions Store
+@inject StoreAuthStateProvider Auth
+
+<PageTitle>Siparişlerim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="pb-10">
+    <MudStack Spacing="4">
+        <MudText Typo="Typo.h5">Siparişlerim</MudText>
+
+        @if (_loading)
+        {
+            <ContentLoader Variant="LoaderVariant.Table" Rows="4" />
+        }
+        else if (_data is null)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                        Title="Siparişler yüklenemedi"
+                        Description="@FailureText">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                        Tekrar dene
+                    </MudButton>
+                </Actions>
+            </EmptyState>
+        }
+        else if (_data.Items.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.ReceiptLong"
+                        Title="Henüz siparişiniz yok"
+                        Description="Verdiğiniz siparişler burada listelenir.">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               OnClick="@(() => Navigation.NavigateTo(Store.Url("")))">
+                        Ürünlere göz at
+                    </MudButton>
+                </Actions>
+            </EmptyState>
+        }
+        else
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
+                @foreach (var order in _data.Items)
+                {
+                    <div class="px-4 py-3" style="border-bottom:1px solid var(--mud-palette-table-lines)">
+                        <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween"
+                                  Spacing="3" Wrap="Wrap.Wrap">
+                            <MudStack Spacing="1" Style="min-width:0;flex:1">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                                    @* Sipariş numarası müşterinin mağazayla konuşurken
+                                       kullandığı tek referans; seçilebilir olması gerekiyor. *@
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium"
+                                             Style="user-select:all">
+                                        @order.PublicId
+                                    </MudText>
+                                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(order.Status)">
+                                        @order.StatusLabel
+                                    </MudChip>
+                                </MudStack>
+
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @order.TypeLabel · @Format(order.Created)
+                                    @if (order.ScheduledAt is { } scheduled)
+                                    {
+                                        <text> · planlanan: @scheduled.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</text>
+                                    }
+                                </MudText>
+                            </MudStack>
+                        </MudStack>
+                    </div>
+                }
+            </MudPaper>
+
+            @if (_data.TotalPages > 1)
+            {
+                <MudStack Row Justify="Justify.Center">
+                    <MudPagination Count="_data.TotalPages" Selected="_page"
+                                   SelectedChanged="GoToPageAsync" Color="Color.Primary" />
+                </MudStack>
+            }
+        }
+    </MudStack>
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    private PagedOrders? _data;
+    private FetchFailure _failure = FetchFailure.None;
+
+    /// <summary>Kullanıcının gerçekten yapabileceği şeyi söyleyen metin.</summary>
+    private string FailureText => _failure switch
+    {
+        FetchFailure.Offline => "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+        _ => "Siparişleriniz şu an getirilemedi. Birazdan tekrar deneyin.",
+    };
+    private bool _loading = true;
+    private int _page = 1;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            var result = await Api.GetMyOrdersAsync(_page);
+
+            // Oturum düşmüşse kullanıcıyı hata ekranında bırakmak yerine girişe
+            // gönderiyoruz: "bağlantınızı kontrol edin" demek, internetiyle uğraşmasına
+            // yol açıyordu — oysa yapması gereken tek şey yeniden giriş yapmak.
+            if (result.Failure == FetchFailure.Unauthorized)
+            {
+                await Auth.LogoutAsync();
+                Navigation.NavigateTo(Store.Url("login"), replace: true);
+                return;
+            }
+
+            _failure = result.Failure;
+            _data = result.Data;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _page = page;
+        await LoadAsync();
+    }
+
+    private static string Format(DateTime? value) =>
+        value is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
+
+    // Vitrin akışı konsoldakinden uzun: created → accepted → preparing → ready →
+    // dispatched → started → completed (ya da picked_up). Renkler konsolla aynı
+    // anlamı taşıyor; müşteri destek ararken iki taraf aynı şeyi görmeli.
+    private static Color StatusColor(string status) => status switch
+    {
+        "completed" or "picked_up" => Color.Success,
+        "canceled" => Color.Error,
+        "dispatched" or "started" => Color.Info,
+        "accepted" or "preparing" or "ready" => Color.Warning,
+        _ => Color.Default,
+    };
+}

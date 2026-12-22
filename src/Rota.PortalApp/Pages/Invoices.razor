@@ -1,0 +1,156 @@
+@page "/invoices"
+@attribute [Authorize]
+@inject ShipmentService Api
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Faturalarım</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="pb-10">
+    @if (_loading)
+    {
+        <ContentLoader Variant="LoaderVariant.Table" Rows="5" />
+    }
+    else if (_data is null)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                    Title="Faturalar yüklenemedi"
+                    Description="Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                    Tekrar dene
+                </MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else if (_data.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.ReceiptLong"
+                    Title="Henüz faturanız yok"
+                    Description="Taşıyıcınız fatura kestiğinde burada görünecek ve buradan indirebileceksiniz." />
+    }
+    else
+    {
+        @* Gecikmiş fatura varsa en üstte söyleniyor: müşteri listeyi tarayarak
+           bulmak zorunda kalmamalı. *@
+        @if (_overdueCount > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                Vadesi geçmiş @_overdueCount fatura var.
+            </MudAlert>
+        }
+
+        <TableFrame>
+            <MudTable Items="_data" Dense="true" Hover="true" Elevation="0" Outlined="true"
+                      Breakpoint="Breakpoint.Sm" Class="rounded-lg">
+                <HeaderContent>
+                    <MudTh>Fatura no</MudTh>
+                    <MudTh>Tarih</MudTh>
+                    <MudTh>Vade</MudTh>
+                    <MudTh Style="text-align:right">Tutar</MudTh>
+                    <MudTh Style="text-align:right">Kalan</MudTh>
+                    <MudTh>Durum</MudTh>
+                    <MudTh />
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Fatura no">
+                        <MudText Typo="Typo.body2" Style="font-family:monospace">@context.Number</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Tarih">@context.IssueDate.ToString("dd.MM.yyyy")</MudTd>
+                    <MudTd DataLabel="Vade">
+                        @if (context.DueDate is { } due)
+                        {
+                            <MudText Typo="Typo.body2"
+                                     Color="@(context.Overdue ? Color.Error : Color.Inherit)">
+                                @due.ToString("dd.MM.yyyy")
+                            </MudText>
+                        }
+                        else
+                        {
+                            <text>—</text>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Tutar" Style="text-align:right">
+                        @Money(context.Total) @context.Currency
+                    </MudTd>
+                    <MudTd DataLabel="Kalan" Style="text-align:right">
+                        @Money(context.Balance) @context.Currency
+                    </MudTd>
+                    <MudTd DataLabel="Durum">
+                        <MudChip T="string" Size="Size.Small" Color="@StatusColor(context)">
+                            @context.StatusLabel
+                        </MudChip>
+                    </MudTd>
+                    <MudTd Style="text-align:right">
+                        <MudTooltip Text="PDF indir">
+                            <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small"
+                                           Disabled="@(_downloading == context.Id)"
+                                           OnClick="@(() => DownloadAsync(context))"
+                                           aria-label="@($"{context.Number} numaralı faturayı indir")" />
+                        </MudTooltip>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </TableFrame>
+    }
+</MudContainer>
+
+@code {
+    private List<InvoiceDto>? _data;
+    private bool _loading = true;
+    private Guid? _downloading;
+    private int _overdueCount;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _data = await Api.GetInvoicesAsync();
+            _overdueCount = _data?.Count(i => i.Overdue) ?? 0;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task DownloadAsync(InvoiceDto invoice)
+    {
+        _downloading = invoice.Id;
+
+        try
+        {
+            var pdf = await Api.GetInvoicePdfAsync(invoice.Id);
+
+            if (pdf is null)
+            {
+                Snackbar.Add("Fatura indirilemedi. Birazdan tekrar deneyin.", Severity.Error);
+                return;
+            }
+
+            await JS.InvokeVoidAsync("rotaPortal.downloadFile",
+                $"fatura-{invoice.Number}.pdf", "application/pdf", Convert.ToBase64String(pdf));
+        }
+        finally
+        {
+            _downloading = null;
+        }
+    }
+
+    /// <summary>Kuruş → okunur tutar. Sunucu kuruş gönderiyor; ekranda lira gösteriliyor.</summary>
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static Color StatusColor(InvoiceDto invoice) => invoice switch
+    {
+        { Status: "Paid" } => Color.Success,
+        { Status: "Canceled" } => Color.Default,
+        { Overdue: true } => Color.Error,
+        { Status: "Partial" } => Color.Warning,
+        _ => Color.Info,
+    };
+}

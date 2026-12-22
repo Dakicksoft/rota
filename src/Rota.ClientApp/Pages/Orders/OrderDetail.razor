@@ -1,0 +1,574 @@
+@page "/orders/{Id:guid}"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Components.Dialogs
+@using Rota.ClientApp.Components.LoadPlan
+@using Rota.ClientApp.Components.Orders
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@inject OrderService OrderService
+@inject OrderReferenceClientService ReferenceApi
+@inject PlaceService PlaceService
+@inject ContactService ContactService
+@inject DriverService DriverService
+@inject VehicleService VehicleService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_order?.TrackingCode ?? _order?.PublicId ?? "Sipariş")</PageTitle>
+
+@*
+    Sipariş detayı.
+
+    Bu adrese giden bağlantılar (arama sonucu, "Siparişi aç", bildirimler) vardı ama rota
+    kayıtlı değildi: hepsi "bu adreste hiçbir şey yok" sayfasına düşüyordu. Sunucudaki
+    GetOrder ucu yük, koli, durak ve takip geçmişini zaten tek çağrıda döndürüyor.
+
+    KİMLİKLER ADA ÇEVRİLİYOR: sipariş yalnızca GUID taşıyor; müşteri, sürücü, araç ve durak
+    adresleri ayrı çağrılarla çözülüyor. Ad çözülemezse satır boş kalıyor ama sayfa
+    ayakta — teslimat durumunu görmek, adres adını görmekten önce gelir.
+*@
+<PageShell Title="@(_order is null ? "Sipariş" : (_order.TrackingCode ?? _order.PublicId))"
+           Description="@(_order is null ? null : $"{_order.TypeLabel} · {Moment(_order.Created)} tarihinde oluşturuldu")">
+    <Actions>
+        @if (_order is { } header)
+        {
+            <MudStack Row Spacing="2" AlignItems="AlignItems.Center">
+                <MudButton Href="/orders" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">
+                    Siparişler
+                </MudButton>
+
+                @* Sıradaki adım menüye gömülü değil, birincil düğme: siparişe bakan kişinin
+                   en sık yaptığı iş onu bir adım ilerletmek. *@
+                @if (NextStep(header.Status) is { } next)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               OnClick="@(() => AdvanceAsync(next.Code))">@next.Label</MudButton>
+                }
+
+                <MudMenu Label="Diğer işlemler" Variant="Variant.Outlined"
+                         EndIcon="@Icons.Material.Filled.KeyboardArrowDown" Dense="true"
+                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem OnClick="AssignAsync">
+                        @(header.DriverAssignedId is null ? "Sürücü ata" : "Atamayı değiştir")
+                    </MudMenuItem>
+                    <MudDivider />
+                    @foreach (var (code, label) in Transitions.Where(t => t.Code != "canceled"))
+                    {
+                        <MudMenuItem OnClick="@(() => AdvanceAsync(code))">@label</MudMenuItem>
+                    }
+                    <MudDivider />
+                    <MudMenuItem OnClick="ShowLoadPlanAsync">Yük planı</MudMenuItem>
+                    <MudMenuItem Href="@($"/orders/{header.Id}/scans")">Koli okutma</MudMenuItem>
+                    <MudMenuItem OnClick="ShowProofsAsync">Teslim kanıtları</MudMenuItem>
+                    @if (header.Status is not ("completed" or "canceled"))
+                    {
+                        <MudDivider />
+                        <MudMenuItem OnClick="@(() => AdvanceAsync("canceled"))" Class="mud-error-text">Siparişi iptal et</MudMenuItem>
+                    }
+                </MudMenu>
+            </MudStack>
+        }
+    </Actions>
+    <ChildContent>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="6" />
+    }
+    else if (_order is null)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                    Title="Sipariş bulunamadı"
+                    Description="Bu sipariş silinmiş olabilir ya da bağlantı eski.">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/orders">
+                    Sipariş listesine dön
+                </MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else
+    {
+        var order = _order;
+
+        @* Aşama çizgisi: siparişin nerede olduğunu tek bakışta söyler. İptal edilmiş
+           siparişte çizgi yerine tek bir uyarı satırı var — iptal bir aşama değil. *@
+        @if (order.Status == "canceled")
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">Bu sipariş iptal edildi.</MudAlert>
+        }
+        else
+        {
+            <ol class="app-stage" aria-label="Sipariş aşamaları">
+                @foreach (var stage in Stages(order))
+                {
+                    <li class="@($"app-stage-item is-{stage.State}")" aria-current="@(stage.State == "current" ? "step" : null)">
+                        <span class="app-stage-dot" aria-hidden="true">
+                            @if (stage.State == "done")
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" />
+                            }
+                        </span>
+                        <span class="app-stage-label">@stage.Label</span>
+                        <span class="app-stage-time">@stage.Time</span>
+                    </li>
+                }
+            </ol>
+        }
+
+        <div class="app-detail-grid">
+        <div class="app-detail-main">
+        <MudStack Spacing="4">
+
+            @if (order.Payload is { } route)
+            {
+                <section class="app-panel app-route-card" aria-label="Güzergâh">
+                    <div class="app-route-card-end">
+                        <span class="app-route-card-label">Alım</span>
+                        <span class="app-route-card-place">@PlaceName(route.PickupId)</span>
+                    </div>
+                    <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Class="app-route-arrow" />
+                    <div class="app-route-card-end">
+                        <span class="app-route-card-label">Teslim</span>
+                        <span class="app-route-card-place">@PlaceName(route.DropoffId)</span>
+                    </div>
+                </section>
+            }
+
+            <AppSection Title="@($"Duraklar ({order.Waypoints.Count})")" Icon="@Icons.Material.Filled.Route">
+                @if (order.Waypoints.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Bu siparişte durak tanımlı değil.</MudAlert>
+                }
+                else
+                {
+                    <MudTable Items="order.Waypoints" Dense="true" Hover="true" Elevation="0"
+                              Breakpoint="Breakpoint.Md">
+                        <HeaderContent>
+                            <MudTh>Sıra</MudTh><MudTh>Tip</MudTh><MudTh>Adres</MudTh>
+                            <MudTh>Zaman penceresi</MudTh><MudTh>Durakta</MudTh><MudTh>Durum</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Sıra">@context.Sequence</MudTd>
+                            <MudTd DataLabel="Tip">@WaypointTypeLabel(context.Type)</MudTd>
+                            <MudTd DataLabel="Adres">@PlaceName(context.PlaceId)</MudTd>
+                            <MudTd DataLabel="Zaman penceresi">@Window(context.TimeWindowStart, context.TimeWindowEnd)</MudTd>
+                            <MudTd DataLabel="Durakta">
+                                @(context.ServiceTime is { } seconds ? $"{seconds / 60} dk" : "—")
+                            </MudTd>
+                            <MudTd DataLabel="Durum">
+                                <MudStack Row Spacing="1" AlignItems="AlignItems.Center">
+                                    <MudChip T="string" Size="Size.Small">@WaypointStatusLabel(context.Status)</MudChip>
+                                    @if (context.PodRequired)
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Filled.Draw" Size="Size.Small"
+                                                 Title="Bu durakta teslim kanıtı isteniyor" />
+                                    }
+                                </MudStack>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </AppSection>
+
+            <AppSection Title="@($"Koliler ({order.Parcels.Count})")" Icon="@Icons.Material.Filled.Inventory">
+                @if (order.Parcels.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Bu siparişte koli kaydı yok.</MudAlert>
+                }
+                else
+                {
+                    <MudTable Items="order.Parcels" Dense="true" Hover="true" Elevation="0"
+                              Breakpoint="Breakpoint.Md">
+                        <HeaderContent>
+                            <MudTh>Koli</MudTh><MudTh>Tip</MudTh><MudTh>Ağırlık</MudTh>
+                            <MudTh>Beyan değeri</MudTh><MudTh>Barkod</MudTh><MudTh>Teslim durağı</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Koli">@context.Name</MudTd>
+                            <MudTd DataLabel="Tip">@(context.Type ?? "—")</MudTd>
+                            <MudTd DataLabel="Ağırlık">
+                                @(context.Weight is { } weight ? $"{weight:0.##} {context.WeightUnit ?? "kg"}" : "—")
+                            </MudTd>
+                            <MudTd DataLabel="Beyan değeri">
+                                @(context.DeclaredValue is { } value ? $"{Tl(value)} {context.Currency}" : "—")
+                            </MudTd>
+                            <MudTd DataLabel="Barkod">
+                                <span class="app-mono">@(context.Barcode ?? "—")</span>
+                            </MudTd>
+                            <MudTd DataLabel="Teslim durağı">@PlaceName(context.DestinationId)</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </AppSection>
+
+            <AppSection Title="Harici referanslar" Icon="@Icons.Material.Filled.Numbers"
+                        Description="Müşterinin kendi numarası; aramada bu numaralar da taranır.">
+                @if (_references.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Bu siparişe bağlı referans yok.</MudAlert>
+                }
+                else
+                {
+                    <MudTable Items="_references" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent>
+                            <MudTh>Tür</MudTh><MudTh>Numara</MudTh><MudTh>Kaynak</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Tür">@LabelOr(context.TypeLabel, context.Type)</MudTd>
+                            <MudTd DataLabel="Numara">
+                                <span class="app-mono">@context.Value</span>
+                            </MudTd>
+                            <MudTd DataLabel="Kaynak">@(context.Source ?? "—")</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </AppSection>
+
+            <AppSection Title="Takip geçmişi" Icon="@Icons.Material.Filled.History"
+                        Description="Müşterinin takip sayfasında gördüğü satırların aynısı.">
+                @if (order.TrackingHistory.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Henüz takip kaydı yok.</MudAlert>
+                }
+                else
+                {
+                    <MudTimeline TimelineOrientation="TimelineOrientation.Vertical" TimelinePosition="TimelinePosition.Start">
+                        @foreach (var entry in order.TrackingHistory.OrderByDescending(h => h.Created))
+                        {
+                            <MudTimelineItem Color="@(entry.Complete ? Color.Success : Color.Primary)" Size="Size.Small">
+                                <MudText Typo="Typo.body2" Class="font-weight-medium">@entry.Status</MudText>
+                                @if (!string.IsNullOrWhiteSpace(entry.Details))
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@entry.Details</MudText>
+                                }
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Moment(entry.Created)</MudText>
+                            </MudTimelineItem>
+                        }
+                    </MudTimeline>
+                }
+            </AppSection>
+        </MudStack>
+        </div>
+
+        <aside class="app-detail-side">
+        <MudStack Spacing="4">
+            <AppSection Title="Özet" Icon="@Icons.Material.Filled.Assignment">
+                <Badge>
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(order.Status)">
+                        @LabelOr(order.StatusLabel, order.Status)
+                    </MudChip>
+                </Badge>
+                <ChildContent>
+                    <AppRow Label="Müşteri" Value="@(_customerName ?? (order.Type == "storefront" && order.CustomerId is null ? "Misafir alışveriş" : "—"))" />
+                    <AppRow Label="Sürücü" Value="@(_driverName ?? "Atanmadı")" />
+                    <AppRow Label="Araç" Value="@(_vehicleName ?? "Atanmadı")" />
+                    <AppRow Label="Planlanan" Value="@Moment(order.ScheduledAt)" />
+                    <AppRow Label="Teslim kanıtı"
+                            Value="@(order.PodRequired ? $"Zorunlu ({PodLabel(order.PodMethod)})" : "İstenmiyor")" />
+                    <AppRow Label="Takip numarası" Value="@(order.TrackingCode ?? "—")" Monospace="true"
+                            Hint="Müşteri bu numarayla giriş yapmadan takip eder" />
+                    <AppRow Label="Sipariş no" Value="@order.PublicId" Monospace="true"
+                            Divider="@(!string.IsNullOrWhiteSpace(order.Notes))" />
+
+                    @if (!string.IsNullOrWhiteSpace(order.Notes))
+                    {
+                        <AppRow Label="Not" Value="@order.Notes" Divider="false" />
+                    }
+                </ChildContent>
+            </AppSection>
+
+            @if (order.Payload is { } payload)
+            {
+                <AppSection Title="Ödeme" Icon="@Icons.Material.Filled.Payments">
+                    <AppRow Label="Yöntem" Value="@PaymentLabel(payload.PaymentMethod)" />
+                    <AppRow Label="Kapıda tahsilat"
+                            Value="@(payload.CodAmount is { } cod ? $"{Tl(cod)} {payload.CodCurrency}" : "Yok")" />
+                    <AppRow Label="İade adresi" Value="@PlaceName(payload.ReturnId)" />
+                    <AppRow Label="Yük no" Value="@payload.PublicId" Monospace="true" Divider="false" />
+                </AppSection>
+            }
+        </MudStack>
+        </aside>
+        </div>
+    }
+
+    </ChildContent>
+</PageShell>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    /// <summary>
+    /// Menüdeki durum geçişleri. Akış sunucuda doğrulanıyor (geçersiz geçiş 422 döner);
+    /// buradaki liste yalnızca menüyü çiziyor — sipariş listesindeki menüyle aynı küme.
+    /// </summary>
+    private static readonly (string Code, string Label)[] Transitions =
+    [
+        ("dispatched", "Sevk et"),
+        ("started", "Yola çıkar"),
+        ("completed", "Tamamla"),
+        ("canceled", "İptal et"),
+    ];
+
+    /// <summary>Sıradaki adım; son aşamada ya da iptalde yok.</summary>
+    private static (string Code, string Label)? NextStep(string status) => status switch
+    {
+        "created" => ("dispatched", "Sevk et"),
+        "dispatched" => ("started", "Yola çıkar"),
+        "started" => ("completed", "Teslimi tamamla"),
+        _ => null,
+    };
+
+    private sealed record Stage(string Label, string State, string Time);
+
+    /// <summary>
+    /// Dört aşama ve her birinin zamanı. Teslim zamanı ayrı bir alanda tutulmuyor;
+    /// takip geçmişinin "tamamlandı" satırından okunuyor.
+    /// </summary>
+    private static IEnumerable<Stage> Stages(OrderDetailDto o)
+    {
+        var order = new[] { "created", "dispatched", "started", "completed" };
+        var at = Array.IndexOf(order, o.Status);
+        if (at < 0) at = 0;
+
+        string State(int i) => i < at || o.Status == "completed" ? "done" : i == at ? "current" : "todo";
+
+        var completedAt = o.TrackingHistory.Where(h => h.Complete).Select(h => h.Created).FirstOrDefault();
+
+        yield return new("Oluşturuldu", State(0), Short(o.Created));
+        yield return new("Sevk edildi", State(1), at >= 1 ? Short(o.DispatchedAt) : "");
+        yield return new("Yolda", State(2), at >= 2 ? Short(o.StartedAt) : "");
+        yield return new("Teslim edildi", State(3), at >= 3 ? Short(completedAt) : "");
+    }
+
+    private static string Short(DateTime? at) => at?.ToLocalTime().ToString("dd.MM HH:mm") ?? "";
+
+    private OrderDetailDto? _order;
+    private List<OrderReferenceDto> _references = [];
+    private bool _loading = true;
+
+    private string? _customerName;
+    private string? _driverName;
+    private string? _vehicleName;
+
+    /// <summary>Durak ve koli satırlarında kimlikten ada çevirmek için; aynı adres tekrar çekilmiyor.</summary>
+    private readonly Dictionary<Guid, string> _placeNames = [];
+
+    /// <summary>
+    /// Adres kimliği rotadan geliyorsa (başka bir siparişe geçiş) yeniden yükleniyor:
+    /// <c>OnInitializedAsync</c> aynı bileşen yeniden kullanıldığında çalışmaz ve ekranda
+    /// eski siparişin detayı kalırdı.
+    /// </summary>
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _order = await OrderService.GetOrderAsync(Id);
+
+            if (_order is null) return;
+
+            _references = await ReferenceApi.GetAsync(Id) ?? [];
+
+            await ResolveNamesAsync(_order);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            Snackbar.Add("Sipariş yüklenemedi.", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Kimlikleri ada çevirir. Her biri ayrı ayrı deneniyor: müşteri adı gelmedi diye
+    /// durak adreslerini de göstermemek, sayfayı gereğinden çok boşaltırdı.
+    /// </summary>
+    private async Task ResolveNamesAsync(OrderDetailDto order)
+    {
+        if (order.CustomerId is { } customerId)
+            _customerName = (await ContactService.GetContactAsync(customerId))?.Name;
+
+        if (order.DriverAssignedId is { } driverId)
+        {
+            var drivers = await DriverService.GetDriversAsync(pageSize: 200);
+            _driverName = drivers?.Items.FirstOrDefault(d => d.Id == driverId)?.Name;
+        }
+
+        if (order.VehicleAssignedId is { } vehicleId)
+        {
+            var vehicles = await VehicleService.GetVehiclesAsync(pageSize: 200);
+            var vehicle = vehicles?.Items.FirstOrDefault(v => v.Id == vehicleId);
+            _vehicleName = vehicle is null ? null : $"{vehicle.PlateNumber ?? "—"} · {vehicle.Name}";
+        }
+
+        var placeIds = order.Waypoints.Select(w => w.PlaceId)
+            .Concat(order.Parcels.Select(p => p.DestinationId).OfType<Guid>())
+            .Concat(new[] { order.Payload?.PickupId, order.Payload?.DropoffId, order.Payload?.ReturnId }.OfType<Guid>())
+            .Distinct()
+            .ToList();
+
+        foreach (var placeId in placeIds)
+        {
+            if (_placeNames.ContainsKey(placeId)) continue;
+
+            if (await PlaceService.GetPlaceAsync(placeId) is { } place)
+                _placeNames[placeId] = PlaceLabel(place);
+        }
+    }
+
+    // ── İşlemler ────────────────────────────────────────────────────────────
+
+    private async Task AssignAsync()
+    {
+        if (_order is not { } order) return;
+
+        var parameters = new DialogParameters<AssignOrderDialog>
+        {
+            { x => x.DriverId, order.DriverAssignedId },
+            { x => x.VehicleId, order.VehicleAssignedId },
+        };
+
+        var dialog = await DialogService.ShowAsync<AssignOrderDialog>(
+            $"{order.PublicId} — atama", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+
+        var result = await dialog.Result;
+        if (result is not { Canceled: false } || result.Data is not AssignSelection choice) return;
+
+        if (choice.DriverId == order.DriverAssignedId && choice.VehicleId == order.VehicleAssignedId)
+            return;
+
+        if (await OrderService.AssignAsync(order.Id, choice.DriverId, choice.VehicleId) is { } error)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+
+        Snackbar.Add(choice.DriverId is null ? "Atama kaldırıldı." : "Atama kaydedildi.", Severity.Success);
+
+        // Ad çözümleri siparişin atamasına bakıyor; sayfa baştan yükleniyor.
+        _driverName = null;
+        _vehicleName = null;
+        await LoadAsync();
+    }
+
+    private async Task AdvanceAsync(string code)
+    {
+        if (_order is not { } order) return;
+
+        if (await OrderService.UpdateActivityAsync(order.Id, code))
+        {
+            Snackbar.Add("Sipariş durumu güncellendi.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add("Bu geçişe akış izin vermiyor.", Severity.Warning);
+        }
+    }
+
+    private async Task ShowLoadPlanAsync()
+    {
+        if (_order is not { } order) return;
+
+        var parameters = new DialogParameters<LoadPlanDialog>
+        {
+            { x => x.Source, "Order" },
+            { x => x.SourceId, order.Id },
+            { x => x.Title, order.PublicId },
+            { x => x.DefaultVehicleId, order.VehicleAssignedId },
+        };
+
+        await DialogService.ShowAsync<LoadPlanDialog>("Yük Planı", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraLarge, FullWidth = true });
+    }
+
+    private async Task ShowProofsAsync()
+    {
+        if (_order is not { } order) return;
+
+        var parameters = new DialogParameters<OrderProofsDialog>
+        {
+            { x => x.OrderId, order.Id },
+            { x => x.OrderNumber, order.PublicId },
+        };
+
+        await DialogService.ShowAsync<OrderProofsDialog>("Teslim Kanıtları", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+    }
+
+    // ── Biçimlendirme ───────────────────────────────────────────────────────
+
+    private string PlaceName(Guid? placeId) =>
+        placeId is { } id && _placeNames.TryGetValue(id, out var name) ? name : "—";
+
+    private static string PlaceLabel(PlaceDto place)
+    {
+        var where = string.Join(", ", new[] { place.District, place.City }
+            .Where(x => !string.IsNullOrWhiteSpace(x)));
+
+        return string.IsNullOrWhiteSpace(where) ? place.Name : $"{place.Name} — {where}";
+    }
+
+    /// <summary>Sunucudan Türkçe karşılık gelmediyse ham koda düşer — uydurma çeviri yapılmaz.</summary>
+    private static string LabelOr(string? label, string fallback) =>
+        string.IsNullOrWhiteSpace(label) ? fallback : label;
+
+    /// <summary>Damgalar sunucuda UTC; ekranda kullanıcının saatiyle gösteriliyor.</summary>
+    private static string Moment(DateTime? at) =>
+        at is { } value ? value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
+
+    private static string Window(DateTime? start, DateTime? end)
+    {
+        if (start is null && end is null) return "—";
+        if (start is { } from && end is { } to) return $"{Moment(from)} – {to.ToLocalTime():HH:mm}";
+
+        return Moment(start ?? end);
+    }
+
+    private static string Tl(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static string PodLabel(string? method) => method switch
+    {
+        "signature" => "imza",
+        "photo" => "fotoğraf",
+        null or "" => "yöntem belirtilmemiş",
+        _ => method,
+    };
+
+    private static string PaymentLabel(string? method) => method switch
+    {
+        "prepaid" => "Peşin / faturalı",
+        "cash" => "Nakit",
+        null or "" => "—",
+        _ => method,
+    };
+
+    private static string WaypointTypeLabel(string? type) => type switch
+    {
+        "pickup" => "Alım",
+        "dropoff" => "Teslim",
+        "stop" => "Ara durak",
+        null or "" => "—",
+        _ => type,
+    };
+
+    private static string WaypointStatusLabel(string status) => status switch
+    {
+        "pending" => "Bekliyor",
+        "arrived" => "Varıldı",
+        "completed" => "Tamamlandı",
+        "skipped" => "Atlandı",
+        _ => status,
+    };
+
+    private static Color StatusColor(string status) => OrderStatusColors.For(status);
+}

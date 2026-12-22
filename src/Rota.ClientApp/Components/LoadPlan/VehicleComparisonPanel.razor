@@ -1,0 +1,95 @@
+@using Rota.ClientApp.Services.FleetOps
+
+@* Aynı yükün filodaki araçlarda ve kasa şablonlarında sonucu. Filo satırı aracı seçer;
+   şablon satırı "Kasa tipi" seçimine yazılır (araca uygulamak kullanıcının kararıdır). *@
+<MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+        <div>
+            <MudText Typo="Typo.subtitle1">Araç karşılaştırması</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                @Comparison.UnitCount parça · @Comparison.TotalWeightKg.ToString("N0") kg — plan kaydedilmedi.
+                Satıra tıklayarak aracı ya da kasa tipini seçin.
+            </MudText>
+        </div>
+        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Kapat" Title="Kapat"
+                       OnClick="OnClose" />
+    </MudStack>
+
+    @if (Comparison.Fleet.Count > 0)
+    {
+        <MudText Typo="Typo.subtitle2" Class="mt-2 mb-1">Filodaki araçlar</MudText>
+        @Table(Comparison.Fleet, fleet: true)
+    }
+    else
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-2">Filoda yük alanı ölçüsü tanımlı araç yok.</MudText>
+    }
+
+    <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Kasa tipleri</MudText>
+    @Table(Comparison.Presets, fleet: false)
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public VehicleComparisonDto Comparison { get; set; } = null!;
+    [Parameter] public Guid? SelectedVehicleId { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelectVehicle { get; set; }
+    [Parameter] public EventCallback<string> OnSelectBodyType { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private RenderFragment Table(List<VehicleFitDto> rows, bool fleet) => __builder =>
+    {
+        <MudSimpleTable Dense="true" Hover="true" Elevation="0">
+            <thead>
+                <tr>
+                    <th>@(fleet ? "Araç" : "Kasa")</th>
+                    <th>İç ölçü (m)</th>
+                    <th style="text-align:right">Yerleşen</th>
+                    <th style="text-align:right">Hacim</th>
+                    <th style="text-align:right">Ağırlık</th>
+                    <th style="text-align:right">LDM</th>
+                    <th>Durum</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    var selected = fleet && row.VehicleId == SelectedVehicleId;
+                    <tr style="cursor:pointer;@(selected ? "background:var(--mud-palette-action-default-hover)" : "")"
+                        @onclick="@(() => SelectAsync(row))">
+                        <td>
+                            @row.Name
+                            @if (row.Recommended)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Class="ml-1">Önerilen</MudChip>
+                            }
+                        </td>
+                        <td>@M(row.BayLengthMm)×@M(row.BayWidthMm)×@M(row.BayHeightMm)</td>
+                        <td style="text-align:right">@row.PlacedCount / @(row.PlacedCount + row.UnplacedCount)</td>
+                        <td style="text-align:right">%@row.VolumeUtilizationPercent.ToString("0")</td>
+                        <td style="text-align:right">%@row.WeightUtilizationPercent.ToString("0")</td>
+                        <td style="text-align:right">@row.LoadingMetres.ToString("0.00")</td>
+                        <td>@Status(row)</td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    };
+
+    private static string M(int mm) =>
+        (mm / 1_000.0).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
+
+    private static string Status(VehicleFitDto row)
+    {
+        var notes = new List<string>();
+        notes.Add(row.UnplacedCount == 0 ? "Hepsi sığıyor" : $"{row.UnplacedCount} parça sığmıyor");
+        if (!row.IsAxleBalanceValid) notes.Add("aks sınırı aşılıyor");
+        if (row.BlockedDeliveryCount > 0) notes.Add($"{row.BlockedDeliveryCount} teslim engelli");
+        return string.Join(" · ", notes);
+    }
+
+    private async Task SelectAsync(VehicleFitDto row)
+    {
+        if (row.VehicleId is { } vehicleId) await OnSelectVehicle.InvokeAsync(vehicleId);
+        else if (row.BodyType is { } bodyType) await OnSelectBodyType.InvokeAsync(bodyType);
+    }
+}

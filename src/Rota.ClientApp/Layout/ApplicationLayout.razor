@@ -1,0 +1,90 @@
+﻿@using Rota.ClientApp.Layout.Redirections
+@using Rota.ClientApp.Components.Navigation
+@using Microsoft.AspNetCore.Components.Authorization
+
+@inherits LayoutComponentBase
+@layout MainLayout
+
+<MudLayout>
+    <AuthorizeView>
+        <Authorized>
+            @* Sekme sırasındaki ilk öğe: klavyeyle gelen kullanıcı 66 hedefli menüyü
+               baştan sona geçmeden içeriğe atlayabilsin. Odaklanana kadar görünmüyor. *@
+            <a href="#main-content" class="app-skip-link">İçeriğe geç</a>
+
+            <Appbar OnMenuClick="@(() => _drawerOpen = !_drawerOpen)"
+                    OnSearchClick="@(() => _palette?.Toggle() ?? Task.CompletedTask)" />
+
+            @*
+                Tek çekmece, iki davranış:
+
+                - Md ve üstü: kalıcı (Persistent) — kenar çubuğu hep açık, içerik yanında.
+                - Md altı: geçici (Temporary) — üstüne biner, dışına tıklayınca kapanır.
+
+                MudDrawer bunu Breakpoint ile kendisi yönetiyor; iki ayrı çekmece koymak
+                aynı menüyü iki yerde bakmak demekti ve mobil menü zaten yatay menüden
+                ayrı bir kopyaydı.
+            *@
+            <MudDrawer @bind-Open="_drawerOpen" Anchor="Anchor.Left" Elevation="1"
+                       Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md"
+                       ClipMode="DrawerClipMode.Always">
+                <AppSidebar Navigated="@CloseOnMobile" />
+            </MudDrawer>
+
+            @* tabindex="-1": atlama bağlantısı buraya odaklanabilsin ama sekme
+               sırasında kendi başına bir durak oluşturmasın.
+
+               Üst boşluk barın yüksekliğinden türetiliyor: bar sabit olduğu için içerik
+               onun altından başlamalı, yoksa sayfanın tepesi barın arkasında kalır. Sabit
+               bir değerle ezmek (eskiden 1.5rem yazıyordu) tam olarak bunu yapıyordu.
+               Üstüne eklenen 1rem, başlıkla bar arasındaki nefes payı. *@
+            <MudMainContent id="main-content" tabindex="-1"
+                            Style="padding-top:calc(var(--mud-appbar-height) + 1rem)">
+                @Body
+            </MudMainContent>
+
+            @* ⌘K her sayfadan erişilebilir olmalı; yerleşimde duruyor. *@
+            <CommandPalette @ref="_palette" />
+
+            @* Operasyon asistanı — her konsol sayfasından erişilebilir yüzen panel. *@
+            <Rota.ClientApp.Components.Copilot.CopilotPanel />
+        </Authorized>
+        <NotAuthorized>
+            <RedirectToSignIn />
+        </NotAuthorized>
+        @*
+            Oturum sorgusu bir tur ağ gerektiriyor. Bu dal verilmezse AuthorizeView o sırada
+            hiçbir şey çizmiyor ve kullanıcı boş ekrana bakıyor — yeni sürümden sonraki ilk
+            açılışta en uzun süren an tam burası.
+        *@
+        <Authorizing>
+            <div class="d-flex justify-center align-center" style="min-height:60vh">
+                <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+            </div>
+        </Authorizing>
+    </AuthorizeView>
+</MudLayout>
+
+@code {
+    /// <summary>
+    /// Masaüstünde açık başlıyor: kenar çubuğunun asıl faydası görünür olması.
+    /// Dar ekranda MudDrawer'ın Responsive türü zaten kapalı açıyor.
+    /// </summary>
+    private bool _drawerOpen = true;
+
+    /// <summary>Üst bardaki arama düğmesi paleti bu referans üzerinden açıyor.</summary>
+    private CommandPalette? _palette;
+
+    [Inject] private IBrowserViewportService Viewport { get; set; } = default!;
+
+    private async Task CloseOnMobile()
+    {
+        // Kalıcı çekmecede bağlantıya tıklayınca kapanmamalı — kullanıcı sıradaki
+        // sayfaya geçmek için menüyü her seferinde yeniden açmak zorunda kalırdı.
+        // Yalnızca çekmecenin içeriğin üstüne bindiği dar ekranlarda kapanıyor.
+        var current = await Viewport.GetCurrentBreakpointAsync();
+
+        if (current is Breakpoint.Xs or Breakpoint.Sm)
+            _drawerOpen = false;
+    }
+}

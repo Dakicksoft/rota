@@ -1,0 +1,250 @@
+@page "/contracts"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ContractClientService ContractApi
+@inject ApiLinkService Links
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Sözleşmeler</PageTitle>
+
+<PageShell Title="Müşteri ve Taşıyıcı Sözleşmeleri" Description="Tarife 'kaç lira', sözleşme 'kime, ne zamana kadar, hangi şartla' sorusunu yanıtlar. Süresi dolmuş sözleşmenin fiyatıyla taşımaya devam etmek en sık rastlanan gelir kaybıdır; ücretsiz bekleme süresi bilinmediği için de demuraj hiç faturalanmaz.">
+    <ChildContent>
+    @if (_overview is { } overview)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Yürürlükte" Value="@overview.ActiveCount" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Süresi yaklaşan" Value="@overview.ExpiringCount" ValueColor="@(overview.ExpiringCount > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Bildirim tarihi geçti" Value="@overview.NoticeDuePastCount" ValueColor="@(overview.NoticeDuePastCount > 0 ? Color.Error : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Taslak" Value="@overview.DraftCount" />
+            </MudItem>
+        </MudGrid>
+
+        @if (overview.Alerts.Count > 0)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">
+                    Yaklaşan bitişler — fesih bildirimi verilmezse kendiliğinden uzayanlar başta
+                </MudText>
+                @foreach (var alert in overview.Alerts)
+                {
+                    <MudAlert Severity="@(alert.NoticeDeadlinePassed ? Severity.Error : Severity.Warning)"
+                              Dense="true" Class="mb-1">
+                        <b>@alert.Number</b> · @alert.PartyName ·
+                        @(alert.EndsOn?.ToString("dd.MM.yyyy")) bitiyor
+                        (@(alert.DaysToExpiry) gün)
+                        @if (alert.AutoRenews && alert.NoticeDeadline is { } deadline)
+                        {
+                            @(alert.NoticeDeadlinePassed
+                                ? $" · fesih bildirimi için son gün {deadline:dd.MM.yyyy} geçti, sözleşme uzayacak"
+                                : $" · fesih bildirimi için son gün {deadline:dd.MM.yyyy}")
+                        }
+                    </MudAlert>
+                }
+            </MudPaper>
+        }
+    }
+
+    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+        <MudSelect T="string" Value="_kindFilter" ValueChanged="OnKindChangedAsync" Label="Tür"
+                   Dense="true" Variant="Variant.Outlined" Style="max-width:220px">
+            <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Customer")">Müşteri sözleşmesi</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Carrier")">Taşıyıcı sözleşmesi</MudSelectItem>
+        </MudSelect>
+        <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChangedAsync" Label="Durum"
+                   Dense="true" Variant="Variant.Outlined" Style="max-width:200px">
+            <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Draft")">Taslak</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Active")">Yürürlükte</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Expired")">Süresi doldu</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Terminated")">Feshedildi</MudSelectItem>
+        </MudSelect>
+    </MudStack>
+
+    @if (_contracts is null)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_contracts.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">Bu süzgeçte sözleşme yok.</MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_contracts" Dense="true" Hover="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Sözleşme</MudTh>
+                <MudTh>Karşı taraf</MudTh>
+                <MudTh>Süre</MudTh>
+                <MudTh>Fiyat eki</MudTh>
+                <MudTh>Şartlar</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Nüsha</MudTh>
+                <MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Sözleşme">
+                    @context.Number
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.Title · @context.KindLabel
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Karşı taraf">@context.PartyName</MudTd>
+                <MudTd DataLabel="Süre">
+                    @context.StartsOn.ToString("dd.MM.yyyy") –
+                    @(context.EndsOn?.ToString("dd.MM.yyyy") ?? "süresiz")
+                    @if (context.AutoRenews)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Info" Class="d-block">
+                            @context.RenewalMonths ay kendiliğinden uzar
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Fiyat eki">@(context.TariffName ?? "—")</MudTd>
+                <MudTd DataLabel="Şartlar">
+                    @if (context.Terms.Count == 0)
+                    {
+                        <span>—</span>
+                    }
+                    else
+                    {
+                        @foreach (var term in context.Terms)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block">
+                                @term.Label: <b>@FormatTerm(term)</b>
+                            </MudText>
+                        }
+                    }
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="@StatusColor(context.Status)">
+                        @context.StatusLabel
+                    </MudChip>
+                    @if (context.TerminationReason is { } reason)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@reason</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Nüsha">
+                    <MudTooltip Text="Sözleşme nüshasını PDF olarak indir">
+                        <MudIconButton aria-label="Sözleşme nüshasını PDF olarak indir" Size="Size.Small" Icon="@Icons.Material.Filled.PictureAsPdf"
+                                       Href="@Links.ContractPdf(context.Id)" Target="_blank" />
+                    </MudTooltip>
+                    @* İmzalı nüsha sistemde durmazsa uyuşmazlıkta dayanılacak metin klasörde kalır. *@
+                    <FileAttachment AttachRoute="@($"/int/v1/contracts/{context.Id}/file")"
+                                    Type="contract" Label="İmzalı nüsha"
+                                    FileId="@context.FileId"
+                                    OnAttached="@(_ => LoadAsync())" />
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    @if (context.Status == "Draft")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                   OnClick='() => ActAsync(context, "activate")'>
+                            Yürürlüğe al
+                        </MudButton>
+                    }
+                    else if (context.Status is "Active" or "Expired" && context.AutoRenews)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick='() => ActAsync(context, "renew")'>
+                            Uzat
+                        </MudButton>
+                    }
+
+                    @if (context.Status != "Terminated")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   OnClick="() => TerminateAsync(context)">
+                            Feshet
+                        </MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<ContractDto>? _contracts;
+    private ContractOverviewDto? _overview;
+
+    private string _kindFilter = "";
+    private string _statusFilter = "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _overview = await ContractApi.GetOverviewAsync();
+        _contracts = null;
+        _contracts = await ContractApi.GetAsync(
+            string.IsNullOrWhiteSpace(_kindFilter) ? null : _kindFilter,
+            string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter) ?? [];
+    }
+
+    private async Task OnKindChangedAsync(string value)
+    {
+        _kindFilter = value;
+        await LoadAsync();
+    }
+
+    private async Task OnStatusChangedAsync(string value)
+    {
+        _statusFilter = value;
+        await LoadAsync();
+    }
+
+    private async Task ActAsync(ContractDto contract, string action)
+    {
+        var error = await ContractApi.ActAsync(contract.Id, action);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add(action == "activate" ? "Sözleşme yürürlüğe alındı." : "Sözleşme uzatıldı.",
+            Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task TerminateAsync(ContractDto contract)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Sözleşmeyi feshet",
+            Message = $"{contract.Number} feshedilecek. Bu sözleşmeye bağlı fiyat eki artık "
+                      + "uygulanmaz. Devam edilsin mi?",
+            YesText = "Feshet",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await ContractApi.ActAsync(contract.Id, "terminate", "Panelden feshedildi");
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAsync();
+    }
+
+    private static string FormatTerm(ContractTermDto term) =>
+        term.IsMonetary ? (term.Value / 100m).ToString("N2") + " ₺" : term.Value.ToString();
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Active" => Color.Success,
+        "Expired" => Color.Warning,
+        "Terminated" => Color.Error,
+        _ => Color.Default,
+    };
+}

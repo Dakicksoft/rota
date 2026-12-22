@@ -1,0 +1,296 @@
+@* Seferin ticari tarafı: hangi siparişler aynı araçta ve maliyet nasıl paylaşılıyor. *@
+@using Rota.ClientApp.Services.FleetOps
+@inject ConsolidationService Consolidation
+@inject OrderService Orders
+@inject ISnackbar Snackbar
+
+@if (_load is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="7">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                    <div>
+                        <MudText Typo="Typo.subtitle1">Seferdeki siparişler</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @ModeLabel(_load.Mode) · @_load.OrderCount sipariş
+                        </MudText>
+                    </div>
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               OnClick="@(() => _showAdd = !_showAdd)" Disabled="_busy">Sipariş Ekle</MudButton>
+                </MudStack>
+
+                <MudCollapse Expanded="_showAdd">
+                    <MudStack Row Spacing="2" AlignItems="AlignItems.End" Class="mb-3">
+                        <MudSelect T="Guid?" @bind-Value="_orderId" Label="Sipariş" Dense="true" Class="flex-grow-1">
+                            @foreach (var order in _available)
+                            {
+                                <MudSelectItem T="Guid?" Value="@order.Id">@order.PublicId — @order.StatusLabel</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudButton Color="Color.Primary" OnClick="AddAsync" Disabled="_busy">Ekle</MudButton>
+                    </MudStack>
+                </MudCollapse>
+
+                @if (_load.Orders.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Sefere henüz sipariş eklenmemiş. Birden çok sipariş ekleyince sefer parsiyele döner
+                        ve maliyet aralarında paylaşılır.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudTable Breakpoint="Breakpoint.Md" Items="_load.Orders" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                        <HeaderContent>
+                            <MudTh>Sipariş</MudTh>
+                            <MudTh Style="text-align:right">Ağırlık</MudTh>
+                            <MudTh Style="text-align:right">Desi</MudTh>
+                            <MudTh Style="text-align:right">Ücretlenen</MudTh>
+                            <MudTh Style="text-align:right">Pay</MudTh>
+                            <MudTh Style="width:1%"></MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Sipariş">
+                                <span class="app-mono">@context.OrderPublicId</span>
+                                @if (context.InvoiceId is not null)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ml-2">faturalandı</MudChip>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Ağırlık" Style="text-align:right">@context.WeightKg.ToString("N0") kg</MudTd>
+                            <MudTd DataLabel="Desi" Style="text-align:right">@context.Desi.ToString("N0")</MudTd>
+                            <MudTd DataLabel="Ücretlenen" Style="text-align:right">
+                                <b>@context.ChargeableWeightKg.ToString("N0")</b>
+                            </MudTd>
+                            <MudTd DataLabel="Pay" Style="text-align:right">
+                                @Money(context.CostShare)
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    %@context.SharePercent.ToString("0.##")
+                                </MudText>
+                            </MudTd>
+                            <MudTd>
+                                @if (context.InvoiceId is null)
+                                {
+                                    <MudIconButton aria-label="Kapat" Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                                   OnClick="@(() => RemoveAsync(context))" />
+                                }
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="5">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-3">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Yük ve kapasite</MudText>
+
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Araç doluluğu (ağırlık)</MudText>
+                <MudProgressLinear Color="@CapacityColor(_load.CapacityUsedPercent)" Size="Size.Large"
+                                   Value="@Math.Min(100, _load.CapacityUsedPercent)" Class="mb-1" />
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    @_load.TotalWeightKg.ToString("N0") kg
+                    @if (_load.VehicleMaxPayloadKg is { } max and > 0)
+                    {
+                        <text> / @max.ToString("N0") kg (%@_load.CapacityUsedPercent.ToString("0.#"))</text>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Inline="true">
+                            — aracın azami yükü tanımlı değil
+                        </MudText>
+                    }
+                </MudText>
+
+                <MudSimpleTable Dense="true" Elevation="0" Bordered="false">
+                    <tbody>
+                        <tr><td>Hacim</td><td style="text-align:right">@_load.TotalVolumeM3.ToString("N2") m³</td></tr>
+                        <tr><td>Ücretlendirilen ağırlık</td>
+                            <td style="text-align:right"><b>@_load.TotalChargeableWeightKg.ToString("N0") kg</b></td></tr>
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+                <MudText Typo="Typo.subtitle1" Class="mb-3">Maliyet paylaştırma</MudText>
+
+                <MudNumericField @bind-Value="_cost" Label="Sefer maliyeti (TL)" Min="0" Format="N2"
+                                 HelperText="Yakıt, sürücü, geçiş ve amortisman toplamı" Class="mb-3" />
+
+                <MudSelect T="string" @bind-Value="_basis" Label="Paylaştırma ölçüsü" Dense="true" Class="mb-3">
+                    @foreach (var (value, label) in Bases)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudStack Row Spacing="2">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true"
+                               OnClick="PreviewAsync" Disabled="_busy">Önizle</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                               OnClick="AllocateAsync" Disabled="_busy">Uygula</MudButton>
+                </MudStack>
+
+                @if (_preview is { Lines.Count: > 0 })
+                {
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">
+                        Önizleme — henüz kaydedilmedi
+                    </MudText>
+                    @foreach (var line in _preview.Lines)
+                    {
+                        <MudStack Row Justify="Justify.SpaceBetween" Class="py-1">
+                            <MudText Typo="Typo.body2" Class="app-mono">
+                                @line.OrderPublicId
+                                @if (line.IsInvoiced) { <text> (sabit)</text> }
+                            </MudText>
+                            <MudText Typo="Typo.body2">
+                                @Money(line.Amount)
+                                <span class="mud-text-secondary"> · %@line.Percent.ToString("0.##")</span>
+                            </MudText>
+                        </MudStack>
+                    }
+                    <MudDivider Class="my-2" />
+                    <MudStack Row Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.body2"><b>Toplam</b></MudText>
+                        <MudText Typo="Typo.body2"><b>@Money(_preview.Lines.Sum(l => l.Amount))</b></MudText>
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ManifestId { get; set; }
+
+    private static readonly (string Value, string Label)[] Bases =
+    [
+        ("ChargeableWeight", "Ücretlendirilebilir ağırlık (desi/kg)"),
+        ("Weight", "Gerçek ağırlık"),
+        ("Volume", "Hacim"),
+        ("StopCount", "Durak sayısı"),
+        ("Equal", "Eşit paylaşım"),
+        ("Manual", "Elle"),
+    ];
+
+    private ManifestLoadDto? _load;
+    private AllocationSummaryDto? _preview;
+    private List<OrderDto> _available = new();
+    private bool _busy, _showAdd;
+    private Guid? _orderId;
+    private decimal _cost;
+    private string _basis = "ChargeableWeight";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _load = await Consolidation.GetLoadAsync(ManifestId);
+        if (_load is not null)
+        {
+            _cost = _load.LinehaulCost / 100m;
+            _basis = _load.AllocationBasis;
+        }
+
+        // Seferde olmayan, taşınmaya hazır siparişler.
+        var inManifest = _load?.Orders.Select(o => o.OrderId).ToHashSet() ?? [];
+        _available = (await Orders.GetOrdersAsync(pageSize: 100))?.Items?
+            .Where(o => !inManifest.Contains(o.Id) && o.Status is "created" or "dispatched")
+            .ToList() ?? new();
+    }
+
+    private async Task AddAsync()
+    {
+        if (_orderId is null) { Snackbar.Add("Sipariş seçin.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            var result = await Consolidation.AddOrderAsync(ManifestId, _orderId.Value);
+            if (!result.Ok) { Snackbar.Add(result.Error!, Severity.Error); return; }
+
+            Snackbar.Add("Sipariş sefere eklendi.", Severity.Success);
+
+            // Kapasite uyarıları engelleyici değil, bilgilendirici — karar operatörün.
+            foreach (var warning in result.Warnings)
+                Snackbar.Add(warning, Severity.Warning);
+
+            _orderId = null; _showAdd = false; _preview = null;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RemoveAsync(ManifestOrderDto link)
+    {
+        var (ok, error) = await Consolidation.RemoveOrderAsync(ManifestId, link.OrderId);
+        if (ok)
+        {
+            Snackbar.Add("Sipariş seferden çıkarıldı.", Severity.Success);
+            _preview = null;
+            await LoadAsync();
+        }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    private async Task PreviewAsync()
+    {
+        _busy = true;
+        try
+        {
+            _preview = await Consolidation.PreviewAllocationAsync(ManifestId, Kurus(_cost), _basis);
+            if (_preview is null) Snackbar.Add("Önizleme alınamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task AllocateAsync()
+    {
+        _busy = true;
+        try
+        {
+            // Önce maliyet ve ölçü kaydedilir, sonra paylaştırma çalışır.
+            if (!await Consolidation.SetCostingAsync(ManifestId, Kurus(_cost), _basis))
+            {
+                Snackbar.Add("Maliyet kaydedilemedi.", Severity.Error);
+                return;
+            }
+
+            var summary = await Consolidation.AllocateAsync(ManifestId);
+            if (summary is null) { Snackbar.Add("Paylaştırma başarısız.", Severity.Error); return; }
+
+            Snackbar.Add("Maliyet paylaştırıldı.", Severity.Success);
+            _preview = null;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private static long Kurus(decimal lira) => (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string ModeLabel(string mode) => mode switch
+    {
+        "Full" => "Komple (FTL)",
+        "Partial" => "Parsiyel (LTL)",
+        "MilkRun" => "Toplama turu",
+        "Intermodal" => "Karma taşıma",
+        "Drayage" => "Liman çekişi",
+        _ => mode,
+    };
+
+    private static Color CapacityColor(double percent) => percent switch
+    {
+        > 100 => Color.Error,
+        > 90 => Color.Warning,
+        _ => Color.Primary,
+    };
+}

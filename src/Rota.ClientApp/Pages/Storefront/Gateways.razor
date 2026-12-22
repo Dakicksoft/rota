@@ -1,0 +1,175 @@
+@page "/storefront/gateways"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject GatewayService GatewayService
+@inject StoreService StoreService
+@inject ISnackbar Snackbar
+
+<PageTitle>Ödeme Yöntemleri</PageTitle>
+
+<PageShell Title="Ödeme Yöntemleri" Description="Mağaza başına ödeme geçitleri — kapıda ödeme, iyzico, PayTR">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        Disabled="_stores.Count == 0" OnClick="@(() => _createOpen = !_createOpen)">Yeni Geçit</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_createOpen">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="Guid?" @bind-Value="_storeId" Label="Mağaza" Dense="true">
+                        @foreach (var s in _stores)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)s.Id)">@s.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_type" Label="Sağlayıcı" Dense="true">
+                        <MudSelectItem T="string" Value="@("Cash")">Kapıda Ödeme</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Iyzico")">iyzico</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("PayTR")">PayTR</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_name" Label="Görünen ad" Required="true" Immediate="true" /></MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_code" Label="Kod" Required="true" Immediate="true" /></MudItem>
+
+                @if (_type != "Cash")
+                {
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_configJson" Label="Sağlayıcı bilgileri (JSON)" Lines="3"
+                                      Placeholder="@ConfigPlaceholder()" />
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Bu bilgiler yalnızca sunucuda saklanır ve listelemede geri dönmez.
+                        </MudText>
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudSwitch T="bool" @bind-Value="_sandbox" Color="Color.Primary" Label="Test (sandbox) ortamı" />
+                    </MudItem>
+                }
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-3">
+                <MudButton OnClick="@(() => _createOpen = false)">Vazgeç</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_code) || _storeId is null)"
+                           OnClick="CreateAsync">Oluştur</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudTable Breakpoint="Breakpoint.Md" Items="_gateways" Dense="true" Hover="true" Loading="_loading" Elevation="0" Outlined="true">
+        <HeaderContent>
+            <MudTh>Geçit</MudTh>
+            <MudTh>Sağlayıcı</MudTh>
+            <MudTh>Ortam</MudTh>
+            <MudTh>Yapılandırma</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh Style="text-align:right">İşlem</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Geçit">
+                <MudText Typo="Typo.body2">@context.Name</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Code</MudText>
+            </MudTd>
+            <MudTd DataLabel="Sağlayıcı">@ProviderLabel(context.Type)</MudTd>
+            <MudTd DataLabel="Ortam">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Sandbox ? Color.Warning : Color.Success)">
+                    @(context.Sandbox ? "Test" : "Canlı")
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Yapılandırma">
+                @if (context.Type == "Cash")
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">gerekmez</MudText>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@(context.HasConfig ? Color.Success : Color.Error)">
+                        @(context.HasConfig ? "Tanımlı" : "Eksik")
+                    </MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
+                    @(context.IsActive ? "Aktif" : "Pasif")
+                </MudChip>
+            </MudTd>
+            <MudTd Style="text-align:right">
+                <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
+                               OnClick="@(() => DeleteAsync(context))" />
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent><MudText Typo="Typo.body2">Henüz ödeme geçidi yok.</MudText></NoRecordsContent>
+    </MudTable>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<GatewayDto> _gateways = new();
+    private List<StoreDto> _stores = new();
+    private bool _loading = true, _busy, _createOpen, _sandbox = true;
+    private Guid? _storeId;
+    private string _type = "Cash", _name = string.Empty, _code = string.Empty;
+    private string? _configJson;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var stores = await StoreService.GetStoresAsync();
+        _stores = stores?.Items ?? new();
+        _storeId = _stores.FirstOrDefault()?.Id;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _gateways = await GatewayService.GetGatewaysAsync() ?? new(); }
+        catch { Snackbar.Add("Ödeme geçitleri yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_storeId is not { } storeId) return;
+
+        _busy = true;
+        try
+        {
+            // Kapıda ödeme sağlayıcı hesabı gerektirmez; sandbox kavramı da yoktur.
+            var ok = await GatewayService.CreateGatewayAsync(
+                storeId, _name, _code, _type,
+                sandbox: _type != "Cash" && _sandbox,
+                configJson: _type == "Cash" ? null : _configJson);
+
+            if (!ok) { Snackbar.Add("Geçit oluşturulamadı.", Severity.Error); return; }
+
+            _name = string.Empty; _code = string.Empty; _configJson = null; _createOpen = false;
+            Snackbar.Add("Ödeme geçidi eklendi.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(GatewayDto g)
+    {
+        if (await GatewayService.DeleteGatewayAsync(g.Id)) await LoadAsync();
+        else Snackbar.Add("Geçit silinemedi.", Severity.Error);
+    }
+
+    private string ConfigPlaceholder() => _type switch
+    {
+        "Iyzico" => """{"apiKey":"...","secretKey":"..."}""",
+        "PayTR" => """{"merchantId":"...","merchantKey":"...","merchantSalt":"..."}""",
+        _ => "",
+    };
+
+    private static string ProviderLabel(string type) => type switch
+    {
+        "Cash" => "Kapıda Ödeme",
+        "Iyzico" => "iyzico",
+        "PayTR" => "PayTR",
+        _ => type,
+    };
+}

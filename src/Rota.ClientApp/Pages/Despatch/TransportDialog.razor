@@ -1,0 +1,68 @@
+@* İrsaliyenin araç ve şoför bilgisi. GİB üçünü de (plaka, ad-soyad, TCKN) zorunlu tutar. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_plate" Label="Araç plakası" Required="true"
+                              HelperText="Boşluklu yazılabilir; sistem 34ABC123 biçimine çevirir." />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_trailerPlate" Label="Dorse plakası"
+                              HelperText="Varsa — ayrı taşıma aşaması olarak bildirilir." />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_firstName" Label="Şoför adı" Required="true" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_lastName" Label="Şoför soyadı" Required="true" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_tckn" Label="Şoför TCKN" Required="true" MaxLength="11"
+                              Error="@(_tcknError is not null)" ErrorText="@_tcknError" />
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>Diyalogdan dönen taşıma bilgisi.</summary>
+    public sealed record Result(string? Plate, string? TrailerPlate, string? FirstName, string? LastName, string? Tckn);
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public string? Plate { get; set; }
+    [Parameter] public string? TrailerPlate { get; set; }
+    [Parameter] public string? FirstName { get; set; }
+    [Parameter] public string? LastName { get; set; }
+    [Parameter] public string? Tckn { get; set; }
+
+    private string? _plate, _trailerPlate, _firstName, _lastName, _tckn, _tcknError;
+
+    protected override void OnInitialized()
+    {
+        _plate = Plate;
+        _trailerPlate = TrailerPlate;
+        _firstName = FirstName;
+        _lastName = LastName;
+        _tckn = Tckn;
+    }
+
+    private void Submit()
+    {
+        // TCKN biçimi burada denetlenir; sunucuya gitmeden hatayı göstermek daha hızlı.
+        _tcknError = string.IsNullOrWhiteSpace(_tckn) || _tckn.Length != 11 || !_tckn.All(char.IsDigit)
+            ? "TCKN 11 haneli olmalı."
+            : null;
+
+        if (_tcknError is not null) return;
+
+        Dialog.Close(DialogResult.Ok(new Result(_plate, _trailerPlate, _firstName, _lastName, _tckn)));
+    }
+
+    private void Cancel() => Dialog.Cancel();
+}

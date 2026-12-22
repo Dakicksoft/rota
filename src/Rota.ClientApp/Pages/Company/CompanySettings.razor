@@ -1,0 +1,348 @@
+@page "/company/settings"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject CompanySettingsService Settings
+@inject ISnackbar Snackbar
+
+<PageTitle>Şirket Ayarları</PageTitle>
+
+<PageShell Title="Şirket Ayarları"
+           Description="Şirketinizin belgelere geçen bilgileri."
+           Icon="@Icons.Material.Outlined.Business"
+           Width="PageWidth.Narrow">
+    <ChildContent>
+        @if (_loading)
+        {
+            <ContentLoader Variant="LoaderVariant.Form" />
+        }
+        else if (_data is null)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                        Title="Ayarlar yüklenemedi"
+                        Description="Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                        Tekrar dene
+                    </MudButton>
+                </Actions>
+            </EmptyState>
+        }
+        else
+        {
+            @* Hata formun içinde: sunucu hangi alanın kabul edilmediğini söylüyor
+               (geçersiz VKN, başkasına ait numara, tanınmayan saat dilimi) ve o mesaj
+               kullanıcı düzeltirken görünür kalmalı. *@
+            @if (_error is { } error)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4"
+                          ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+                    @error
+                </MudAlert>
+            }
+
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudStack Spacing="4">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Kimlik</MudText>
+
+                    <MudTextField @bind-Value="_name" Label="Şirket yasal unvanı"
+                                  Placeholder="Örn. Rota Lojistik Taşımacılık A.Ş."
+                                  HelperText="Fatura, e-İrsaliye ve U-ETDS bildirimlerinde bu ad görünür." />
+
+                    <MudTextField @bind-Value="_taxNumber" Label="Vergi kimlik numarası (VKN)"
+                                  Placeholder="10 haneli"
+                                  HelperText="Şirketiniz sisteme bu numarayla tanımlanır."
+                                  UserAttributes="@VknAttributes" />
+
+                    <MudDivider Class="my-1" />
+
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Saat dilimi</MudText>
+
+                    @* Bu ayarın etkisi görünmez olmasın: kullanıcı listeden bir şey
+                       seçtiğinde ne değişeceğini bilmeli. *@
+                    <MudSelect T="string" @bind-Value="_timezone" Label="Saat dilimi"
+                               HelperText="Belge ve raporlardaki bütün saatler bu dilime göre yazılır.">
+                        @foreach (var zone in TimeZones)
+                        {
+                            <MudSelectItem T="string" Value="@zone.Id">@zone.Label</MudSelectItem>
+                        }
+                    </MudSelect>
+
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Şu an: <b>@PreviewNow</b> — seçilen dilime göre.
+                        Değişiklik bir sonraki girişinizde etkili olur.
+                    </MudAlert>
+
+                    <MudDivider Class="my-1" />
+
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Müşteri portalı</MudText>
+
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Kurumsal müşterileriniz sevkiyatlarını bu anahtarla yapılandırılmış
+                        portaldan izler. Anahtar gizli bir sır değil — kiracıyı seçer, yetkiyi
+                        müşterinin girişi verir.
+                    </MudText>
+
+                    @if (string.IsNullOrWhiteSpace(_data.PortalKey))
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            Portal anahtarı henüz üretilmemiş.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudTextField Value="@_data.PortalKey" Label="Portal anahtarı" ReadOnly="true"
+                                      Variant="Variant.Outlined"
+                                      Style="font-family:monospace" />
+                    }
+
+                    <MudButton Variant="Variant.Outlined" Class="align-self-start"
+                               StartIcon="@Icons.Material.Filled.Key"
+                               OnClick="RegenerateKeyAsync" Disabled="_keyBusy">
+                        @(string.IsNullOrWhiteSpace(_data.PortalKey) ? "Anahtar üret" : "Anahtarı yenile")
+                    </MudButton>
+
+                    @* Alan adı anahtarın hemen altında: ikisi de portalın nasıl açıldığını
+                       belirliyor ve birlikte okunmaları gerekiyor. *@
+                    <MudTextField @bind-Value="_portalHost" Label="Portal alan adı (isteğe bağlı)"
+                                  Variant="Variant.Outlined"
+                                  Placeholder="portal.firmaniz.com"
+                                  HelperText="Tanımlarsanız portal bu adresten de açılır. Boş bırakırsanız kaldırılır." />
+
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Bu alan adının DNS kaydı portal sunucusuna yönlendirilmiş olmalı;
+                        aksi hâlde adres açılmaz.
+                    </MudAlert>
+
+                    <MudButton Variant="Variant.Outlined" Class="align-self-start"
+                               StartIcon="@Icons.Material.Filled.Language"
+                               OnClick="SavePortalHostAsync" Disabled="_hostBusy">
+                        Alan adını kaydet
+                    </MudButton>
+
+                    @* Değiştirilemeyenler ayrı tutuluyor: düzenlenebilir alanların
+                       arasında gri bir kutu görmek "neden yazamıyorum" sorusu doğuruyor. *@
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Değiştirilemeyenler</MudText>
+
+                    <MudGrid Spacing="3">
+                        <MudItem xs="12" sm="4">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Şirket kimliği</MudText>
+                            <MudText Typo="Typo.body2" Style="font-family:monospace">@_data.PublicId</MudText>
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Ülke</MudText>
+                            <MudText Typo="Typo.body2">@_data.Country</MudText>
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Para birimi</MudText>
+                            <MudText Typo="Typo.body2">@_data.Currency</MudText>
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Şirket kimliği dış sistemlerde sizi tanımlar ve değişemez.
+                        Ülke ve para birimi için destek ekibine yazın — mevcut kayıtlardaki
+                        tutarlar kendiliğinden dönüşmediği için elle ele alınması gerekiyor.
+                    </MudText>
+
+                    @* Yetki kontrolü sunucuda. Alanları burada kilitlemek için tarayıcının
+                       kullanıcının izinlerini bilmesi gerekirdi; oturum nesnesi onları
+                       taşımıyor ve yalnızca bu ekran için taşıtmak, güvenlik mantığını
+                       ikinci bir yere kopyalamak anlamına geliyordu. Yetkisi olmayan
+                       kaydede bastığında sunucu 403 döner ve mesaj yukarıda görünür. *@
+                    <MudStack Row Justify="Justify.FlexEnd" Spacing="2" Class="mt-2">
+                        <MudButton Variant="Variant.Text" OnClick="LoadAsync" Disabled="_saving">
+                            Geri al
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="SaveAsync" Disabled="@(_saving || !Changed)">
+                            @if (_saving)
+                            {
+                                <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                                <span>Kaydediliyor…</span>
+                            }
+                            else
+                            {
+                                <span>Kaydet</span>
+                            }
+                        </MudButton>
+                    </MudStack>
+
+                </MudStack>
+            </MudPaper>
+        }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private CompanySettingsDto? _data;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _keyBusy, _hostBusy;
+    private string _portalHost = "";
+    private string? _error;
+
+    private string _name = "";
+    private string _taxNumber = "";
+    private string _timezone = "";
+
+    private static readonly Dictionary<string, object> VknAttributes = new()
+    {
+        ["inputmode"] = "numeric",
+        ["maxlength"] = "10",
+    };
+
+    /// <summary>
+    /// Kaydedilmemiş değişiklik var mı. Değişiklik yokken düğmeyi etkin bırakmak,
+    /// kullanıcıya hiçbir şey yapmayan bir eylem sunmak olurdu.
+    /// </summary>
+    private bool Changed =>
+        _data is not null &&
+        (_name != _data.Name || _taxNumber != (_data.TaxNumber ?? "") || _timezone != _data.Timezone);
+
+    /// <summary>Seçilen dilimde şu anki saat — ayarın etkisini somut gösteriyor.</summary>
+    private string PreviewNow
+    {
+        get
+        {
+            try
+            {
+                var zone = TimeZoneInfo.FindSystemTimeZoneById(_timezone);
+                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone).ToString("dd.MM.yyyy HH:mm");
+            }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+            {
+                return "—";
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sunulan dilimler. Tam sistem listesi (500+ girdi) bir açılır menüde
+    /// kullanılamaz; Türkiye ve şirketin sık çalıştığı bölgeler yeterli.
+    /// </summary>
+    private static readonly (string Id, string Label)[] TimeZones =
+    [
+        ("Europe/Istanbul", "İstanbul (UTC+03)"),
+        ("Europe/London", "Londra (UTC+00/+01)"),
+        ("Europe/Berlin", "Berlin (UTC+01/+02)"),
+        ("Europe/Moscow", "Moskova (UTC+03)"),
+        ("Asia/Dubai", "Dubai (UTC+04)"),
+        ("Asia/Tbilisi", "Tiflis (UTC+04)"),
+        ("Asia/Baku", "Bakü (UTC+04)"),
+        ("UTC", "UTC (koordinatlı evrensel zaman)"),
+    ];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _data = await Settings.GetAsync();
+
+            if (_data is not null)
+            {
+                _name = _data.Name;
+                _taxNumber = _data.TaxNumber ?? "";
+                _timezone = _data.Timezone;
+                _portalHost = _data.PortalHost ?? "";
+            }
+        }
+        catch
+        {
+            _data = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SavePortalHostAsync()
+    {
+        var host = _portalHost.Trim();
+
+        if (host == (_data?.PortalHost ?? "")) return;
+
+        _hostBusy = true;
+        _error = null;
+
+        try
+        {
+            var error = await Settings.SetPortalHostAsync(string.IsNullOrEmpty(host) ? null : host);
+
+            if (error is not null)
+            {
+                // Sunucunun gerekçesi olduğu gibi gösteriliyor; kullanıcı biçimi mi
+                // düzeltecek yoksa başka bir ad mı seçecek, bunu ondan öğreniyor.
+                _error = error;
+                return;
+            }
+
+            Snackbar.Add(string.IsNullOrEmpty(host)
+                ? "Portal alan adı kaldırıldı."
+                : $"Portal alan adı tanımlandı: {host}", Severity.Success);
+
+            await LoadAsync();
+        }
+        finally
+        {
+            _hostBusy = false;
+        }
+    }
+
+    private async Task RegenerateKeyAsync()
+    {
+        _keyBusy = true;
+        _error = null;
+
+        try
+        {
+            var key = await Settings.RegeneratePortalKeyAsync();
+
+            if (key is null)
+            {
+                _error = "Portal anahtarı üretilemedi. Bu işlemi yalnızca şirket sahibi yapabilir.";
+                return;
+            }
+
+            Snackbar.Add("Portal anahtarı hazır.", Severity.Success);
+            await LoadAsync();
+        }
+        finally
+        {
+            _keyBusy = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            var result = await Settings.UpdateAsync(
+                new UpdateCompanySettingsRequest(_name.Trim(), _taxNumber.Trim(), _timezone));
+
+            if (result.Ok)
+            {
+                Snackbar.Add("Şirket ayarları kaydedildi.", Severity.Success);
+                await LoadAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

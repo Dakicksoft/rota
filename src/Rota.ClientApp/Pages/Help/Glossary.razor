@@ -1,0 +1,72 @@
+@page "/help/glossary"
+
+<PageTitle>Lojistik Sözlüğü</PageTitle>
+
+<PageShell Title="Lojistik Sözlüğü"
+           Description="Sevkiyat, yük planlama ve faturalama terimleri ile sık sorulan sorular."
+           Icon="@Icons.Material.Outlined.MenuBook">
+    <ChildContent>
+        <MudTabs Outlined="true" Border="true" Class="mt-2">
+            <MudTabPanel Text="Sözlük">
+                <MudStack Spacing="3" Class="pa-4">
+                    <MudTextField @bind-Value="_search" Immediate="true"
+                                  Label="Terim ara" Placeholder="Örn. sefer planı, aks yükü, e-Fatura..."
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                                  Clearable="true" />
+
+                    @if (!FilteredTerms.Any())
+                    {
+                        <EmptyState Title="Eşleşen terim bulunamadı"
+                                    Description="Aradığınız kelimeyi kısaltmayı deneyin. Sözlükte bulamadığınız bir terim varsa geri bildirim gönderin — ekleyelim."
+                                    Icon="@Icons.Material.Outlined.SearchOff">
+                            <Actions>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Outlined.Feedback" Href="/feedback">
+                                    Terim Öner
+                                </MudButton>
+                            </Actions>
+                        </EmptyState>
+                    }
+                    else
+                    {
+                        <MudStack Spacing="0">
+                            @foreach (var term in FilteredTerms)
+                            {
+                                <MudStack Spacing="1" Class="py-3">
+                                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">@term.Term</MudText>
+                                    <MudText Class="mud-text-secondary" Typo="Typo.body2">@term.Definition</MudText>
+                                </MudStack>
+                                <MudDivider />
+                            }
+                        </MudStack>
+                    }
+                </MudStack>
+            </MudTabPanel>
+
+            <MudTabPanel Text="Sık Sorulan Sorular">
+                <MudExpansionPanels Class="pa-4" Elevation="0">
+                    @foreach (var item in GlossaryData.Faq)
+                    {
+                        <MudExpansionPanel Text="@item.Question">
+                            <MudText Typo="Typo.body2">@item.Answer</MudText>
+                        </MudExpansionPanel>
+                    }
+                </MudExpansionPanels>
+            </MudTabPanel>
+        </MudTabs>
+    </ChildContent>
+</PageShell>
+@code {
+    private string _search = string.Empty;
+
+    private static readonly List<GlossaryTerm> SortedTerms = GlossaryData.Terms
+        .OrderBy(t => t.Term, StringComparer.Create(new System.Globalization.CultureInfo("tr-TR"), false))
+        .ToList();
+
+    private IEnumerable<GlossaryTerm> FilteredTerms => string.IsNullOrWhiteSpace(_search)
+        ? SortedTerms
+        : SortedTerms.Where(t =>
+            t.Term.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            t.Definition.Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+}

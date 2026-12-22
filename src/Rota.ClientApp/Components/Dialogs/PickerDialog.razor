@@ -1,0 +1,122 @@
+@typeparam TItem
+
+@*
+    Listeden tek kayıt seçtiren diyalog.
+
+    Kimliği elle yazdırmanın yerini alıyor: operatör siparişin GUID'ini bulup kopyalamak
+    zorunda kalıyordu ve yanlış yapıştırılan bir kimlik, talebi hiçbir yere gitmeyen bir
+    siparişe bağlıyordu. Burada yalnızca gerçekten var olan kayıtlar seçilebiliyor.
+
+    Arama alanı listede 5'ten fazla kayıt varken çıkıyor: üç satırlık bir listede arama
+    kutusu, çözdüğünden çok yer kaplar.
+*@
+<MudDialog>
+    <DialogContent>
+        @if (Items.Count == 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true">@EmptyText</MudAlert>
+        }
+        else
+        {
+            <MudStack Spacing="3" Style="min-width:min(30rem,80vw)">
+                @if (Items.Count > 5)
+                {
+                    <MudTextField @bind-Value="_search" Immediate="true" Clearable="true"
+                                  Placeholder="@SearchPlaceholder"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Search" />
+                }
+
+                @if (Filtered.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Aramanıza uyan kayıt yok.
+                    </MudText>
+                }
+                else
+                {
+                    @* Yükseklik sınırlı: uzun listede diyalog ekranı taşırdı ve
+                       düğmeler görünmez olurdu. *@
+                    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg"
+                              Style="max-height:22rem;overflow-y:auto">
+                        @foreach (var item in Filtered)
+                        {
+                            <div class="px-3 py-2"
+                                 style="border-bottom:1px solid var(--mud-palette-table-lines);cursor:pointer">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="3"
+                                          @onclick="@(() => Choose(item))">
+                                    <MudRadio T="bool" Value="@(ReferenceEquals(item, _selected))"
+                                              Color="Color.Primary" Dense="true" />
+                                    <MudStack Spacing="0" Style="min-width:0;flex:1">
+                                        <MudText Typo="Typo.body2" Class="font-weight-medium">
+                                            @TitleFor(item)
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            @SubtitleFor(item)
+                                        </MudText>
+                                    </MudStack>
+                                </MudStack>
+                            </div>
+                        }
+                    </MudPaper>
+                }
+            </MudStack>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancel">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="Submit" Disabled="@(_selected is null)">
+            @ConfirmText
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter] public IReadOnlyList<TItem> Items { get; set; } = [];
+
+    /// <summary>Satırın üst satırı — kaydın kimliği (sipariş no, müşteri adı).</summary>
+    [Parameter] public Func<TItem, string> TitleFor { get; set; } = _ => "";
+
+    /// <summary>Satırın alt satırı — ayırt etmeye yarayan ayrıntı.</summary>
+    [Parameter] public Func<TItem, string> SubtitleFor { get; set; } = _ => "";
+
+    /// <summary>Aramada taranan metin; verilmezse başlık ve alt başlık taranıyor.</summary>
+    [Parameter] public Func<TItem, string>? SearchTextFor { get; set; }
+
+    [Parameter] public string EmptyText { get; set; } = "Seçilecek kayıt yok.";
+
+    [Parameter] public string SearchPlaceholder { get; set; } = "Ara";
+
+    [Parameter] public string ConfirmText { get; set; } = "Seç";
+
+    private TItem? _selected;
+    private string _search = "";
+
+    private List<TItem> Filtered
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_search)) return [.. Items];
+
+            var needle = _search.Trim();
+
+            return Items
+                .Where(i => (SearchTextFor?.Invoke(i) ?? $"{TitleFor(i)} {SubtitleFor(i)}")
+                    .Contains(needle, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    private void Choose(TItem item) => _selected = item;
+
+    private void Submit()
+    {
+        if (_selected is not null) Dialog.Close(DialogResult.Ok(_selected));
+    }
+
+    private void Cancel() => Dialog.Cancel();
+}

@@ -1,0 +1,371 @@
+@page "/fleet/compliance"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@inject ComplianceClientService ComplianceApi
+@inject VehicleService VehicleApi
+@inject DriverService DriverApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Belge ve Uygunluk</PageTitle>
+
+<PageShell Title="Belge ve Yola Çıkabilirlik" Description="Muayenesi geçmiş araç ya da psikoteknik süresi dolmuş sürücü yola çıkarsa ceza kesilir ve kaza hâlinde sigorta ödemeyebilir. Sefer başlatılırken zorunlu belgeler kontrol edilir; eksik varsa sefer durur.">
+    <ChildContent>
+    @if (_fleet is { } fleet)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Yola çıkabilen araç" ValueColor="@(fleet.BlockedVehicles > 0 ? Color.Error : Color.Success)">
+                    <ValueContent>@fleet.ReadyVehicles / @(fleet.ReadyVehicles + fleet.BlockedVehicles)</ValueContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Yola çıkabilen sürücü" ValueColor="@(fleet.BlockedDrivers > 0 ? Color.Error : Color.Success)">
+                    <ValueContent>@fleet.ReadyDrivers / @(fleet.ReadyDrivers + fleet.BlockedDrivers)</ValueContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Süresi dolmuş belge" Value="@fleet.ExpiredCount" ValueColor="@(fleet.ExpiredCount > 0 ? Color.Error : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Value="@fleet.ExpiringCount" ValueColor="@(fleet.ExpiringCount > 0 ? Color.Warning : Color.Default)">
+                    <LabelContent>
+                        @_withinDays gün içinde dolacak
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+        </MudGrid>
+    }
+
+    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudSelect T="int" Value="_withinDays" ValueChanged="OnWindowChangedAsync" Label="Uyarı penceresi"
+                   Dense="true" Variant="Variant.Outlined" Style="max-width:200px">
+            <MudSelectItem T="int" Value="15">15 gün</MudSelectItem>
+            <MudSelectItem T="int" Value="30">30 gün</MudSelectItem>
+            <MudSelectItem T="int" Value="60">60 gün</MudSelectItem>
+            <MudSelectItem T="int" Value="90">90 gün</MudSelectItem>
+        </MudSelect>
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showForm = !_showForm)">
+            Belge ekle
+        </MudButton>
+    </MudStack>
+
+    @if (_showForm)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                Aynı türden geçerli bir belge varsa yenileme eskisini arşive düşürür; geçmiş
+                silinmez ama değerlendirmeye yalnızca sonuncusu girer.
+            </MudText>
+            <MudGrid Class="mt-1">
+                <MudItem xs="12" md="2">
+                    <MudSelect T="string" Value="_newHolderType" ValueChanged="OnHolderTypeChanged"
+                               Label="Sahip" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="string" Value="@("Vehicle")">Araç</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Driver")">Sürücü</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    @* Eskiden kimlik elle yazılıyordu; şimdi seçilen türe göre araç ya da
+                       sürücü listeden seçiliyor. *@
+                    <MudSelect T="string" @bind-Value="_newHolderId" Dense="true"
+                               Label="@(_newHolderType == "Vehicle" ? "Araç" : "Sürücü")"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var (id, label) in HolderOptions())
+                        {
+                            <MudSelectItem T="string" Value="@id">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_newType" Label="Belge türü" Dense="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var pair in TypesFor(_newHolderType))
+                        {
+                            <MudSelectItem T="string" Value="@pair.Key">@pair.Value</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudDatePicker @bind-Date="_newIssued" Label="Düzenleme"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudDatePicker @bind-Date="_newExpires" Label="Geçerlilik sonu"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Spacing="2" Class="mt-2">
+                <MudTextField @bind-Value="_newNumber" Label="Belge no" Dense="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:240px" />
+                <MudSpacer />
+                <MudButton Size="Size.Small" OnClick="@(() => _showForm = false)">Vazgeç</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="SaveAsync">
+                    Kaydet
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+
+    @if (_fleet is null)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_fleet.Expiring.Count == 0)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true">
+            Bu pencerede süresi dolan ya da dolmuş belge yok.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_fleet.Expiring" Dense="true" Hover="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Sahip</MudTh>
+                <MudTh>Belge</MudTh>
+                <MudTh>Geçerlilik sonu</MudTh>
+                <MudTh Style="text-align:right">Kalan</MudTh>
+                <MudTh>Etki</MudTh>
+                <MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Sahip">
+                    @context.HolderName
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @(context.HolderType == "Vehicle" ? "Araç" : "Sürücü")
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Belge">@context.TypeLabel</MudTd>
+                <MudTd DataLabel="Geçerlilik sonu">@(context.ExpiresOn?.ToString("dd.MM.yyyy") ?? "—")</MudTd>
+                <MudTd Style="text-align:right">
+                    <MudText Color="@(context.IsExpired ? Color.Error : Color.Warning)">
+                        @(context.DaysToExpiry is { } days
+                            ? days < 0 ? $"{-days} gün geçti" : $"{days} gün"
+                            : "—")
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Etki">
+                    @if (context.IsBlocking && context.IsExpired)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text">
+                            Sefer durur
+                        </MudChip>
+                    }
+                    else if (context.IsBlocking)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text">
+                            Zorunlu
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">Bilgi</MudChip>
+                    }
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                               OnClick="() => LoadHolderAsync(context.HolderType, context.HolderId, context.HolderName)">
+                        Belgeleri
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+
+    @if (_documents is { Count: > 0 } documents)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@_holderTitle — belgeleri</MudText>
+            <MudTable Breakpoint="Breakpoint.Md" Items="documents" Dense="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Belge</MudTh>
+                    <MudTh>No</MudTh>
+                    <MudTh>Düzenleme</MudTh>
+                    <MudTh>Geçerlilik sonu</MudTh>
+                    <MudTh>Durum</MudTh>
+                    <MudTh>Tarama</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        @context.TypeLabel
+                        @if (context.IsBlocking)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-inline"> zorunlu</MudText>
+                        }
+                    </MudTd>
+                    <MudTd>@(context.DocumentNumber ?? "—")</MudTd>
+                    <MudTd>@context.IssuedOn.ToString("dd.MM.yyyy")</MudTd>
+                    <MudTd>@(context.ExpiresOn?.ToString("dd.MM.yyyy") ?? "süresiz")</MudTd>
+                    <MudTd>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                 Color="@StateColor(context.State)">
+                            @context.StateLabel
+                        </MudChip>
+                    </MudTd>
+                    <MudTd>
+                        @* Belgenin taraması olmadan yetki denetiminde ibraz edilecek bir şey yok. *@
+                        <FileAttachment AttachRoute="@($"/int/v1/compliance/documents/{context.Id}/file")"
+                                        Type="document" Label="Tara"
+                                        FileId="@context.FileId"
+                                        OnAttached="@(_ => ReloadHolderAsync())" />
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly Dictionary<string, string> VehicleTypes = new()
+    {
+        ["Inspection"] = "Araç muayenesi",
+        ["TrafficInsurance"] = "Zorunlu trafik sigortası",
+        ["CascoInsurance"] = "Kasko",
+        ["ExhaustEmission"] = "Egzoz emisyon ölçümü",
+        ["Registration"] = "Ruhsat",
+        ["AuthorityCertificate"] = "Yetki belgesi",
+        ["TachographCalibration"] = "Takograf kalibrasyonu",
+        ["AdrVehicleApproval"] = "ADR araç uygunluk belgesi",
+        ["GreenCard"] = "Yeşil kart",
+    };
+
+    private static readonly Dictionary<string, string> DriverTypes = new()
+    {
+        ["DrivingLicence"] = "Sürücü belgesi",
+        ["Src"] = "SRC belgesi",
+        ["Psychotechnical"] = "Psikoteknik belgesi",
+        ["HealthReport"] = "Sağlık raporu",
+        ["AdrDriverTraining"] = "ADR şoför sertifikası",
+        ["Passport"] = "Pasaport",
+        ["Visa"] = "Vize",
+    };
+
+    private FleetComplianceDto? _fleet;
+    private List<ComplianceDocumentDto>? _documents;
+    private string _holderTitle = "";
+
+    private int _withinDays = 30;
+
+    private bool _showForm;
+    private string _newHolderType = "Vehicle";
+    private string _newHolderId = "";
+
+    private List<(Guid Id, string Label)> _vehicleOptions = [];
+    private List<(Guid Id, string Label)> _driverOptions = [];
+
+    /// <summary>Seçili sahip türünün seçenekleri; değer kimliğin metni.</summary>
+    private IEnumerable<(string Id, string Label)> HolderOptions() =>
+        (_newHolderType == "Vehicle" ? _vehicleOptions : _driverOptions)
+        .Select(o => (o.Id.ToString(), o.Label));
+
+    /// <summary>Araç ve sürücü seçenekleri; biri gelmezse o liste boş kalır.</summary>
+    private async Task LoadHolderOptionsAsync()
+    {
+        try
+        {
+            var vehicles = await VehicleApi.GetVehiclesAsync(pageSize: 200);
+            _vehicleOptions = (vehicles?.Items ?? [])
+                .Select(v => (v.Id, string.IsNullOrWhiteSpace(v.PlateNumber) ? v.Name : $"{v.PlateNumber} · {v.Name}"))
+                .ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+
+        try
+        {
+            var drivers = await DriverApi.GetDriversAsync(pageSize: 200);
+            _driverOptions = (drivers?.Items ?? []).Select(d => (d.Id, d.Name)).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+    }
+    private string _newType = "Inspection";
+    private DateTime? _newIssued = DateTime.Today;
+    private DateTime? _newExpires = DateTime.Today.AddYears(1);
+    private string _newNumber = "";
+
+    private static Dictionary<string, string> TypesFor(string holderType) =>
+        holderType == "Vehicle" ? VehicleTypes : DriverTypes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        await LoadHolderOptionsAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _fleet = null;
+        _fleet = await ComplianceApi.GetFleetAsync(_withinDays);
+    }
+
+    private async Task OnWindowChangedAsync(int value)
+    {
+        _withinDays = value;
+        await LoadAsync();
+    }
+
+    private void OnHolderTypeChanged(string value)
+    {
+        _newHolderType = value;
+        _newHolderId = "";
+        _newType = TypesFor(value).Keys.First();
+    }
+
+    /// <summary>Ek yüklendikten sonra listeyi tazeler — indirme bağlantısı hemen görünsün.</summary>
+    private async Task ReloadHolderAsync()
+    {
+        if (_documents is null || !Guid.TryParse(_newHolderId, out var holderId)) return;
+
+        _documents = await ComplianceApi.GetDocumentsAsync(_newHolderType, holderId) ?? [];
+    }
+
+    private async Task LoadHolderAsync(string holderType, Guid holderId, string name)
+    {
+        _holderTitle = name;
+        _documents = await ComplianceApi.GetDocumentsAsync(holderType, holderId) ?? [];
+
+        // Ekleme formu aynı sahiple açılsın: kullanıcı kimliği elle kopyalamasın.
+        _newHolderType = holderType;
+        _newHolderId = holderId.ToString();
+        _newType = TypesFor(holderType).Keys.First();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Guid.TryParse(_newHolderId, out var holderId) || _newIssued is null)
+        {
+            Snackbar.Add("Araç ya da sürücü ve düzenleme tarihi zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var expires = _newExpires is { } value ? DateOnly.FromDateTime(value) : (DateOnly?)null;
+
+        if (!await ComplianceApi.UpsertDocumentAsync(
+                _newHolderType, holderId, _newType, DateOnly.FromDateTime(_newIssued.Value),
+                expires, string.IsNullOrWhiteSpace(_newNumber) ? null : _newNumber, null))
+        {
+            Snackbar.Add("Belge kaydedilemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Belge kaydedildi.", Severity.Success);
+        _showForm = false;
+        _newNumber = "";
+
+        await LoadAsync();
+
+        if (_documents is not null) await LoadHolderAsync(_newHolderType, holderId, _holderTitle);
+    }
+
+    private static Color StateColor(string state) => state switch
+    {
+        "Valid" => Color.Success,
+        "ExpiringSoon" => Color.Warning,
+        "Expired" => Color.Error,
+        _ => Color.Default,
+    };
+}

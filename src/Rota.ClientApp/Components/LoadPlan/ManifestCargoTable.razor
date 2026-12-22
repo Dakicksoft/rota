@@ -1,0 +1,61 @@
+@using Rota.ClientApp.Services.FleetOps
+@* Seferdeki siparişler: plana alınsın mı, kaçıncı sırada boşaltılacak. Yalnız bu planı etkiler. *@
+<MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+    İşareti kaldırılan sipariş plana alınmaz. Oklarla boşaltma sırasını değiştirin: ilk sıradaki kapıya en yakın
+    yüklenir. Değişiklik yalnız bu planda geçerlidir, sefer planı aynı kalır.
+</MudText>
+<MudSimpleTable Dense="true" Class="mt-1 mb-3">
+    <thead>
+        <tr><th></th><th>Sıra</th><th>Sipariş</th><th>Müşteri / teslim yeri</th><th style="text-align:right">Koli</th><th style="text-align:right">kg</th><th></th></tr>
+    </thead>
+    <tbody>
+        @for (var i = 0; i < Orders.Count; i++)
+        {
+            var index = i;
+            var order = Orders[index];
+            <tr @key="order.OrderId" style="@(order.Included ? null : "opacity:.45")">
+                <td style="width:40px">
+                    <MudCheckBox T="bool" Value="@order.Included" Dense="true" Size="Size.Small"
+                                 ValueChanged="@(v => ChangeAsync(index, v))" aria-label="@($"{order.PublicId} plana dahil")" />
+                </td>
+                <td>@(index + 1)</td>
+                <td>@order.PublicId</td>
+                <td>@string.Join(" · ", new[] { order.CustomerName, order.PlaceName }.Where(t => !string.IsNullOrWhiteSpace(t)))</td>
+                <td style="text-align:right">
+                    @order.MeasuredCount
+                    @if (order.MeasuredCount < order.ParcelCount)
+                    {
+                        <span style="color:var(--mud-palette-warning-darken)"> (@(order.ParcelCount - order.MeasuredCount) ölçüsüz)</span>
+                    }
+                </td>
+                <td style="text-align:right">@order.WeightKg.ToString("N0")</td>
+                <td style="text-align:right; white-space:nowrap">
+                    <MudIconButton aria-label="Yukarı taşı" Size="Size.Small" Icon="@Icons.Material.Filled.KeyboardArrowUp"
+                                   Disabled="@(index == 0)" OnClick="@(() => MoveAsync(index, -1))" />
+                    <MudIconButton aria-label="Aşağı taşı" Size="Size.Small" Icon="@Icons.Material.Filled.KeyboardArrowDown"
+                                   Disabled="@(index == Orders.Count - 1)" OnClick="@(() => MoveAsync(index, 1))" />
+                </td>
+            </tr>
+        }
+    </tbody>
+</MudSimpleTable>
+
+@code {
+    [Parameter, EditorRequired] public List<ManifestCargoOrderDto> Orders { get; set; } = new();
+    [Parameter] public EventCallback<List<ManifestCargoOrderDto>> OrdersChanged { get; set; }
+
+    private Task ChangeAsync(int index, bool included)
+    {
+        var next = Orders.ToList();
+        next[index] = next[index] with { Included = included };
+        return OrdersChanged.InvokeAsync(next);
+    }
+
+    private Task MoveAsync(int index, int step)
+    {
+        var next = Orders.ToList();
+        (next[index], next[index + step]) = (next[index + step], next[index]);
+        // Sıra değişince numaralar listedeki konumdan yeniden verilir.
+        return OrdersChanged.InvokeAsync(next.Select((o, n) => o with { DeliverySequence = n + 1 }).ToList());
+    }
+}

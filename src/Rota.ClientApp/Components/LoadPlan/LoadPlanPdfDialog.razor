@@ -1,0 +1,102 @@
+@using Rota.ClientApp.Services.FleetOps
+@*
+    İş emri alanları ve PDF seçimleri. Hepsi isteğe bağlı: boş bırakılırsa belge yalnız yükleme
+    talimatı olarak çıkar. Alanlar planla saklanır; ilk açılışta araç ve seferden önerilir.
+*@
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                @(IsSaved ? "Alanlar bu planla kayıtlı." : "Plaka, sürücü ve yerler araç ile seferden önerildi.")
+                Doldurulan alanlar belgenin başlığına ve imza kutularına basılır; boş bırakabilirsiniz.
+            </MudText>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.Reference" Label="İş emri no" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudDatePicker @bind-Date="_loadingDate" Label="Yükleme tarihi" Clearable="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.Plate" Label="Araç plakası" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.TrailerPlate" Label="Dorse plakası" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.DriverName" Label="Sürücü" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6" Class="d-none d-sm-flex" />
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.LoadingPlace" Label="Yükleme yeri" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.LoadingCountry" Label="Yükleme ülkesi" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.DeliveryPlace" Label="Teslim yeri" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.DeliveryCountry" Label="Teslim ülkesi" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.ContainerNumber" Label="Konteyner no" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.SealNumber" Label="Mühür no" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="Model.Materials" Label="Kullanılan malzeme" Lines="2"
+                                  MaxLength="2000" Placeholder="ör. 6 spanzet, 2 hava yastığı, 1 rulo streç" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.WarehouseResponsible" Label="Depo sorumlusu" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="Model.ExportResponsible" Label="İhracat sorumlusu" MaxLength="200" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="Model.Notes" Label="Notlar" Lines="2" MaxLength="2000" />
+                </MudItem>
+            </MudGrid>
+            <MudCheckBox @bind-Value="IncludeSteps" Color="Color.Primary" Dense="true"
+                         Label="@($"Adım sayfalarını ekle ({StepCount} adım, her biri görüntülü)")"
+                         Disabled="@(StepCount == 0)" />
+            @if (PalletCount > 0)
+            {
+                <MudCheckBox @bind-Value="IncludePallets" Color="Color.Primary" Dense="true"
+                             Label="@($"Palet föylerini ve etiketlerini ekle ({PalletCount} palet)")" />
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton OnClick="@(() => Submit(print: false))">Yalnız kaydet</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="@(() => Submit(print: true))">PDF oluştur</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Düzenlenen alanlar; her açılışta sunucudan yeni okunur, onayda döner.</summary>
+    [Parameter] public WorkOrderModel Model { get; set; } = new();
+
+    [Parameter] public bool IsSaved { get; set; }
+    [Parameter] public bool IncludeSteps { get; set; } = true;
+    [Parameter] public bool IncludePallets { get; set; } = true;
+
+    [Parameter] public int StepCount { get; set; }
+    [Parameter] public int PalletCount { get; set; }
+
+    private DateTime? _loadingDate;
+
+    protected override void OnInitialized() =>
+        _loadingDate = Model.LoadingDate?.ToDateTime(TimeOnly.MinValue);
+
+    private void Submit(bool print)
+    {
+        Model.LoadingDate = _loadingDate is { } d ? DateOnly.FromDateTime(d) : null;
+        Dialog.Close(DialogResult.Ok(new LoadPlanPdfRequest(Model, IncludeSteps, IncludePallets, print)));
+    }
+}

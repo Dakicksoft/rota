@@ -1,0 +1,418 @@
+@using Rota.ClientApp.Services.FleetOps
+
+@*
+    Yeni tarife.
+
+    Kapsam bilerek dar: yalnızca ücreti taban + birim alanlarından hesaplanabilen üç yöntem
+    var. Kademeli yöntemler (mesafe/bölge kademesi, koli kademesi) tutarı ayrı satır
+    tablolarından alıyor; bu formdan üretilseler taban ücrete düşer ve kullanıcı kademeli
+    sandığı bir tarifeyle sessizce yanlış fiyat keserdi. Eksik bir form, yanlış fiyat kesen
+    bir tarifeden iyidir.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="_name" Label="Hizmet adı" Immediate="true" AutoFocus="true"
+                      HelperText="Teklif ve siparişte bu adla görünür." Class="mb-3" />
+
+        <MudSelect @bind-Value="_method" Label="Ücret yöntemi" Class="mb-3">
+            @* Değişken adı bilerek "code" değil: Razor "@code" yazımını direktif sanıyor. *@
+            @foreach (var method in Methods)
+            {
+                <MudSelectItem Value="@method.Code">@method.Label — @method.Hint</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudNumericField @bind-Value="_baseFee" Label="Taban ücret" Min="0" Format="0.00"
+                         Adornment="Adornment.End" AdornmentText="@_currency" Class="mb-3"
+                         HelperText="@BaseHelper" />
+
+        @if (NeedsPerUnit && _method is "PerMeter" or "PerDrop")
+        {
+            <MudNumericField @bind-Value="_perUnitFee" Label="@PerUnitLabel" Min="0" Format="0.00"
+                             Adornment="Adornment.End" AdornmentText="@_currency" Class="mb-3"
+                             HelperText="Taban ücrete eklenir." />
+        }
+
+        @* ── Mesafe/bölge kademeleri ─────────────────────────────────── *@
+        @if (_method == "MultiZoneDistance")
+        {
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.subtitle2">Mesafe kademeleri</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                Ücret, mesafenin düştüğü kademeden gelir ve taban ücrete eklenir.
+            </MudText>
+
+            @foreach (var tier in _tiers)
+            {
+                <div class="d-flex gap-2 align-center mb-2">
+                    <MudNumericField @bind-Value="tier.Min" Label="Alt (km)" Min="0" Dense="true"
+                                     Disabled="@tier.IsFallback" Class="flex-grow-1" />
+                    <MudNumericField @bind-Value="tier.Max" Label="Üst (km)" Min="0" Dense="true"
+                                     Disabled="@tier.IsFallback" Class="flex-grow-1" />
+                    <MudNumericField @bind-Value="tier.Fee" Label="Ücret" Min="0" Format="0.00" Dense="true"
+                                     Adornment="Adornment.End" AdornmentText="@_currency" Class="flex-grow-1" />
+                    <MudCheckBox @bind-Value="tier.IsFallback" Label="Varsayılan" Dense="true" />
+                    <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                   OnClick="@(() => _tiers.Remove(tier))" />
+                </div>
+            }
+
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="@(() => _tiers.Add(new Tier()))">
+                Kademe ekle
+            </MudButton>
+
+            @* Motor hiçbir kademe uymazsa taban ücrete düşüyor; sessiz kalmak,
+               kullanıcının kapsadığını sandığı mesafede eksik fatura demekti. *@
+            @if (_tiers.Count > 0 && !_tiers.Any(t => t.IsFallback))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                    Varsayılan kademe yok: hiçbir aralığa uymayan mesafede yalnızca taban ücret kesilir.
+                </MudAlert>
+            }
+            @if (OverlappingTiers)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                    Kademe aralıkları çakışıyor. Sınırlar iki uçtan da dahildir; çakışan mesafede
+                    hangisinin uygulanacağı belirsizdir.
+                </MudAlert>
+            }
+        }
+
+        @* ── Koli kademeleri ─────────────────────────────────────────── *@
+        @if (_method == "Parcel")
+        {
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.subtitle2">Koli kademeleri</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                Her koli kendi kademesiyle fiyatlanır ve tutarlar toplanır; üzerine taban ücret eklenir.
+            </MudText>
+
+            @foreach (var parcel in _parcelTiers)
+            {
+                <div class="d-flex gap-2 align-center mb-2">
+                    <MudTextField @bind-Value="parcel.Size" Label="Boyut" Dense="true"
+                                  HelperText="small / medium / large" Class="flex-grow-1" />
+                    <MudNumericField @bind-Value="parcel.MaxWeight" Label="Azami kg" Min="0" Dense="true"
+                                     Class="flex-grow-1" />
+                    <MudNumericField @bind-Value="parcel.Fee" Label="Ücret" Min="0" Format="0.00" Dense="true"
+                                     Adornment="Adornment.End" AdornmentText="@_currency" Class="flex-grow-1" />
+                    <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                   OnClick="@(() => _parcelTiers.Remove(parcel))" />
+                </div>
+            }
+
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+                       OnClick="@(() => _parcelTiers.Add(new ParcelTier()))">
+                Kademe ekle
+            </MudButton>
+
+            @* Eşleşme önce boyuta, sonra ağırlığa bakıyor; ikisi de boş olan kademe
+               her koliye uyar ve birden fazlası olursa seçim kayıt sırasına kalır. *@
+            @if (_parcelTiers.Count(p => string.IsNullOrWhiteSpace(p.Size) && p.MaxWeight is null) > 1)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                    Birden fazla sınırsız kademe var; hangisinin uygulanacağı belirsizdir.
+                </MudAlert>
+            }
+        }
+
+        @* ── Kapıda ödeme ────────────────────────────────────────────── *@
+        <MudDivider Class="my-3" />
+
+        <MudSwitch T="bool" @bind-Value="_hasCod" Color="Color.Primary"
+                   Label="Kapıda ödeme ücreti" />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+            Tahsil edilen para değil, tahsilat hizmetinin bedeli. Navlunun üzerine eklenir.
+        </MudText>
+
+        @if (_hasCod)
+        {
+            <MudSelect @bind-Value="_codMethod" Label="Hesaplama" Dense="true" Class="mb-2">
+                <MudSelectItem Value="@("flat")">Sabit tutar</MudSelectItem>
+                <MudSelectItem Value="@("percent")">Tahsilatın yüzdesi</MudSelectItem>
+            </MudSelect>
+
+            @if (_codMethod == "percent")
+            {
+                <MudNumericField @bind-Value="_codPercent" Label="Oran" Min="0" Max="100" Format="0.##"
+                                 Adornment="Adornment.End" AdornmentText="%" Class="mb-3"
+                                 HelperText="Kapıda tahsil edilen tutar üzerinden." />
+            }
+            else
+            {
+                <MudNumericField @bind-Value="_codFlat" Label="Tutar" Min="0" Format="0.00"
+                                 Adornment="Adornment.End" AdornmentText="@_currency" Class="mb-3" />
+            }
+        }
+
+        @* ── Yoğun saat ──────────────────────────────────────────────── *@
+        <MudDivider Class="my-3" />
+
+        <MudSwitch T="bool" @bind-Value="_hasPeak" Color="Color.Primary"
+                   Label="Yoğun saat ücreti" />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+            Belirli saat aralığındaki teslimatlara eklenir.
+        </MudText>
+
+        @if (_hasPeak)
+        {
+            <MudSelect @bind-Value="_peakMethod" Label="Hesaplama" Dense="true" Class="mb-2">
+                <MudSelectItem Value="@("flat")">Sabit tutar</MudSelectItem>
+                <MudSelectItem Value="@("percent")">Navlunun yüzdesi</MudSelectItem>
+            </MudSelect>
+
+            @if (_peakMethod == "percent")
+            {
+                <MudNumericField @bind-Value="_peakPercent" Label="Oran" Min="0" Max="100" Format="0.##"
+                                 Adornment="Adornment.End" AdornmentText="%" Class="mb-2"
+                                 HelperText="Taşıma ücreti üzerinden — kapıda ödemeden farkı bu." />
+            }
+            else
+            {
+                <MudNumericField @bind-Value="_peakFlat" Label="Tutar" Min="0" Format="0.00"
+                                 Adornment="Adornment.End" AdornmentText="@_currency" Class="mb-2" />
+            }
+
+            <div class="d-flex gap-2">
+                <MudTimePicker @bind-Time="_peakStart" Label="Başlangıç" Class="flex-grow-1" />
+                <MudTimePicker @bind-Time="_peakEnd" Label="Bitiş" Class="flex-grow-1" />
+            </div>
+
+            @* Motor pencere tanımsızsa ücreti her saat uyguluyor; sessiz kalmak,
+               kullanıcının sınırlandırdığını sanmasına yol açardı. *@
+            @if (_peakStart is null || _peakEnd is null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                    Saat aralığı boş bırakılırsa ücret <b>her teslimata</b> uygulanır.
+                </MudAlert>
+            }
+        }
+
+        @* Toplam formülü yazıyla: kullanıcı kaydetmeden önce ne kestiğini görmeli. *@
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">@Preview</MudAlert>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit"
+                   Disabled="@(string.IsNullOrWhiteSpace(_name) || _saving)">
+            Kaydet
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>
+    /// Formun tam ifade edebildiği yöntemler. Kademeye dayananlar listede yok — bkz.
+    /// dosyanın başındaki not.
+    ///
+    /// <para>Etiketler <c>ServiceRate.Label</c> ile aynı olmalı: istemci domaine
+    /// başvurmadığı için burada tekrarlanıyorlar, biri değişirse diğeri de değişmeli.</para>
+    /// </summary>
+    private static readonly (string Code, string Label, string Hint)[] Methods =
+    [
+        ("FixedRate", "Sabit ücret", "mesafeden bağımsız"),
+        ("PerMeter", "Mesafeye göre", "taban + km başına"),
+        ("PerDrop", "Durağa göre", "taban + durak başına"),
+        ("MultiZoneDistance", "Mesafe/bölge kademesi", "taban + kademe ücreti"),
+        ("Parcel", "Koli kademesi", "taban + koli başına kademe"),
+    ];
+
+    /// <summary>
+    /// Düzenlenecek tarife; yeni tarifede boş. Alanlar bununla dolduruluyor — boş bir
+    /// formla düzenlemek, kullanıcıya mevcut fiyatı yeniden yazdırmak olurdu.
+    /// </summary>
+    [Parameter] public ServiceRateDto? Existing { get; set; }
+
+    /// <summary>
+    /// Düzenlenen tarifenin mevcut kademeleri. Verilmezse form kademeleri boş görür ve
+    /// kaydetmek hepsini silerdi.
+    /// </summary>
+    [Parameter] public IReadOnlyList<RateFeeRowDto>? ExistingFees { get; set; }
+
+    [Parameter] public IReadOnlyList<ParcelFeeRowDto>? ExistingParcelFees { get; set; }
+
+    private string _name = "";
+    private string _method = "FixedRate";
+    private decimal _baseFee;
+    private decimal _perUnitFee;
+    private readonly string _currency = "TRY";
+    private bool _saving;
+
+    private bool _hasCod;
+    private string _codMethod = "flat";
+    private decimal _codFlat;
+    private double _codPercent;
+
+    private bool _hasPeak;
+    private string _peakMethod = "flat";
+    private decimal _peakFlat;
+    private double _peakPercent;
+    private TimeSpan? _peakStart;
+    private TimeSpan? _peakEnd;
+
+    /// <summary>Formdaki mesafe kademesi; tutar lira olarak tutuluyor.</summary>
+    private sealed class Tier
+    {
+        public double? Min { get; set; }
+        public double? Max { get; set; }
+        public decimal Fee { get; set; }
+        public bool IsFallback { get; set; }
+    }
+
+    private sealed class ParcelTier
+    {
+        public string? Size { get; set; }
+        public double? MaxWeight { get; set; }
+        public decimal Fee { get; set; }
+    }
+
+    private readonly List<Tier> _tiers = [];
+    private readonly List<ParcelTier> _parcelTiers = [];
+
+    /// <summary>
+    /// Aralıklar çakışıyor mu. Sınırlar iki uçtan da dahil olduğu için 0–10 ve 10–20
+    /// kademeleri 10 km'de ikisi birden uyar; motor önceliğe bakar, kullanıcı ise
+    /// çakışmayı fark etmez.
+    /// </summary>
+    private bool OverlappingTiers
+    {
+        get
+        {
+            var ranges = _tiers.Where(t => !t.IsFallback).ToList();
+
+            for (var i = 0; i < ranges.Count; i++)
+                for (var j = i + 1; j < ranges.Count; j++)
+                {
+                    var (a, b) = (ranges[i], ranges[j]);
+
+                    var ayrik = (a.Max is { } aMax && b.Min is { } bMin && aMax < bMin)
+                                || (b.Max is { } bMax && a.Min is { } aMin && bMax < aMin);
+
+                    if (!ayrik) return true;
+                }
+
+            return false;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        foreach (var f in ExistingFees ?? [])
+            _tiers.Add(new Tier { Min = f.Min, Max = f.Max, Fee = f.Fee / 100m, IsFallback = f.IsFallback });
+
+        foreach (var p in ExistingParcelFees ?? [])
+            _parcelTiers.Add(new ParcelTier { Size = p.Size, MaxWeight = p.MaxWeight, Fee = p.Fee / 100m });
+
+        if (Existing is not { } rate) return;
+
+        _name = rate.ServiceName;
+        _method = rate.RateCalculationMethod;
+        _baseFee = (rate.BaseFee ?? 0) / 100m;
+
+        _hasCod = rate.HasCodFee;
+        _codMethod = rate.CodCalculationMethod ?? "flat";
+        _codFlat = (rate.CodFlatFee ?? 0) / 100m;
+        _codPercent = rate.CodPercent ?? 0;
+
+        _hasPeak = rate.HasPeakHoursFee;
+        _peakMethod = rate.PeakHoursCalculationMethod ?? "flat";
+        _peakFlat = (rate.PeakHoursFlatFee ?? 0) / 100m;
+        _peakPercent = rate.PeakHoursPercent ?? 0;
+        _peakStart = rate.PeakHoursStart?.ToTimeSpan();
+        _peakEnd = rate.PeakHoursEnd?.ToTimeSpan();
+
+        // Kaydedilmiş ücret metre başına olabilir (eski tarifeler öyle); form kilometre
+        // ile çalıştığı için çevriliyor, yoksa 10,00 TRY/km "0,01" görünürdü.
+        _perUnitFee = rate.PerUnitFee is { } fee
+            ? (rate.PerUnitType?.Trim().ToLowerInvariant() == "m" ? fee * 1000 : fee) / 100m
+            : 0;
+    }
+
+    private bool NeedsPerUnit => _method is "PerMeter" or "PerDrop";
+
+    private string PerUnitLabel => _method == "PerMeter" ? "Kilometre başına" : "Durak başına";
+
+    private string BaseHelper => _method switch
+    {
+        "FixedRate" => "Teslimatın tamamı için kesilen tutar.",
+        _ => "Her teslimatta kesilen sabit kısım.",
+    };
+
+    private string Preview => _method switch
+    {
+        "FixedRate" => $"Her teslimat: {_baseFee:0.00} {_currency}",
+        "PerMeter" => $"20 km'lik teslimat: {_baseFee + _perUnitFee * 20:0.00} {_currency}",
+        "PerDrop" => $"3 duraklı teslimat: {_baseFee + _perUnitFee * 3:0.00} {_currency}",
+
+        // Kademeli yöntemlerde tek bir örnek tutar yanıltırdı; hangi aralığın seçildiği
+        // teslimata göre değişiyor.
+        "MultiZoneDistance" => _tiers.Count == 0
+            ? $"Kademe yok: her teslimat {_baseFee:0.00} {_currency}"
+            : $"Taban {_baseFee:0.00} {_currency} + uyan kademenin ücreti "
+              + $"({_tiers.Count} kademe tanımlı)",
+
+        "Parcel" => _parcelTiers.Count == 0
+            ? $"Kademe yok: her teslimat {_baseFee:0.00} {_currency}"
+            : $"Taban {_baseFee:0.00} {_currency} + her kolinin kademesi "
+              + $"({_parcelTiers.Count} kademe tanımlı)",
+
+        _ => $"Taban: {_baseFee:0.00} {_currency}",
+    };
+
+    private void Submit()
+    {
+        _saving = true;
+
+        // Tutarlar kuruş olarak saklanıyor.
+        var baseKurus = (long)Math.Round(_baseFee * 100);
+
+        // Mesafe ücreti kilometre biriminde yazılıyor. Metre seçilseydi kuruş/metre tam
+        // sayıya yuvarlanır ve 15,00 TRY/km sessizce 20,00 TRY/km olurdu — motor "km"
+        // birimini zaten tanıdığı için kayıp vermeye gerek yok.
+        var (perUnitKurus, perUnitType) = _method switch
+        {
+            "PerMeter" => ((long?)Math.Round(_perUnitFee * 100), "km"),
+            "PerDrop" => ((long?)Math.Round(_perUnitFee * 100), (string?)null),
+            _ => (null, null),
+        };
+
+        // Kapalı anahtar null gönderiyor; sunucu bunu "ücreti kaldır" olarak okuyor.
+        var cod = _hasCod
+            ? new FeeConfig(_codMethod,
+                _codMethod == "flat" ? (long)Math.Round(_codFlat * 100) : null,
+                _codMethod == "percent" ? _codPercent : null)
+            : null;
+
+        var peak = _hasPeak
+            ? new PeakConfig(_peakMethod,
+                _peakMethod == "flat" ? (long)Math.Round(_peakFlat * 100) : null,
+                _peakMethod == "percent" ? _peakPercent : null,
+                _peakStart is { } s ? TimeOnly.FromTimeSpan(s) : null,
+                _peakEnd is { } e ? TimeOnly.FromTimeSpan(e) : null)
+            : null;
+
+        // Kademeler yalnızca ilgili yöntemde gönderiliyor. Yöntem değiştiğinde boş liste
+        // gidiyor ki eski yöntemin kademeleri geride kalıp sessizce fiyata karışmasın.
+        var fees = _method == "MultiZoneDistance"
+            ? _tiers.Select(t => new RateFeeInput(
+                (long)Math.Round(t.Fee * 100),
+                t.IsFallback ? null : t.Min, t.IsFallback ? null : t.Max,
+                null, null, 0, t.IsFallback, null)).ToList()
+            : [];
+
+        var parcelFees = _method == "Parcel"
+            ? _parcelTiers.Select(p => new ParcelFeeInput(
+                (long)Math.Round(p.Fee * 100),
+                string.IsNullOrWhiteSpace(p.Size) ? null : p.Size.Trim().ToLowerInvariant(),
+                p.MaxWeight, p.MaxWeight is null ? null : "kg")).ToList()
+            : [];
+
+        Dialog.Close(DialogResult.Ok(new NewServiceRate(
+            _name.Trim(), _method, baseKurus, perUnitKurus, perUnitType, _currency, "delivery",
+            cod, peak, fees, parcelFees)));
+    }
+}

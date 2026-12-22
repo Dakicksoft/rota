@@ -1,0 +1,156 @@
+@page "/ledger/accounts"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject LedgerAccountService AccountService
+@inject LedgerJournalService JournalService
+@inject ISnackbar Snackbar
+
+<PageTitle>Hesap Planı</PageTitle>
+
+<PageShell Title="Hesap Planı" Description="Tekdüzen Hesap Planı — bakiyeler yevmiye kayıtlarından gelir">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PlaylistAdd"
+                   Disabled="_busy" OnClick="ProvisionAsync">Planı Kur</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.EditNote"
+                   OnClick="@(() => _journalOpen = !_journalOpen)">Yevmiye Kaydı</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_journalOpen">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Elle çift taraflı kayıt</MudText>
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_debitCode" Label="Borç hesabı" Dense="true">
+                        @foreach (var a in _accounts)
+                        {
+                            <MudSelectItem T="string" Value="@a.Code">@a.Code — @a.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_creditCode" Label="Alacak hesabı" Dense="true">
+                        @foreach (var a in _accounts)
+                        {
+                            <MudSelectItem T="string" Value="@a.Code">@a.Code — @a.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2"><MudNumericField @bind-Value="_amountTl" Label="Tutar (TL)" Min="0" Format="F2" /></MudItem>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_description" Label="Açıklama" /></MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-3">
+                <MudButton OnClick="@(() => _journalOpen = false)">Vazgeç</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(_busy || _amountTl <= 0 || string.IsNullOrWhiteSpace(_debitCode)
+                                       || string.IsNullOrWhiteSpace(_creditCode) || _debitCode == _creditCode)"
+                           OnClick="CreateJournalAsync">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudTable Breakpoint="Breakpoint.Md" Items="_accounts" Dense="true" Hover="true" Loading="_loading" Elevation="0" Outlined="true"
+              GroupBy="_groupBy">
+        <HeaderContent>
+            <MudTh>Kod</MudTh>
+            <MudTh>Hesap</MudTh>
+            <MudTh Style="text-align:right">Bakiye</MudTh>
+            <MudTh Style="text-align:right">İşlem</MudTh>
+        </HeaderContent>
+        <GroupHeaderTemplate>
+            <MudTh Class="mud-table-cell-custom-group" colspan="4">
+                <MudText Typo="Typo.subtitle2">@TypeLabel(context.Key?.ToString())</MudText>
+            </MudTh>
+        </GroupHeaderTemplate>
+        <RowTemplate>
+            <MudTd DataLabel="Kod"><code>@context.Code</code></MudTd>
+            <MudTd DataLabel="Hesap">@context.Name</MudTd>
+            <MudTd DataLabel="Bakiye" Style="text-align:right">@Tl(context.Balance)</MudTd>
+            <MudTd Style="text-align:right">
+                <MudTooltip Text="Bakiyeyi yevmiyeden yeniden hesapla">
+                    <MudIconButton aria-label="Bakiyeyi yevmiyeden yeniden hesapla" Size="Size.Small" Icon="@Icons.Material.Filled.Refresh"
+                                   OnClick="@(() => RecalculateAsync(context))" />
+                </MudTooltip>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Typo="Typo.body2">Hesap planı henüz kurulmamış. "Planı Kur" ile Tekdüzen hesapları oluşturun.</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<LedgerAccountDto> _accounts = new();
+    private bool _loading = true, _busy, _journalOpen;
+    private string? _debitCode, _creditCode, _description;
+    private decimal _amountTl;
+
+    private readonly TableGroupDefinition<LedgerAccountDto> _groupBy = new()
+    {
+        Selector = a => a.Type,
+        Indentation = false,
+        Expandable = false,
+    };
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _accounts = await AccountService.GetAccountsAsync() ?? new(); }
+        catch { Snackbar.Add("Hesap planı yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task ProvisionAsync()
+    {
+        _busy = true;
+        try
+        {
+            var created = await AccountService.ProvisionAsync();
+            Snackbar.Add(created > 0 ? $"{created} hesap eklendi." : "Hesap planı zaten kurulu.",
+                created > 0 ? Severity.Success : Severity.Info);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task CreateJournalAsync()
+    {
+        _busy = true;
+        try
+        {
+            var amount = (long)Math.Round(_amountTl * 100, MidpointRounding.AwayFromZero);
+            if (!await JournalService.CreateManualAsync(_debitCode!, _creditCode!, amount, _description, null))
+            {
+                Snackbar.Add("Kayıt oluşturulamadı.", Severity.Error);
+                return;
+            }
+
+            _amountTl = 0; _description = null; _journalOpen = false;
+            Snackbar.Add("Yevmiye kaydı yazıldı.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RecalculateAsync(LedgerAccountDto account)
+    {
+        if (await AccountService.RecalculateAsync(account.Id)) await LoadAsync();
+        else Snackbar.Add("Bakiye hesaplanamadı.", Severity.Error);
+    }
+
+    private static string Tl(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string TypeLabel(string? type) => type switch
+    {
+        "Asset" => "Aktif (Varlıklar)",
+        "Liability" => "Pasif (Yabancı Kaynaklar)",
+        "Equity" => "Özkaynaklar",
+        "Revenue" => "Gelirler",
+        "Expense" => "Giderler",
+        _ => type ?? "",
+    };
+}

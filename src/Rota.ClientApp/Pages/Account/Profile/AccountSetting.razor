@@ -1,0 +1,199 @@
+﻿<MudStack Spacing="4">
+
+    <!-- Giriş e-postası -->
+    <AppSection Title="Giriş E-postanız"
+                     Description="Giriş yaparken ve size bildirim gönderirken bu adresi kullanıyoruz."
+                     Icon="@Icons.Material.Outlined.AlternateEmail">
+        <ChildContent>
+            <AppRow Label="E-posta adresi" Value="@model?.Email" Divider="false">
+                <ValueContent>
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                        <MudText Typo="Typo.body2" Class="font-weight-medium">@model?.Email</MudText>
+                        @if (model?.IsEmailConfirmed == true)
+                        {
+                            <MudTooltip Text="Doğrulandı">
+                                <MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" Color="Color.Success" />
+                            </MudTooltip>
+                        }
+                    </MudStack>
+                </ValueContent>
+            </AppRow>
+
+            <MudAlert Severity="Severity.Normal" Dense="true" Class="mt-4">
+                <MudText Typo="Typo.body2">
+                    Adresinizi değiştirirseniz yeni adresinize bir doğrulama bağlantısı göndeririz.
+                    Bağlantıya tıklayana kadar <b>eski adresiniz geçerli kalır</b> — yani giriş
+                    yapamama riskiniz yok.
+                </MudText>
+            </MudAlert>
+        </ChildContent>
+
+        <Actions>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Outlined.Edit"
+                       OnClick="@(() => showChangeEmailDialog = true)">
+                E-postayı Değiştir
+            </MudButton>
+        </Actions>
+    </AppSection>
+
+    <!-- Hesabı sil -->
+    <AppSection Title="Hesabı Sil"
+                     Description="Hesabınızı ve tüm verilerinizi kalıcı olarak siler."
+                     Icon="@Icons.Material.Outlined.WarningAmber"
+                     Danger="true">
+        <ChildContent>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                Siparişleriniz, sefer planlarınız, faturalarınız ve mağaza kayıtlarınız silinir.
+                <b>Bu işlem geri alınamaz</b> ve verileriniz kurtarılamaz.
+            </MudText>
+        </ChildContent>
+
+        <Actions>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error"
+                       StartIcon="@Icons.Material.Outlined.DeleteForever"
+                       OnClick="@(() => showDeleteAccountDialog = true)">
+                Hesabımı Sil
+            </MudButton>
+        </Actions>
+    </AppSection>
+
+</MudStack>
+
+<MudDialog @bind-Visible="showChangeEmailDialog" Options="dialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Edit" Class="mr-3" Size="Size.Small" /> E-posta adresimi değiştir
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudForm @bind-IsValid="@success">
+            <MudTextField T="string" Label="Yeni e-posta adresi" Placeholder="ornek@eposta.com" @bind-Value="@newEmailAddress"
+            Required="true" RequiredError="Yeni e-posta adresinizi girin." Immediate="true"
+            HelperText="Bu adrese bir doğrulama bağlantısı göndereceğiz."
+            Validation="@(new EmailAddressAttribute() {ErrorMessage = "Bu e-posta adresi geçerli görünmüyor. Örnek: ornek@eposta.com"})"></MudTextField>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!success)" OnClick="OnChangeMyEmail" Class="px-10">Doğrulama Bağlantısı Gönder</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog @bind-Visible="showDeleteAccountDialog" Options="dialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Delete" Class="mr-3" Size="Size.Small" /> Hesabımı sil
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body1">
+            Siparişleriniz, sefer planlarınız ve faturalarınız kalıcı olarak silinecek. Bu işlem geri alınamaz.
+        </MudText>
+        <div>
+            <span class="mud-typography mud-typography-body2 mud-secondary-text">
+                Onaylamak için kullanıcı adınızı yazın:
+            </span>
+            <span class="mud-typography mud-typography-caption mud-error-text" style="font-weight:500">
+                @model?.Username
+            </span>
+        </div>
+
+        <MudForm @bind-IsValid="@deleteSuccess">
+            <MudTextField T="string" Label="Kullanıcı adı" @bind-Value="@confirmUsername" Required="true"
+            RequiredError="Onaylamak için kullanıcı adınızı yazın." Immediate="true"
+            Validation="@(new Func<string, string?>(userNameMatch))"></MudTextField>
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@(!deleteSuccess)" OnClick="OnDeleteAccount" Class="px-10">Hesabımı Kalıcı Olarak Sil</MudButton>
+    </DialogActions>
+</MudDialog>
+@code {
+    bool success;
+
+    private bool showChangeEmailDialog;
+    private string? confirmUsername;
+    private bool showDeleteAccountDialog;
+    private bool deleteSuccess;
+    private string? newEmailAddress;
+
+    private DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
+    private ProfileResponse? model => UserProfileStore.Profile;
+
+    private async Task OnChangeMyEmail()
+    {
+        var online = await OnlineStatusInterop.GetOnlineStatusAsync();
+        if (!online)
+        {
+            Snackbar.Add("İnternet bağlantınız yok gibi görünüyor. Bağlandığınızda tekrar deneyin.", Severity.Error);
+            return;
+        }
+        if (success)
+        {
+            var result = await ApiClientServiceProxy.ExecuteAsync(async () =>
+            {
+                await ApiClient.Account.UpdateEmail.PostAsync(new UpdateEmailRequest()
+                {
+                    NewEmail = newEmailAddress
+                });
+                return true;
+            });
+            result.Switch(
+            ok =>
+            {
+                showChangeEmailDialog = false;
+                Snackbar.Add("Yeni adresinize bir doğrulama bağlantısı gönderdik. Bağlantıya tıklayana kadar eski adresiniz geçerli kalır.", Severity.Success);
+            },
+            invalid =>
+            {
+                Snackbar.Add(ApiErrorMessage.From(invalid, "E-posta adresiniz güncellenemedi. Adresi kontrol edip tekrar deneyin."), Severity.Error);
+            },
+            error =>
+            {
+                Snackbar.Add("E-posta adresiniz şu an güncellenemedi. Birazdan tekrar deneyin.", Severity.Error);
+            });
+        }
+    }
+    private async Task OnDeleteAccount()
+    {
+        var online = await OnlineStatusInterop.GetOnlineStatusAsync();
+        if (!online)
+        {
+            Snackbar.Add("İnternet bağlantınız yok gibi görünüyor. Bağlandığınızda tekrar deneyin.", Severity.Error);
+            return;
+        }
+        if (deleteSuccess)
+        {
+            var result = await ApiClientServiceProxy.ExecuteAsync(async () =>
+            {
+                await ApiClient.Account.DeleteOwnerAccount.DeleteAsync(new DeleteUserRequest()
+                {
+                    Username = confirmUsername
+                });
+                return true;
+            });
+            result.Switch(
+            ok =>
+            {
+                showDeleteAccountDialog = false;
+                Snackbar.Add("Hesabınız silindi. Bizi tercih ettiğiniz için teşekkürler.", Severity.Success);
+                Navigation.NavigateTo("/account/signin", true);
+            },
+            invalid =>
+            {
+                Snackbar.Add(ApiErrorMessage.From(invalid, "Hesabınız silinemedi. Kullanıcı adınızı doğru yazdığınızdan emin olun."), Severity.Error);
+            },
+            error =>
+            {
+                Snackbar.Add("Hesabınız şu an silinemedi. Birazdan tekrar deneyin.", Severity.Error);
+            });
+        }
+    }
+
+    private string? userNameMatch(string? arg)
+    {
+        if (model?.Username != arg)
+            return "Kullanıcı adı eşleşmiyor. Yukarıda yazan adı birebir yazın.";
+        return null;
+    }
+}

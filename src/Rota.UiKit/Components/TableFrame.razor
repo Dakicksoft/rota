@@ -1,0 +1,23 @@
+@*
+    Tablo çerçevesi: dar ekranda tablonun kendi içinde yatay kaymasını sağlar.
+
+    Neden: konsolda 54 tablo var ve yalnızca 3'ünde Breakpoint ayarlıydı. MudTable
+    varsayılanı 600 px olduğu için tablette sekiz sütunlu bir tablo daralmıyor, taşıyor
+    ve taşan şey <b>sayfanın kendisi</b> oluyordu — bütün ekran yana kayıyor, başlık ve
+    menü de kayıyordu.
+
+    Çerçeve taşmayı kendi içine hapsediyor: sayfa yerinde kalıyor, yalnızca tablo
+    kaydırılıyor. Kaydırma ipucu için sağ kenarda hafif bir gölge var; kaydırma bittiğinde
+    kaybolmasını beklemek yerine sabit tutuluyor, çünkü hangi tarafın kaydırıldığını
+    anlamak için gereken tek şey "devamı var" hissi.
+*@
+
+<div class="@($"app-table-frame {Class}")">
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

@@ -1,0 +1,123 @@
+@page "/"
+@attribute [Authorize]
+@inject ShipmentService Api
+@inject NavigationManager Navigation
+
+<PageTitle>Sevkiyatlarım</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="pb-10">
+    @if (_loading)
+    {
+        <ContentLoader Variant="LoaderVariant.Table" Rows="5" />
+    }
+    else if (_data is null)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                    Title="Sevkiyatlar yüklenemedi"
+                    Description="Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                    Tekrar dene
+                </MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else if (_data.Items.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.Inbox"
+                    Title="Henüz sevkiyatınız yok"
+                    Description="Taşıyıcınız adınıza bir sevkiyat oluşturduğunda burada görünecek." />
+    }
+    else
+    {
+        <TableFrame>
+            @* Satıra tıklayınca detaya gidiliyor; müşteri buraya "ayrıntı" aramaya geliyor. *@
+            <MudTable Items="_data.Items" Dense="true" Hover="true" Elevation="0" Outlined="true"
+                      Breakpoint="Breakpoint.Sm" Class="rounded-lg"
+                      OnRowClick="@((TableRowClickEventArgs<ShipmentDto> e) => OpenDetail(e.Item))"
+                      RowStyle="cursor:pointer">
+                <HeaderContent>
+                    <MudTh>Takip No</MudTh>
+                    <MudTh>Tür</MudTh>
+                    <MudTh>Durum</MudTh>
+                    <MudTh>Planlanan</MudTh>
+                    <MudTh>Oluşturulma</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Takip No">
+                        <MudText Typo="Typo.body2" Style="font-family:monospace">@context.PublicId</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Tür">@context.TypeLabel</MudTd>
+                    <MudTd DataLabel="Durum">
+                        @* Ham kod değil Türkçe karşılık; renk de durumun ne anlama
+                           geldiğini bir bakışta veriyor. *@
+                        <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">
+                            @context.StatusLabel
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Planlanan">@Format(context.ScheduledAt)</MudTd>
+                    <MudTd DataLabel="Oluşturulma">@Format(context.Created)</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </TableFrame>
+
+        @if (_data.TotalPages > 1)
+        {
+            <MudStack Row Justify="Justify.Center" Class="mt-4">
+                <MudPagination Count="_data.TotalPages" Selected="_page"
+                               SelectedChanged="GoToPageAsync" Color="Color.Primary" />
+            </MudStack>
+        }
+    }
+</MudContainer>
+
+@code {
+    private PagedShipments? _data;
+    private bool _loading = true;
+    private int _page = 1;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _data = await Api.GetAsync(_page);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenDetail(ShipmentDto? shipment)
+    {
+        if (shipment is not null) Navigation.NavigateTo($"/shipments/{shipment.Id}");
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _page = page;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Tarihler sunucudan UTC geliyor. Tarayıcıda TimeZoneInfo.Local kullanıcının kendi
+    /// dilimi olduğu için burada yerelleştirme doğru sonucu veriyor — konsolun sunucu
+    /// tarafındaki durumundan farkı bu.
+    /// </summary>
+    private static string Format(DateTime? value) =>
+        value is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "completed" => Color.Success,
+        "canceled" => Color.Error,
+        "dispatched" or "started" => Color.Info,
+        "created" => Color.Default,
+        _ => Color.Warning,
+    };
+}

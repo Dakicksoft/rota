@@ -1,0 +1,244 @@
+@page "/ledger/tax"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject TaxClientService TaxApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>KDV ve Şüpheli Alacak</PageTitle>
+
+<PageShell Title="KDV Mahsubu ve Şüpheli Alacak" Description="Hesaplanan KDV (391) ile indirilecek KDV (191) ay sonunda mahsuplaştırılmazsa iki hesap da şişik kalır, ödenecek KDV 360'a hiç düşmez ve beyanname defterden üretilemez. Tahsili şüpheli alacak için karşılık ayrılmazsa dönem kârı, gerçekte olmayan bir alacakla şişer.">
+    <ChildContent>
+    <!-- ── KDV mahsubu ────────────────────────────────────────────────────── -->
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Ay sonu KDV mahsubu</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Devreden KDV cari aya alınır, hesaplanan ile indirilecek karşılaştırılır, kalan
+            ya 360 Ödenecek Vergi'ye ya 190 Devreden KDV'ye yazılır.
+        </MudText>
+
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-3" Wrap="Wrap.Wrap">
+            <MudNumericField @bind-Value="_year" Label="Yıl" Dense="true" Variant="Variant.Outlined"
+                             Margin="Margin.Dense" Style="max-width:110px" />
+            <MudNumericField @bind-Value="_month" Label="Ay" Min="1" Max="12" Dense="true"
+                             Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:90px" />
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="PreviewVatAsync">
+                Önizle
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(_busy || _vat is null || _vat.Error is not null)"
+                       OnClick="SettleVatAsync">
+                Mahsubu yaz
+            </MudButton>
+        </MudStack>
+
+        @if (_vat is { } vat)
+        {
+            @if (vat.Error is { } error)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@error</MudAlert>
+            }
+            else
+            {
+                <MudSimpleTable Dense="true" Striped="true" Elevation="0" Class="mt-3">
+                    <tbody>
+                        <tr>
+                            <td>391 Hesaplanan KDV</td>
+                            <td style="text-align:right">@Money(vat.CalculatedVat)</td>
+                        </tr>
+                        <tr>
+                            <td>191 İndirilecek KDV</td>
+                            <td style="text-align:right">@Money(vat.DeductibleVat)</td>
+                        </tr>
+                        <tr>
+                            <td>190 Önceki aydan devreden</td>
+                            <td style="text-align:right">@Money(vat.CarriedIn)</td>
+                        </tr>
+                        <tr>
+                            <td><b>360 Ödenecek KDV</b></td>
+                            <td style="text-align:right"><b>@Money(vat.Payable)</b></td>
+                        </tr>
+                        <tr>
+                            <td>190 Sonraki aya devreden</td>
+                            <td style="text-align:right">@Money(vat.CarriedForward)</td>
+                        </tr>
+                    </tbody>
+                </MudSimpleTable>
+            }
+        }
+    </MudPaper>
+
+    <!-- ── Şüpheli alacak ─────────────────────────────────────────────────── -->
+    <MudPaper Outlined="true" Elevation="0">
+        <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="pa-3">
+            <div>
+                <MudText Typo="Typo.subtitle2">Şüpheli alacaklar</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Alacak 128'e taşınır, karşılık 654'e gider yazılır. Tahsilatta karşılık
+                    644'e çözülür; kayıttan düşme yeni gider doğurmaz.
+                </MudText>
+            </div>
+        </MudStack>
+
+        <MudTable Breakpoint="Breakpoint.Md" Items="_doubtful" Dense="true" Hover="true" Loading="_busy" Elevation="0">
+            <HeaderContent>
+                <MudTh>Fatura</MudTh>
+                <MudTh>Vade</MudTh>
+                <MudTh Style="text-align:right">Bakiye</MudTh>
+                <MudTh Style="text-align:right">Karşılık</MudTh>
+                <MudTh>Gerekçe</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh Style="text-align:right">İşlem</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Fatura">@context.Number</MudTd>
+                <MudTd DataLabel="Vade">@(context.DueDate?.ToString("dd.MM.yyyy") ?? "—")</MudTd>
+                <MudTd DataLabel="Bakiye" Style="text-align:right">@Money(context.Balance)</MudTd>
+                <MudTd DataLabel="Karşılık" Style="text-align:right">@Money(context.ProvisionAmount)</MudTd>
+                <MudTd DataLabel="Gerekçe">
+                    <MudText Typo="Typo.caption">@context.Reason</MudText>
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    @if (context.WrittenOffAt is not null)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">Kayıttan düşüldü</MudChip>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                 Color="Color.Warning">Şüpheli</MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="İşlem" Style="text-align:right">
+                    @if (context.IsDoubtful)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                   OnClick="() => RecoverAsync(context)">Tahsil et</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   OnClick="() => WriteOffAsync(context)">Kayıttan düş</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2">Şüpheli alacak yok.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudPaper>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private int _year = DateTime.Today.Year;
+    private int _month = DateTime.Today.Month;
+    private bool _busy;
+    private VatSettlementDto? _vat;
+    private List<DoubtfulDto> _doubtful = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        try
+        {
+            _doubtful = await TaxApi.GetDoubtfulAsync() ?? [];
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PreviewVatAsync()
+    {
+        _busy = true;
+        try
+        {
+            _vat = await TaxApi.PreviewVatAsync(_year, _month);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SettleVatAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "KDV mahsubu",
+            Message = $"{_month:00}.{_year} dönemi mahsuplaştırılacak ve yevmiye kaydı yazılacak. "
+                      + "Aynı dönem ikinci kez mahsuplaştırılamaz.",
+            YesText = "Mahsubu yaz",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            _vat = await TaxApi.SettleVatAsync(_year, _month);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+
+        if (_vat?.Error is { } error) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"Mahsup yazıldı; ödenecek KDV {Money(_vat?.Payable ?? 0)}.", Severity.Success);
+    }
+
+    private async Task RecoverAsync(DoubtfulDto row)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Şüpheli alacak tahsilatı",
+            Message = $"{row.Number} için {Money(row.Balance)} tahsil edildi olarak işlenecek; "
+                      + "ayrılan karşılık aynı tutarda çözülecek.",
+            YesText = "Tahsil et",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await TaxApi.RecoverDoubtfulAsync(row.Id, row.Balance);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Tahsilat işlendi, karşılık çözüldü.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task WriteOffAsync(DoubtfulDto row)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Kayıttan düş",
+            Message = $"{row.Number} kayıttan düşülecek. Karşılık ayrılırken zaten gider "
+                      + "yazıldığı için yeni bir gider doğmaz.",
+            YesText = "Kayıttan düş",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await TaxApi.WriteOffAsync(row.Id);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Alacak kayıttan düşüldü.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

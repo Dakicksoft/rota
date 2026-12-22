@@ -1,0 +1,92 @@
+@using Rota.ClientApp.Services.FleetOps
+@* Paletleme seçenekleri; üç sekmenin planı ve karşılaştırmaları aynı değerleri kullanır. *@
+<MudSwitch T="bool" Value="Enabled" ValueChanged="EnabledChanged" Color="Color.Primary"
+           Label="Kolileri önce palete diz, paletleri araca yükle" />
+
+@if (Enabled)
+{
+    <MudGrid Spacing="2" Class="mt-1">
+        <MudItem xs="12" md="4">
+            <MudSelect T="string" Value="Options.TypeCode" ValueChanged="SetType" Label="Palet tipi" Dense="true">
+                <MudSelectItem T="string" Value="@("Auto")">Otomatik — en uygun tipi bul</MudSelectItem>
+                @foreach (var type in Types)
+                {
+                    <MudSelectItem T="string" Value="@type.Code">@type.Name</MudSelectItem>
+                }
+                <MudSelectItem T="string" Value="@("Custom")">Özel ölçü</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudNumericField T="int" Value="@(Options.MaxHeightMm / 10)" Min="30" Max="350" Label="Azami yükseklik (cm)"
+                             ValueChanged="@(v => Set(Options with { MaxHeightMm = v * 10 }))" HelperText="Palet dahil" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudNumericField T="int?" Value="Options.MaxLoadKg" Min="1" Label="Azami yük (kg)"
+                             ValueChanged="@(v => Set(Options with { MaxLoadKg = v }))" HelperText="Boşsa palet sınırı" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudNumericField T="int" Value="Options.OverhangMm" Min="0" Max="50" Label="Taşma payı (mm)"
+                             ValueChanged="@(v => Set(Options with { OverhangMm = v }))" HelperText="Her kenardan" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudSelect T="int" Value="Options.StackTiers" Label="Dolu palet istifi" Dense="true"
+                       ValueChanged="@(v => Set(Options with { StackTiers = v }))">
+                <MudSelectItem T="int" Value="1">Tek kat</MudSelectItem>
+                <MudSelectItem T="int" Value="2">En fazla 2 kat</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudSelect T="string" Value="Options.Sharing" Label="Palet paylaşımı" Dense="true"
+                       ValueChanged="@(v => Set(Options with { Sharing = v }))">
+                <MudSelectItem T="string" Value="@("ByStop")">Aynı durağın kolileri birlikte</MudSelectItem>
+                <MudSelectItem T="string" Value="@("ByOrder")">Her sipariş ayrı palette</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Mixed")">Hepsi karışabilir</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        @if (Options is { TypeCode: "Custom", CustomType: { } custom })
+        {
+            <MudItem xs="4" md="2">
+                <MudNumericField T="int" Value="custom.LengthMm" Min="200" Max="3000" Label="Boy (mm)"
+                                 ValueChanged="@(v => Set(Options with { CustomType = custom with { LengthMm = v } }))" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudNumericField T="int" Value="custom.WidthMm" Min="200" Max="3000" Label="En (mm)"
+                                 ValueChanged="@(v => Set(Options with { CustomType = custom with { WidthMm = v } }))" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField T="int" Value="custom.HeightMm" Min="0" Max="500" Label="Yükseklik"
+                                 ValueChanged="@(v => Set(Options with { CustomType = custom with { HeightMm = v } }))" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField T="double" Value="custom.TareKg" Min="0" Max="500" Label="Dara (kg)"
+                                 ValueChanged="@(v => Set(Options with { CustomType = custom with { TareKg = v } }))" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudNumericField T="int" Value="custom.MaxLoadKg" Min="1" Max="10000" Label="Taşıma sınırı (kg)"
+                                 ValueChanged="@(v => Set(Options with { CustomType = custom with { MaxLoadKg = v } }))" />
+            </MudItem>
+        }
+    </MudGrid>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+        Palete sığmayan koli araca tek başına yüklenir. İki kat istifte palet yüksekliği kasa yüksekliğinin yarısıyla
+        sınırlanır. Dara ve taşıma sınırları tipik değerlerdir.
+    </MudText>
+}
+
+@code {
+    [Parameter] public bool Enabled { get; set; }
+    [Parameter] public EventCallback<bool> EnabledChanged { get; set; }
+    [Parameter] public PalletizingOptionsDto Options { get; set; } = default!;
+    [Parameter] public EventCallback<PalletizingOptionsDto> OptionsChanged { get; set; }
+    [Parameter] public IReadOnlyList<PalletTypeDto> Types { get; set; } = [];
+
+    private Task Set(PalletizingOptionsDto options) => OptionsChanged.InvokeAsync(options);
+
+    private Task SetType(string code) => Set(Options with
+    {
+        TypeCode = code,
+        CustomType = code == "Custom"
+            ? Options.CustomType ?? new("Custom", "Özel palet", 1_200, 800, 144, 25, 1_000)
+            : Options.CustomType,
+    });
+}
