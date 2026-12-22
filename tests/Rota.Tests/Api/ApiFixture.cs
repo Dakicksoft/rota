@@ -39,7 +39,7 @@ public sealed class ApiFixture
     }
 
     [OneTimeSetUp]
-    public async Task StartAsync()
+    public static async Task StartAsync()
     {
         try
         {
@@ -70,7 +70,7 @@ public sealed class ApiFixture
     }
 
     [OneTimeTearDown]
-    public async Task StopAsync()
+    public static async Task StopAsync()
     {
         if (_factory is not null) await _factory.DisposeAsync();
         if (_container is not null) await _container.DisposeAsync();

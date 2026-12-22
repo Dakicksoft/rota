@@ -34,6 +34,7 @@ public sealed record LoadPlanItemDto(
     AllowedRotations AllowedRotations, DateTime? LoadedAt = null, string? LoadedByName = null,
     bool IsPinned = false, bool IsOnRamp = false, int? PalletNumber = null);
 
+/// <summary>Yükleme planının ayrıntısı.</summary>
 /// <param name="Floor">Taban kullanımı (yük boyu, LDM, palet yeri); yerleşim boşsa null.</param>
 /// <param name="BlockedDeliveryCount">Ara durakta önündeki/üstündeki yük yüzünden çıkarılamayan parça.</param>
 /// <param name="TipRiskCount">Dar yönünde iki yanı da boş duran narin parça (devrilme riski).</param>

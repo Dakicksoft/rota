@@ -57,6 +57,7 @@ public sealed class NumberSequenceService(
             }
             catch (DbUpdateException) when (attempt < MaxCreateAttempts)
             {
+                // Satırı başkası yarattı; sonraki tur onu artırır.
             }
         }
     }

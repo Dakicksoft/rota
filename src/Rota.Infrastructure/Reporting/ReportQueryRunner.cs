@@ -263,7 +263,7 @@ internal static class ReportQueryRunner
         ReportSpec spec)
     {
         var slot = ResolveSortSlot(categorical, hasTime, measures, spec);
-        var desc = spec.SortBy is null && hasTime ? false : spec.Desc;
+        var desc = (spec.SortBy is not null || !hasTime) && spec.Desc;
 
         return slot switch
         {

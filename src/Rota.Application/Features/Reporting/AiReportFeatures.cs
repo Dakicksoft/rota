@@ -31,6 +31,7 @@ public sealed record AiReportAnswer(
     public static AiReportAnswer NeedsClarification(string question) => new(false, Clarification: question);
 }
 
+/// <summary>Kayıtlı rapor.</summary>
 /// <param name="Spec">Raporun tarifi. Listede taşınıyor ki kaydedilen bir rapor açıldığında
 /// dışa aktarma ve yeniden kaydetme için istemcinin elinde tarif olsun — aksi hâlde bu iki
 /// düğme yalnızca yeni sorulan sorularda çalışırdı.</param>
@@ -208,6 +209,7 @@ internal sealed class RunReportSpecHandler(IReportEngine engine)
 
 // ── Kaydedilen raporlar ──────────────────────────────────────────────────────
 
+/// <summary>Kayıtlı raporları listeler.</summary>
 /// <param name="PinnedOnly">Yalnızca kontrol paneline sabitlenmiş kartlar.</param>
 public sealed record GetSavedReportsQuery(bool PinnedOnly = false) : IRequest<IReadOnlyList<SavedReportDto>>;
 

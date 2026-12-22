@@ -516,9 +516,9 @@
     private LoadPlanDetailDto? _renderedPlan;
 
     private IReadOnlyList<UnplacedSummary> Unplaced =>
-        string.IsNullOrWhiteSpace(_detail?.Plan.UnplacedItems)
-            ? []
-            : ParseUnplaced(_detail.Plan.UnplacedItems);
+        _detail?.Plan.UnplacedItems is { } unplaced && !string.IsNullOrWhiteSpace(unplaced)
+            ? ParseUnplaced(unplaced)
+            : [];
 
     protected override void OnParametersSet()
     {

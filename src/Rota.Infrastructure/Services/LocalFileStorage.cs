@@ -16,7 +16,7 @@ public sealed class LocalFileStorage : IFileStorage
     public LocalFileStorage(IOptions<FileStorageSettings> options)
     {
         _root = string.IsNullOrWhiteSpace(options.Value.LocalRootPath)
-            ? Path.Combine(Directory.GetCurrentDirectory(), "files")
+            ? Path.Join(Directory.GetCurrentDirectory(), "files")
             : options.Value.LocalRootPath;
         _rootWithSep = _root.EndsWith(Path.DirectorySeparatorChar) ? _root : _root + Path.DirectorySeparatorChar;
     }

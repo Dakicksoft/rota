@@ -84,7 +84,7 @@ public sealed class PostgresFixture
         ?? throw new InvalidOperationException("Kapsayıcı başlatılmadı.");
 
     [OneTimeSetUp]
-    public async Task StartAsync()
+    public static async Task StartAsync()
     {
         _modelServices = new ServiceCollection()
             .AddLogging()
@@ -121,7 +121,7 @@ public sealed class PostgresFixture
     }
 
     [OneTimeTearDown]
-    public async Task StopAsync()
+    public static async Task StopAsync()
     {
         await DisposeContainerAsync();
 

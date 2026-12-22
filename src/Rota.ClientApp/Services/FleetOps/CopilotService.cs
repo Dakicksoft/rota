@@ -11,6 +11,7 @@ public sealed record AiTaskDto(
     string? ProposedAction, string? ProposedArguments, string? ActionSummary, string? ActionResult,
     string? Model, int InputTokens, int OutputTokens, DateTime? Created);
 
+/// <summary>Asistanın bir tura verdiği yanıt.</summary>
 /// <param name="Report">Tur sırasında bir rapor çalıştıysa sonucu — panel tabloyu ve grafiği bundan çizer.</param>
 public sealed record CopilotAnswer(
     bool Success, Guid? TaskId, string? Answer, string? ProposedAction, string? ProposedArguments,

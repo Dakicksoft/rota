@@ -45,7 +45,7 @@ public sealed class LocalFileStorageTests
     [SetUp]
     public void SetUp()
     {
-        _root = Path.Combine(Path.GetTempPath(), "rota-file-tests-" + Guid.NewGuid().ToString("N"));
+        _root = Path.Join(Path.GetTempPath(), "rota-file-tests-" + Guid.NewGuid().ToString("N"));
         _storage = new LocalFileStorage(Options.Create(
             new FileStorageSettings { Disk = "local", LocalRootPath = _root }));
     }

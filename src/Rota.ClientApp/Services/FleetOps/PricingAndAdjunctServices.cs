@@ -100,7 +100,7 @@ public sealed record ServiceRateDto(
         var unit = PerUnitType?.Trim().ToLowerInvariant();
 
         return unit == "m"
-            ? $"{fee * 1000 / 100m:0.00} {Currency}/km"
+            ? $"{fee * 10m:0.00} {Currency}/km"
             : $"{fee / 100m:0.00} {Currency}/{(string.IsNullOrWhiteSpace(unit) ? "km" : unit)}";
     }
 

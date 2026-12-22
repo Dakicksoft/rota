@@ -5,6 +5,7 @@ using Rota.Domain.Common;
 
 namespace Rota.Application.Features.Drivers.FindClosestDrivers;
 
+/// <summary>Noktaya yakın bir sürücü.</summary>
 /// <param name="Online">
 /// Sürücünün uygulaması şu an açık mı. <b>Süzgeç değil, bilgi:</b> sonuç kümesini daraltmıyor,
 /// yalnızca çağırana bunu bildiriyor.

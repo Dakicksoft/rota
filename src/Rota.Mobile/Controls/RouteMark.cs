@@ -141,7 +141,7 @@ public sealed class RouteMark : GraphicsView
             if (_pathProgress <= 0f) return;
 
             var target = Cumulative[^1] * Math.Clamp(_pathProgress, 0f, 1f);
-            var path = new PathF();
+            using var path = new PathF();
             path.MoveTo(Points[0].X, Points[0].Y);
 
             for (var i = 1; i < Points.Length; i++)

@@ -69,13 +69,13 @@ public partial class LoadingPage : ContentPage
         _plan = plan;
 
         _steps.Clear();
-        foreach (var step in plan?.Steps ?? []) _steps.Add(step);
-
         if (plan is null)
         {
             HeaderCard.IsVisible = false;
             return;
         }
+
+        foreach (var step in plan.Steps) _steps.Add(step);
 
         HeaderCard.IsVisible = true;
         PlanLabel.Text = $"{plan.Name} · {plan.Steps.Count} adım";

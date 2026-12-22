@@ -70,6 +70,7 @@ internal sealed class RegeneratePortalKeyHandler(
 public sealed record UpdateCompanySettingsCommand(
     string Name, string TaxNumber, string Timezone) : IRequest<UpdateCompanySettingsResult>;
 
+/// <summary>Şirket ayarlarını güncelleme sonucu.</summary>
 /// <param name="Error">
 /// Kullanıcıya gösterilecek hata. Null ise işlem başarılı.
 /// </param>

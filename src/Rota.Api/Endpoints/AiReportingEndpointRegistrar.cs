@@ -21,6 +21,7 @@ namespace Rota.Api.Endpoints;
 /// </summary>
 public sealed class AiReportingEndpointRegistrar : IEndpointRegistrar
 {
+    /// <summary>Rapor tarifini taşıyan istek gövdesi.</summary>
     /// <param name="Spec">Rapor tarifi — <c>/ask</c> yanıtındaki nesnenin aynısı.</param>
     public sealed record SpecRequest(JsonElement Spec);
 

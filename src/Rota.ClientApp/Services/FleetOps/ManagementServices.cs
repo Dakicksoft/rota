@@ -212,6 +212,7 @@ public sealed class PlaceService(IHttpClientFactory httpClientFactory)
 {
     private HttpClient Http => httpClientFactory.CreateClient("apiservice");
 
+    /// <summary>Kayıtlı adresleri sayfa sayfa getirir.</summary>
     /// <param name="search">
     /// Ad ya da şehirde geçen metin. Sipariş ekranındaki adres kutusu bunu kullanıyor:
     /// adres sayısı sayfa boyutunu aştığında sunucuda süzmek, ilk 50 kaydı çekip

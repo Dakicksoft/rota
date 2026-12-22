@@ -160,7 +160,7 @@
     /// <summary>İki adımlı doğrulama açık mı — işaretlemede tekrar eden null kontrolünü toplar.</summary>
     private bool Is2faEnabled => UserProfileStore.Profile?.IsTwoFactorEnabled ?? false;
 
-    private DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
+    private readonly DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
     private bool _showConfigureAuthenticatorAppDialog;
     private string? qrCode;
     private string? verificationCode;
@@ -181,7 +181,7 @@
         {
             Snackbar.Add(e.Detail, Severity.Error);
         }
-        catch (ApiException e)
+        catch (ApiException)
         {
             Snackbar.Add("İki faktörlü kimlik doğrulama devre dışı bırakılamadı.", Severity.Error);
         }
@@ -244,7 +244,7 @@
             recoveryCodes = response.Codes;
             Snackbar.Add("Kurtarma kodları başarıyla oluşturuldu. Lütfen bunları güvenli bir yerde saklayın.", Severity.Success);
         }
-        catch (ApiException e)
+        catch (ApiException)
         {
             Snackbar.Add("Kurtarma kodları oluşturulamadı.", Severity.Error);
         }

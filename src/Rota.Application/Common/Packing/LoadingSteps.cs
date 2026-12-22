@@ -47,8 +47,11 @@ public static class LoadingSteps
 
     /// <summary>Aynı kutunun yatayda çevrilmiş hâli de aynı kalemdir.</summary>
     private static bool SameSize(Dimensions3D a, Dimensions3D b) =>
-        a.HeightMm == b.HeightMm
-        && ((a.LengthMm == b.LengthMm && a.WidthMm == b.WidthMm) || (a.LengthMm == b.WidthMm && a.WidthMm == b.LengthMm));
+        a.HeightMm == b.HeightMm && Footprint(a) == Footprint(b);
+
+    /// <summary>Tabanın kısa ve uzun kenarı; kutunun hangi yöne baktığından bağımsızdır.</summary>
+    private static (int Short, int Long) Footprint(Dimensions3D size) =>
+        (Math.Min(size.LengthMm, size.WidthMm), Math.Max(size.LengthMm, size.WidthMm));
 
     /// <summary>Grubun kapladığı alanın kaba tarifi: boyuna bölge, enine bölge, yükseklik.</summary>
     internal static string Describe(Dimensions3D bay, IReadOnlyList<PlacedItem> group)

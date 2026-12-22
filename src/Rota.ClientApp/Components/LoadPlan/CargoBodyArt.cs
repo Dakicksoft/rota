@@ -62,6 +62,7 @@ public static class CargoBodyArt
         double FrontX, double RearX, double GroundY,
         double BayLeftX, double BayRightX, double BayTopY);
 
+    /// <summary>Kasa biçimine göre çizimin bağlantı noktalarını verir.</summary>
     /// <param name="compact">
     /// Kısa gövde — 20' konteyner. Siluetler karikatür değil oran taşır: 20'lik bir konteyneri
     /// 40'lık ile aynı boyda çizmek, ekranda iki farklı aracı aynı gösterir.

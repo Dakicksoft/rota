@@ -117,7 +117,7 @@
     private bool deleteSuccess;
     private string? newEmailAddress;
 
-    private DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
+    private readonly DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
     private ProfileResponse? model => UserProfileStore.Profile;
 
     private async Task OnChangeMyEmail()

@@ -29,7 +29,7 @@
     public string? UserId { get; set; }
     [SupplyParameterFromQuery(Name = "changedEmail")]
     public string? ChangedEmail { get; set; }
-    private EmailChangeConfirmModel model = new();
+    private readonly EmailChangeConfirmModel model = new();
     private string? message;
     protected override void OnInitialized()
     {

@@ -57,7 +57,7 @@
                                      style="display:block;width:100%;max-height:320px;object-fit:contain;" />
                             </div>
                         }
-                        else if (proof.FileId is null)
+                        else if (proof.FileId is not { } fileId)
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">
                                 Görüntü yok — bu kanıt yalnızca not olarak kaydedilmiş.
@@ -67,7 +67,7 @@
                         {
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">
                                 Görüntü açılamadı.
-                                <MudLink Href="@Links.FileDownload(proof.FileId.Value)" Target="_blank">
+                                <MudLink Href="@Links.FileDownload(fileId)" Target="_blank">
                                     Dosyayı indir
                                 </MudLink>
                             </MudText>

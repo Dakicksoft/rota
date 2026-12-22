@@ -12,6 +12,7 @@ public sealed record ManifestDto(
     public LoadPlans.ManifestLoadingDto? Loading { get; init; }
 }
 
+/// <summary>Seferin bir durağı.</summary>
 /// <param name="Longitude">Durak konumu — harita çizimi ve navigasyon buradan beslenir; adresi
 /// koordinatsız girilmiş durakta boş kalır.</param>
 public sealed record ManifestStopDto(

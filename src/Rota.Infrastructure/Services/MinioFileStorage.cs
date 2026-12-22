@@ -16,7 +16,7 @@ public sealed class MinioFileStorage : IFileStorage
     private readonly IMinioClient _client;
     private readonly FileStorageSettings _settings;
     private readonly SemaphoreSlim _ensureLock = new(1, 1);
-    private bool _bucketEnsured;
+    private volatile bool _bucketEnsured;
 
     public MinioFileStorage(IOptions<FileStorageSettings> options)
     {

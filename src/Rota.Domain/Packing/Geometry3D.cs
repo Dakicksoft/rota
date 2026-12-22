@@ -99,6 +99,7 @@ public enum CargoBodyType
 /// </summary>
 public static class CargoBodyPresets
 {
+    /// <summary>Hazır kasa ölçüsü.</summary>
     /// <param name="DeckHeightMm">
     /// Kasa tabanının yerden tipik yüksekliği (yükleme rampası ve yerden toplam yük yüksekliği için).
     /// Konteynerde şasi üstündeki konteyner tabanı.

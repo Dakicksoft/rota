@@ -27,11 +27,11 @@ public sealed class PageLayoutConsistencyTests
     {
         var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
 
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "src", "Rota.ClientApp")))
+        while (dir is not null && !Directory.Exists(Path.Join(dir.FullName, "src", "Rota.ClientApp")))
             dir = dir.Parent;
 
         Assert.That(dir, Is.Not.Null, "çözüm kökü bulunamadı");
-        return new DirectoryInfo(Path.Combine(dir!.FullName, "src", "Rota.ClientApp"));
+        return new DirectoryInfo(Path.Join(dir!.FullName, "src", "Rota.ClientApp"));
     }
 
     private static IEnumerable<FileInfo> Pages() =>
@@ -54,7 +54,7 @@ public sealed class PageLayoutConsistencyTests
         var missing = Pages()
             .Select(Relative)
             .Where(p => !NonConsolePages.Any(x => p.StartsWith(x, StringComparison.Ordinal) || p == x))
-            .Where(p => !File.ReadAllText(Path.Combine(ClientAppRoot().FullName, p)).Contains("<PageShell"))
+            .Where(p => !File.ReadAllText(Path.Join(ClientAppRoot().FullName, p)).Contains("<PageShell"))
             .ToList();
 
         Assert.That(missing, Is.Empty,

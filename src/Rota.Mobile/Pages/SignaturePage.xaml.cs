@@ -24,6 +24,7 @@ public partial class SignaturePage : ContentPage
     private readonly Action<byte[]> _saved;
     private bool _closing;
 
+    /// <summary>İmza ekranını, imza kaydedilince çağrılacak işlemle açar.</summary>
     /// <param name="saved">
     /// Kaydedilen imzanın PNG'si. Vazgeçildiğinde ya da ekran başka bir yolla kapandığında
     /// hiç çağrılmıyor: imza yoksa haber de yok.

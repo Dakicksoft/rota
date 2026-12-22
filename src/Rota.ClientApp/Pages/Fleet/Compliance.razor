@@ -273,14 +273,14 @@
                 .Select(v => (v.Id, string.IsNullOrWhiteSpace(v.PlateNumber) ? v.Name : $"{v.PlateNumber} · {v.Name}"))
                 .ToList();
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { /* Seçenekler boş kalır; sayfa yine kullanılabilir. */ }
 
         try
         {
             var drivers = await DriverApi.GetDriversAsync(pageSize: 200);
             _driverOptions = (drivers?.Items ?? []).Select(d => (d.Id, d.Name)).ToList();
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { /* Seçenekler boş kalır; sayfa yine kullanılabilir. */ }
     }
     private string _newType = "Inspection";
     private DateTime? _newIssued = DateTime.Today;

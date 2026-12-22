@@ -54,18 +54,24 @@ public static class PalletPattern
 
         // 1 (sol alt) ve 3 (sağ üst) koliyi düz, 2 (sağ alt) ve 4 (sol üst) çevrilmiş dizer.
         for (var c1 = 0; c1 <= maxColumns; c1++)
-        for (var r1 = 0; r1 <= maxRows; r1++)
-        for (var c3 = 0; c3 <= maxColumns; c3++)
-        for (var r3 = 0; r3 <= maxRows; r3++)
         {
-            if (c1 * r1 == 0 && (c1 | r1) != 0 || c3 * r3 == 0 && (c3 | r3) != 0) continue;
-            if ((c1 + c3) * length > bayLength && (r1 + r3) * width > bayWidth) continue;
+            for (var r1 = 0; r1 <= maxRows; r1++)
+            {
+                for (var c3 = 0; c3 <= maxColumns; c3++)
+                {
+                    for (var r3 = 0; r3 <= maxRows; r3++)
+                    {
+                        if (c1 * r1 == 0 && (c1 | r1) != 0 || c3 * r3 == 0 && (c3 | r3) != 0) continue;
+                        if ((c1 + c3) * length > bayLength && (r1 + r3) * width > bayWidth) continue;
 
-            var (c2, r2, c4, r4) = Turned(c1, r1, c3, r3);
-            var count = c1 * r1 + c2 * r2 + c3 * r3 + c4 * r4;
-            if (count <= bestCount) continue;
-            bestCount = count;
-            best = (c1, r1, c3, r3);
+                        var (c2, r2, c4, r4) = Turned(c1, r1, c3, r3);
+                        var count = c1 * r1 + c2 * r2 + c3 * r3 + c4 * r4;
+                        if (count <= bestCount) continue;
+                        bestCount = count;
+                        best = (c1, r1, c3, r3);
+                    }
+                }
+            }
         }
 
         if (bestCount == 0) return [];

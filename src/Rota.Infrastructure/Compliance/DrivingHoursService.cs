@@ -106,6 +106,7 @@ public sealed class DrivingHoursService(
         return started;
     }
 
+    /// <summary>Sürücünün açık etkinlik kaydını kapatır.</summary>
     /// <param name="manifestId">
     /// Verilirse yalnızca o sefere bağlı kayıt kapanır. Sefer biterken sürücünün
     /// molası kapatılmamalı: mola seferden bağımsız sürüyor olabilir.

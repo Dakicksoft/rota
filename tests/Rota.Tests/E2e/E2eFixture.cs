@@ -36,7 +36,7 @@ public sealed class E2eFixture
     }
 
     [OneTimeSetUp]
-    public async Task StartAsync()
+    public static async Task StartAsync()
     {
         try
         {
@@ -62,7 +62,7 @@ public sealed class E2eFixture
     }
 
     [OneTimeTearDown]
-    public void Stop()
+    public static void Stop()
     {
         // Yalnızca kendi başlattıklarımız kapatılıyor; geliştiricinin açık bıraktığı
         // sunucuyu öldürmek onun oturumunu bozardı.
@@ -103,7 +103,7 @@ public sealed class E2eFixture
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
 
-        while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "src")))
+        while (directory is not null && !Directory.Exists(Path.Join(directory.FullName, "src")))
             directory = directory.Parent;
 
         return directory?.FullName

@@ -290,8 +290,7 @@
 
         _mapInitialized = false;
         try { await JS.InvokeVoidAsync("opsMap.dispose"); }
-        catch (JSDisconnectedException) { }
-        catch (InvalidOperationException) { }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException) { /* Sayfa kapanıyor; harita zaten gitti. */ }
     }
 
     public async ValueTask DisposeAsync() => await DisposeMapAsync();

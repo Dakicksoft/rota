@@ -56,8 +56,8 @@ public sealed class OrToolsRouteOptimizer(
         var starts = Enumerable.Range(0, vehicleCount).ToArray();
         var ends = Enumerable.Range(0, vehicleCount).ToArray();
 
-        var manager = new RoutingIndexManager(nodeCount, vehicleCount, starts, ends);
-        var routing = new RoutingModel(manager);
+        using var manager = new RoutingIndexManager(nodeCount, vehicleCount, starts, ends);
+        using var routing = new RoutingModel(manager);
 
         var transitCallback = routing.RegisterTransitCallback((fromIndex, toIndex) =>
         {

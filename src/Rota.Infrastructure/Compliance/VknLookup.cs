@@ -121,15 +121,15 @@ public sealed class GibVknLookup(
             var token = await LoginAsync(timeout.Token);
             if (token is null) return VknLookupResult.NotFound("oturum açılamadı");
 
-            using var response = await httpClient.PostAsync("/tvd_server/dispatch",
-                new FormUrlEncodedContent(new Dictionary<string, string>
-                {
-                    ["cmd"] = "vergiNoIslemleri_vergiNumarasiSorgulama",
-                    ["callid"] = Guid.CreateVersion7().ToString("N"),
-                    ["pageName"] = "vergiNoIslemleri",
-                    ["token"] = token,
-                    ["jp"] = JsonSerializer.Serialize(new { vergiNo = vkn }),
-                }), timeout.Token);
+            using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["cmd"] = "vergiNoIslemleri_vergiNumarasiSorgulama",
+                ["callid"] = Guid.CreateVersion7().ToString("N"),
+                ["pageName"] = "vergiNoIslemleri",
+                ["token"] = token,
+                ["jp"] = JsonSerializer.Serialize(new { vergiNo = vkn }),
+            });
+            using var response = await httpClient.PostAsync("/tvd_server/dispatch", form, timeout.Token);
 
             if (!response.IsSuccessStatusCode)
                 return VknLookupResult.NotFound($"HTTP {(int)response.StatusCode}");
@@ -154,14 +154,14 @@ public sealed class GibVknLookup(
 
     private async Task<string?> LoginAsync(CancellationToken ct)
     {
-        using var response = await httpClient.PostAsync("/tvd_server/assos-login",
-            new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["assoscmd"] = "cfsession",
-                ["rtype"] = "json",
-                ["fskey"] = _settings.SessionKey!,
-                ["fuserid"] = _settings.UserId!,
-            }), ct);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["assoscmd"] = "cfsession",
+            ["rtype"] = "json",
+            ["fskey"] = _settings.SessionKey!,
+            ["fuserid"] = _settings.UserId!,
+        });
+        using var response = await httpClient.PostAsync("/tvd_server/assos-login", form, ct);
 
         if (!response.IsSuccessStatusCode) return null;
 
