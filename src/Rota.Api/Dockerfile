@@ -1,4 +1,4 @@
-﻿FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 # Npgsql'in GSSAPI/Kerberos handshake kodu bu native kütüphaneyi arıyor — Kerberos auth
 # kullanılmasa bile eksikse "libgssapi_krb5.so.2: cannot open shared object file" hatasıyla çöker.
 # Resmi aspnet runtime imajından kaldırıldığı için elle kurulması gerekiyor.
@@ -14,7 +14,7 @@ WORKDIR /app
 EXPOSE 8080
 EXPOSE 8081
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["src/Rota.Api/Rota.Api.csproj", "src/Rota.Api/"]
