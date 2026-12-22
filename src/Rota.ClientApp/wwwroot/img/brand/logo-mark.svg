@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" role="img" aria-label="Rota">
+  <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14" fill="none" stroke="#14375F" stroke-width="3.6" stroke-linecap="round"/>
+  <circle cx="34" cy="14" r="4.4" fill="#F59E0B"/>
+</svg>

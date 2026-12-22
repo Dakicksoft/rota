@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Konum açıklaması — sistem izin diyaloğundan ÖNCE.
+
+    Play'in Kullanıcı Verileri politikası bu ekranı zorunlu tutuyor ve içeriğini de sayıyor: hangi
+    veri toplanıyor, ne için kullanılıyor, cihazdan çıkıp nereye gidiyor, ve reddedilebilir olduğu.
+    Dördü de aşağıda ayrı satırlarda; tek bir paragrafa gömülseydi hepsi yazılmış ama hiçbiri
+    okunmamış olurdu.
+
+    Karar düğmeleri platforma göre ayrışıyor; gerekçe aşağıda, "Karar" bölümünde.
+
+    Ekran tam ekran açılıyor (ModalPresentationStyle) — sayfa yaprağı olarak açılsaydı aşağı
+    kaydırılarak kapatılabilirdi, yani açıklama gösterilmiş ama izin hiç istenmemiş olurdu.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Rota.Mobile.Controls"
+             xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+             x:Class="Rota.Mobile.Pages.LocationConsentPage"
+             ios:Page.ModalPresentationStyle="FullScreen"
+             Shell.NavBarIsVisible="False"
+             Title="Konum">
+
+    <!-- Root: iPad'de yatay dolgusu kod arkasından büyütülüyor (WideScreen). -->
+    <Grid x:Name="Root" RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Spacing="20" Padding="24,32,24,16">
+
+                <controls:RouteMark HeightRequest="64" WidthRequest="64"
+                                    StrokeColor="{StaticResource Accent}"
+                                    DotColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryOnDark}}"
+                                    HorizontalOptions="Start"
+                                    SemanticProperties.Description="Rota" />
+
+                <!-- Metin platforma göre ayrışıyor, süslemeden değil: iOS'ta arka plan takibi
+                     yok (Guideline 2.5.4, bkz. Services/BackgroundLocation.cs). Tek metin
+                     bırakmak, iPhone'daki sürücüye olmayan bir toplamayı anlatmak olurdu —
+                     açıklama ekranının var olma sebebinin tam tersi. -->
+                <VerticalStackLayout Spacing="8">
+                    <Label Style="{StaticResource PageTitle}">
+                        <Label.Text>
+                            <OnPlatform x:TypeArguments="x:String"
+                                        Default="Konumunuz vardiya boyunca dispeçe iletilecek">
+                                <On Platform="iOS, MacCatalyst"
+                                    Value="Konumunuz, uygulama açıkken dispeçe iletilecek" />
+                            </OnPlatform>
+                        </Label.Text>
+                    </Label>
+                    <Label Style="{StaticResource Caption}">
+                        <Label.Text>
+                            <OnPlatform x:TypeArguments="x:String"
+                                        Default="Arka planda da toplanıyor. Devam etmeden önce bunu bilmenizi istiyoruz.">
+                                <On Platform="iOS, MacCatalyst"
+                                    Value="Devam etmeden önce ne toplandığını bilmenizi istiyoruz." />
+                            </OnPlatform>
+                        </Label.Text>
+                    </Label>
+                </VerticalStackLayout>
+
+                <!-- ── Ne toplanıyor ──────────────────────────────────────── -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="16">
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="NE TOPLANIYOR" Style="{StaticResource FieldLabel}" />
+                            <Label Text="Cihazınızın konumu: enlem, boylam, yön ve hız." />
+                        </VerticalStackLayout>
+
+                        <BoxView HeightRequest="1" />
+
+                        <!-- Play'in açıklama yükümlülüğü arka plan toplamasının açıkça
+                             söylenmesini istiyor: "uygulama kapalı ya da kullanılmıyorken de".
+                             İmalı bir cümle ("vardiya boyunca") bunu karşılamıyor.
+
+                             iOS'ta anlatılan şey bunun tersi: toplamanın nerede DURDUĞU.
+                             Sürücünün haritada donduğu anı bilmesi, dispeçin donmuş bir
+                             konuma güvenmemesi kadar önemli. -->
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="NE ZAMAN" Style="{StaticResource FieldLabel}" />
+                            <Label>
+                                <Label.Text>
+                                    <OnPlatform x:TypeArguments="x:String"
+                                                Default="Vardiya boyunca otuz saniyede bir — uygulama arka plandayken, başka bir uygulamadayken ve ekranınız kapalıyken de.">
+                                        <On Platform="iOS, MacCatalyst"
+                                            Value="Uygulama ekranda açıkken otuz saniyede bir. Başka bir uygulamaya geçtiğinizde, telefonu cebinize koyduğunuzda ve ekranınız kapalıyken konum paylaşımı durur." />
+                                    </OnPlatform>
+                                </Label.Text>
+                            </Label>
+                            <Label>
+                                <Label.Text>
+                                    <OnPlatform x:TypeArguments="x:String"
+                                                Default="Takip sürerken kaldırılamayan bir bildirim görürsünüz. Uygulamadan çıkış yaptığınızda durur.">
+                                        <On Platform="iOS, MacCatalyst"
+                                            Value="Konumunuz gönderilirken durum çubuğunda konum simgesi görünür. Uygulamadan çıkış yaptığınızda durur." />
+                                    </OnPlatform>
+                                </Label.Text>
+                            </Label>
+                        </VerticalStackLayout>
+
+                        <BoxView HeightRequest="1" />
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="NE İÇİN" Style="{StaticResource FieldLabel}" />
+                            <Label>
+                                <Label.Text>
+                                    <OnPlatform x:TypeArguments="x:String"
+                                                Default="Dispeçin canlı haritasında görünmeniz, müşterinin sevkiyatı takip edebilmesi ve teslimatın nerede yapıldığının kaydı.">
+                                        <On Platform="iOS, MacCatalyst"
+                                            Value="Uygulama açıkken dispeçin haritasında görünmeniz ve teslimatın nerede yapıldığının kaydı." />
+                                    </OnPlatform>
+                                </Label.Text>
+                            </Label>
+                        </VerticalStackLayout>
+
+                        <BoxView HeightRequest="1" />
+
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="NEREYE GİDİYOR" Style="{StaticResource FieldLabel}" />
+                            <Label Text="Yalnızca çalıştığınız şirketin Rota hesabına. Üçüncü bir şirkete aktarılmaz, reklam ya da analiz için kullanılmaz, satılmaz." />
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Reddin bedelini saklamamak: "hiçbir şey olmaz" demek yanlış olurdu, ama
+                     uygulamanın kullanılamaz hâle geleceğini ima etmek de öyle. -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="REDDEDERSENİZ" Style="{StaticResource FieldLabel}" />
+                        <Label Text="Uygulama çalışmaya devam eder: işlerinizi görür, barkod okutur, teslim kanıtı yükler ve işi kapatırsınız. Yalnızca haritada görünmez ve teslimat konumu kaydedilmez." />
+                        <Label Text="Kararınızı sonradan değiştirebilirsiniz."
+                               Style="{StaticResource Caption}" />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- ── Karar ──────────────────────────────────────────────────────── -->
+        <!-- Düğmeler platforma göre ayrışıyor: iki mağaza bu ekrandan farklı şeyler istiyor.
+
+             iOS'ta tek düğme var ve "Devam" yazıyor. App Review 1.0 (5) sürümünü tam olarak
+             bunun için geri çevirdi (5.1.1(iv)): sistem isteminden önce gösterilen kendi
+             ekranımız izin isteğinin yerine geçemez. "İzin ver" yazan bir düğme kararı burada
+             verdiriyormuş gibi görünüyor; "Şimdi değil" ise istemi hiç göstermeden ekranı
+             kapatıyordu. Artık buradan tek çıkış var ve sonu sistem istemi: kabul de ret de
+             orada, sürücünün gerçekten karar verdiği yerde veriliyor.
+
+             Android'de "İzin ver" + "Şimdi değil" duruyor. Play'in belirgin açıklama kuralı
+             açıklamanın kendisinde olumlu bir kullanıcı eylemi istiyor ve reddi zorlaştıran
+             ekran istemiyor; ayrıca arka plan konumu beyanıyla birlikte gönderilen tanıtım
+             videosu (store/play-background-location.md) tam olarak bu iki düğmeyi gösteriyor.
+             Metnin değişmesi videoyu ekranla uyumsuz bırakırdı.
+
+             Reddin karşılığı iki platformda da aynı: takip başlamıyor, uygulama çalışmaya
+             devam ediyor ve görev listesindeki uyarı çubuğu geri dönüş yolunu gösteriyor. -->
+        <Border Grid.Row="1" Padding="24,12,24,20" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <VerticalStackLayout Spacing="10">
+                <Button Text="{OnPlatform Default='İzin ver', iOS='Devam', MacCatalyst='Devam'}"
+                        Style="{StaticResource PrimaryAction}"
+                        Clicked="OnAcceptClicked" />
+                <Button Text="Şimdi değil" Style="{StaticResource OutlineButton}"
+                        HeightRequest="56"
+                        IsVisible="{OnPlatform Default=True, iOS=False, MacCatalyst=False}"
+                        Clicked="OnRefuseClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentPage>

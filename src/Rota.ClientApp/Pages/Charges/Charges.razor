@@ -1,0 +1,376 @@
+@page "/charges"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ChargeService ChargeApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Ek Hizmet & Yakıt Farkı</PageTitle>
+
+<PageShell Title="Ek Hizmet & Yakıt Farkı" Description="Bekleme, ekstra durak, hamaliye gibi kalemlerin fiyat listesi ve motorine endeksli navlun zammı">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Ek hizmet tarifeleri" Icon="@Icons.Material.Filled.Receipt">
+            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Ücretsiz süre yalnızca bekleme gibi süre bazlı kalemlerde anlamlıdır.
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => _showTariff = !_showTariff)">Tarife Ekle</MudButton>
+            </MudStack>
+
+            <MudCollapse Expanded="_showTariff">
+                <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+                    <MudGrid>
+                        <MudItem xs="12" sm="4">
+                            <MudSelect T="string" @bind-Value="_type" Label="Tür" Dense="true">
+                                @foreach (var (value, label) in Types)
+                                {
+                                    <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField @bind-Value="_unitPrice" Label="Birim fiyat (TL)" Min="0" Format="N2" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudSelect T="string" @bind-Value="_unit" Label="Birim" Dense="true">
+                                <MudSelectItem T="string" Value="@("hour")">saat</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("stop")">durak</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("item")">adet</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("day")">gün</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("trip")">sefer</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudNumericField @bind-Value="_freeUnits" Label="Ücretsiz miktar" Min="0" Format="N2"
+                                             HelperText="ör. ilk 2 saat" />
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudNumericField @bind-Value="_minCharge" Label="Asgari ücret (TL)" Min="0" Format="N2" />
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudNumericField @bind-Value="_maxCharge" Label="Azami ücret (TL)" Min="0" Format="N2" />
+                        </MudItem>
+                        <MudItem xs="12" sm="3">
+                            <MudTextField @bind-Value="_tariffName" Label="Ad (boşsa varsayılan)" />
+                        </MudItem>
+                    </MudGrid>
+                    <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                        <MudButton OnClick="@(() => _showTariff = false)">Vazgeç</MudButton>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                                   OnClick="SaveTariffAsync" Disabled="_busy">Kaydet</MudButton>
+                    </MudStack>
+                </MudPaper>
+            </MudCollapse>
+
+            @if (_loading)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_tariffs.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Tarife yok. Bekleme ücreti tanımlanmadan siparişlerde otomatik hesaplama çalışmaz.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_tariffs" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Tür</MudTh><MudTh>Ad</MudTh>
+                        <MudTh Style="text-align:right">Birim fiyat</MudTh>
+                        <MudTh>Birim</MudTh>
+                        <MudTh Style="text-align:right">Ücretsiz</MudTh>
+                        <MudTh Style="text-align:right">Asgari / Azami</MudTh>
+                        <MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Tür">
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default">@TypeLabel(context.Type)</MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Ad">@context.Name</MudTd>
+                        <MudTd DataLabel="Birim fiyat" Style="text-align:right">@Money(context.UnitPrice)</MudTd>
+                        <MudTd DataLabel="Birim">@UnitLabel(context.Unit)</MudTd>
+                        <MudTd DataLabel="Ücretsiz" Style="text-align:right">
+                            @(context.FreeUnits > 0 ? $"{context.FreeUnits:0.##}" : "—")
+                        </MudTd>
+                        <MudTd DataLabel="Asgari / Azami" Style="text-align:right">
+                            @(context.MinimumCharge is { } min ? Money(min) : "—")
+                            /
+                            @(context.MaximumCharge is { } max ? Money(max) : "—")
+                        </MudTd>
+                        <MudTd>
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => DeleteTariffAsync(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Yakıt farkı" Icon="@Icons.Material.Filled.LocalGasStation">
+            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Motorin fiyatı hangi kademeye düşerse navluna o oranda zam uygulanır.
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => _showFuel = !_showFuel)">Tarife Ekle</MudButton>
+            </MudStack>
+
+            <MudCollapse Expanded="_showFuel">
+                <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+                    <MudGrid>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField @bind-Value="_fuelName" Label="Tarife adı" Required="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudNumericField @bind-Value="_dieselPrice" Label="Güncel motorin (TL/lt)"
+                                             Min="0" Format="N2" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_bracketText" Label="Kademeler" Lines="6"
+                                          Variant="Variant.Outlined"
+                                          HelperText="Her satır: altSınır, üstSınır, yüzde — üst sınır boşsa tavansız. Örn: 50, 60, 8" />
+                        </MudItem>
+                    </MudGrid>
+                    <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                        <MudButton OnClick="@(() => _showFuel = false)">Vazgeç</MudButton>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                                   OnClick="SaveFuelAsync" Disabled="_busy">Kaydet</MudButton>
+                    </MudStack>
+                </MudPaper>
+            </MudCollapse>
+
+            @if (_fuels.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Yakıt farkı tarifesi yok — tekliflerde zam uygulanmaz.
+                </MudAlert>
+            }
+            else
+            {
+                @foreach (var fuel in _fuels)
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-3">
+                        <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                            <div>
+                                <MudText Typo="Typo.subtitle1">@fuel.Name</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    Motorin @Money(fuel.CurrentDieselPrice)/lt
+                                    @if (fuel.PriceUpdatedAt is { } updated)
+                                    {
+                                        <text> · @updated.ToLocalTime().ToString("dd.MM.yyyy HH:mm") güncellendi</text>
+                                    }
+                                </MudText>
+                            </div>
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                                <MudChip T="string" Color="@(fuel.CurrentPercent > 0 ? Color.Warning : Color.Default)">
+                                    şu an %@fuel.CurrentPercent.ToString("0.##")
+                                </MudChip>
+                                <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                               OnClick="@(() => UpdatePriceAsync(fuel))" />
+                                <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                               OnClick="@(() => DeleteFuelAsync(fuel))" />
+                            </MudStack>
+                        </MudStack>
+
+                        <MudSimpleTable Dense="true" Bordered="false" Striped="false" Elevation="0">
+                            <thead>
+                                <tr><th>Motorin aralığı (TL/lt)</th><th style="text-align:right">Navlun zammı</th></tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var bracket in fuel.Brackets)
+                                {
+                                    var active = fuel.CurrentDieselPrice >= bracket.MinPrice
+                                                 && (bracket.MaxPrice is null || fuel.CurrentDieselPrice < bracket.MaxPrice);
+                                    <tr style="@(active ? "font-weight:600" : "")">
+                                        <td>
+                                            @Money(bracket.MinPrice) —
+                                            @(bracket.MaxPrice is { } max ? Money(max) : "üstü")
+                                            @if (active) { <MudIcon Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" Class="ml-2" /> }
+                                        </td>
+                                        <td style="text-align:right">%@bracket.Percent.ToString("0.##")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudPaper>
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label)[] Types =
+    [
+        ("Detention", "Bekleme"), ("Loading", "Yükleme (hamaliye)"), ("Unloading", "Boşaltma (hamaliye)"),
+        ("ExtraStop", "Ekstra durak"), ("Tarp", "Branda"), ("Hazmat", "Tehlikeli madde (ADR)"),
+        ("Reefer", "Frigo çalıştırma"), ("Layover", "Konaklama"), ("CancelledOnArrival", "Araç gitti iş iptal"),
+        ("Weighing", "Kantar"), ("Escort", "Refakat"), ("Storage", "Ardiye"),
+        ("Redelivery", "Yeniden teslim"), ("Cleaning", "Kasa temizliği"), ("Toll", "Köprü/otoyol"),
+        ("Other", "Diğer"),
+    ];
+
+    private List<AccessorialTariffDto> _tariffs = new();
+    private List<FuelSurchargeDto> _fuels = new();
+    private bool _loading = true, _busy, _showTariff, _showFuel;
+
+    private string _type = "Detention", _unit = "hour", _tariffName = "";
+    private decimal _unitPrice, _freeUnits, _minCharge, _maxCharge;
+
+    private string _fuelName = "Standart yakıt farkı";
+    private decimal _dieselPrice = 50;
+    private string _bracketText = "0, 40, 0\n40, 50, 4\n50, 60, 8\n60, , 12";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _tariffs = await ChargeApi.GetTariffsAsync() ?? new();
+            _fuels = await ChargeApi.GetFuelSurchargesAsync() ?? new();
+        }
+        catch { Snackbar.Add("Tarifeler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveTariffAsync()
+    {
+        if (_unitPrice <= 0) { Snackbar.Add("Birim fiyat girin.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            // Ekranda TL girilir, sunucu kuruş bekler.
+            var ok = await ChargeApi.CreateTariffAsync(
+                _type, Kurus(_unitPrice), _unit,
+                string.IsNullOrWhiteSpace(_tariffName) ? null : _tariffName, _freeUnits,
+                _minCharge > 0 ? Kurus(_minCharge) : null,
+                _maxCharge > 0 ? Kurus(_maxCharge) : null, null);
+
+            if (ok)
+            {
+                Snackbar.Add("Tarife eklendi.", Severity.Success);
+                _unitPrice = _freeUnits = _minCharge = _maxCharge = 0;
+                _tariffName = ""; _showTariff = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteTariffAsync(AccessorialTariffDto tariff)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Tarifeyi sil", $"{tariff.Name} silinecek.", yesText: "Sil", cancelText: "Vazgeç");
+        if (confirmed != true) return;
+
+        if (await ChargeApi.DeleteTariffAsync(tariff.Id)) { Snackbar.Add("Silindi.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private async Task SaveFuelAsync()
+    {
+        var brackets = ParseBrackets(_bracketText);
+        if (brackets is null)
+        {
+            Snackbar.Add("Kademeler okunamadı — her satır 'alt, üst, yüzde' olmalı.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            if (await ChargeApi.CreateFuelSurchargeAsync(_fuelName, Kurus(_dieselPrice), brackets))
+            {
+                Snackbar.Add("Yakıt farkı tarifesi eklendi.", Severity.Success);
+                _showFuel = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task UpdatePriceAsync(FuelSurchargeDto fuel)
+    {
+        var parameters = new DialogParameters<DieselPriceDialog>
+        {
+            { x => x.CurrentPrice, fuel.CurrentDieselPrice / 100m },
+        };
+
+        var dialog = await DialogService.ShowAsync<DieselPriceDialog>($"{fuel.Name} — motorin fiyatı", parameters);
+        if (await dialog.Result is not { Canceled: false, Data: decimal price }) return;
+
+        if (await ChargeApi.UpdateDieselPriceAsync(fuel.Id, Kurus(price)))
+        {
+            Snackbar.Add("Motorin fiyatı güncellendi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private async Task DeleteFuelAsync(FuelSurchargeDto fuel)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Tarifeyi sil", $"{fuel.Name} ve kademeleri silinecek.", yesText: "Sil", cancelText: "Vazgeç");
+        if (confirmed != true) return;
+
+        if (await ChargeApi.DeleteFuelSurchargeAsync(fuel.Id)) { Snackbar.Add("Silindi.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    /// <summary>
+    /// "alt, üst, yüzde" satırlarını kademe listesine çevirir. Üst sınır boş bırakılabilir
+    /// (tavansız son kademe). Tek satır bile bozuksa null döner — yarım tarife kaydedilmemeli.
+    /// </summary>
+    private static List<object>? ParseBrackets(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+
+        var result = new List<object>();
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split(',', StringSplitOptions.TrimEntries);
+            if (parts.Length != 3) return null;
+
+            if (!decimal.TryParse(parts[0], out var min)) return null;
+            decimal? max = string.IsNullOrWhiteSpace(parts[1])
+                ? null
+                : decimal.TryParse(parts[1], out var m) ? m : null;
+            if (!string.IsNullOrWhiteSpace(parts[1]) && max is null) return null;
+            if (!decimal.TryParse(parts[2], out var percent)) return null;
+
+            result.Add(new
+            {
+                minPrice = Kurus(min),
+                maxPrice = max is { } value ? Kurus(value) : (long?)null,
+                percent,
+            });
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    private static long Kurus(decimal lira) => (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string TypeLabel(string type) =>
+        Types.FirstOrDefault(t => t.Value == type).Label ?? type;
+
+    private static string UnitLabel(string unit) => unit switch
+    {
+        "hour" => "saat", "stop" => "durak", "item" => "adet",
+        "day" => "gün", "trip" => "sefer", _ => unit,
+    };
+}

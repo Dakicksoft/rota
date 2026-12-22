@@ -1,0 +1,94 @@
+@* Taslak seferin sürücü/aracını değiştirir; seferdeki siparişlerin ataması da taşınır. *@
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@inject ManifestService ManifestApi
+@inject DriverService Drivers
+@inject VehicleService Vehicles
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Sürücü / Araç Değiştir — @Title</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else
+        {
+            <MudSelect T="Guid?" @bind-Value="_driverId" Label="Sürücü" Dense="true" Class="mb-3">
+                @foreach (var d in _drivers)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)d.Id)">@d.Name</MudSelectItem>
+                }
+            </MudSelect>
+
+            <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="Araç (boşsa sürücünün aracı)" Dense="true" Clearable="true">
+                @foreach (var v in _vehicles)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)v.Id)">
+                        @v.Name @(string.IsNullOrWhiteSpace(v.PlateNumber) ? "" : $"({v.PlateNumber})")
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="@(_busy || _driverId is null)" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public Guid ManifestId { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public Guid? CurrentDriverId { get; set; }
+    [Parameter] public Guid? CurrentVehicleId { get; set; }
+
+    private List<DriverDto> _drivers = new();
+    private List<VehicleDto> _vehicles = new();
+    private Guid? _driverId, _vehicleId;
+    private bool _loading = true, _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var drivers = await Drivers.GetDriversAsync(pageSize: 200);
+            _drivers = drivers?.Items ?? new();
+
+            var vehicles = await Vehicles.GetVehiclesAsync(pageSize: 200);
+            _vehicles = vehicles?.Items ?? new();
+
+            _driverId = CurrentDriverId;
+            _vehicleId = CurrentVehicleId;
+        }
+        catch { Snackbar.Add("Veriler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_driverId is not { } driverId) return;
+
+        _busy = true;
+        try
+        {
+            var (ok, error) = await ManifestApi.ReassignAsync(ManifestId, driverId, _vehicleId);
+
+            if (ok)
+            {
+                Snackbar.Add("Sürücü/araç güncellendi.", Severity.Success);
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+            else Snackbar.Add(error ?? "Atama değiştirilemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+}

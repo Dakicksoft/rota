@@ -1,0 +1,248 @@
+@page "/request"
+@attribute [Authorize]
+@inject ShipmentService Api
+@inject ISnackbar Snackbar
+
+<PageTitle>Taşıma Talebi</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="pb-10">
+    <MudStack Spacing="4">
+        @* ── Form ─────────────────────────────────────────────────────── *@
+        <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+            <MudStack Spacing="4">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Yeni taşıma talebi</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Talebiniz taşıyıcınıza iletilir. Kabul edildiğinde sevkiyat olarak
+                        listenizde görünür.
+                    </MudText>
+                </div>
+
+                @if (_error is { } error)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true"
+                              ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+                        @error
+                    </MudAlert>
+                }
+
+                @* Adresler serbest metin: müşteri taşıyıcının adres defterini görmüyor
+                   ve görmemeli — orada başka müşterilerin noktaları var. *@
+                <MudTextField @bind-Value="_pickup" Label="Alım adresi" Lines="2"
+                              Placeholder="Örn. Tuzla OSB, 5. Cadde No:12, İstanbul"
+                              HelperText="Yükün alınacağı yer." />
+
+                <MudTextField @bind-Value="_pickupContact" Label="Alım yeri ilgilisi (isteğe bağlı)"
+                              Placeholder="Ad ve telefon" />
+
+                <MudTextField @bind-Value="_dropoff" Label="Teslim adresi" Lines="2"
+                              Placeholder="Örn. OSTİM, 100. Sokak No:4, Ankara"
+                              HelperText="Yükün teslim edileceği yer." />
+
+                <MudTextField @bind-Value="_dropoffContact" Label="Teslim yeri ilgilisi (isteğe bağlı)"
+                              Placeholder="Ad ve telefon" />
+
+                <MudDivider Class="my-1" />
+
+                <MudTextField @bind-Value="_cargo" Label="Yük" Lines="2"
+                              Placeholder="Örn. 20 palet beyaz eşya"
+                              HelperText="Ne taşınacak? Ambalaj ve özel koşulları da yazabilirsiniz." />
+
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField @bind-Value="_weight" Label="Toplam ağırlık (kg)"
+                                         Min="0" HideSpinButtons="true" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField @bind-Value="_pieces" Label="Parça adedi"
+                                         Min="0" HideSpinButtons="true" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudDatePicker @bind-Date="_pickupDate" Label="İstenen alım tarihi"
+                                       MinDate="DateTime.Today" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudTextField @bind-Value="_notes" Label="Not (isteğe bağlı)" Lines="2"
+                              Placeholder="Taşıyıcınızın bilmesi gereken başka bir şey" />
+
+                <MudStack Row Justify="Justify.FlexEnd">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                               OnClick="SubmitAsync" Disabled="_busy">
+                        @if (_busy)
+                        {
+                            <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                            <span>Gönderiliyor…</span>
+                        }
+                        else
+                        {
+                            <span>Talebi Gönder</span>
+                        }
+                    </MudButton>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+
+        @* ── Geçmiş talepler ──────────────────────────────────────────── *@
+        <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+            <MudText Typo="Typo.subtitle1" Class="font-weight-bold mb-3">Taleplerim</MudText>
+
+            @if (_loading)
+            {
+                <ContentLoader Variant="LoaderVariant.Table" Rows="3" />
+            }
+            else if (_requests is null or { Count: 0 })
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Henüz talep göndermediniz.
+                </MudText>
+            }
+            else
+            {
+                <MudStack Spacing="3">
+                    @foreach (var request in _requests)
+                    {
+                        <MudPaper Outlined="true" Elevation="0" Class="pa-3 rounded-lg">
+                            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start"
+                                      Spacing="3" Wrap="Wrap.Wrap">
+                                <MudStack Spacing="1" Style="min-width:0;flex:1">
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">
+                                        @request.PickupAddress → @request.DropoffAddress
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @request.CargoDescription
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @Format(request.Created)
+                                    </MudText>
+
+                                    @* Ret gerekçesi görünür olmalı: müşteri neden
+                                       reddedildiğini bilmeden aynı talebi tekrar gönderir. *@
+                                    @if (!string.IsNullOrWhiteSpace(request.RejectionReason))
+                                    {
+                                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-1">
+                                            @request.RejectionReason
+                                        </MudAlert>
+                                    }
+                                </MudStack>
+
+                                <MudStack Spacing="2" AlignItems="AlignItems.End">
+                                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(request.Status)">
+                                        @request.StatusLabel
+                                    </MudChip>
+
+                                    @if (request.Status == "Pending")
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                                   OnClick="@(() => CancelAsync(request))">
+                                            Geri çek
+                                        </MudButton>
+                                    }
+                                </MudStack>
+                            </MudStack>
+                        </MudPaper>
+                    }
+                </MudStack>
+            }
+        </MudPaper>
+    </MudStack>
+</MudContainer>
+
+@code {
+    private string _pickup = "";
+    private string _dropoff = "";
+    private string _cargo = "";
+    private string? _pickupContact;
+    private string? _dropoffContact;
+    private string? _notes;
+    private double? _weight;
+    private int? _pieces;
+    private DateTime? _pickupDate;
+
+    private bool _busy;
+    private bool _loading = true;
+    private string? _error;
+    private List<ShipmentRequestDto>? _requests;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _requests = await Api.GetRequestsAsync();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy) return;
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await Api.CreateRequestAsync(new NewRequest(
+                _pickup.Trim(), _dropoff.Trim(), _cargo.Trim(),
+                _pickupContact?.Trim(), _dropoffContact?.Trim(), _pickupDate,
+                _weight, _pieces, _notes?.Trim()));
+
+            if (!result.Ok)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Snackbar.Add("Talebiniz taşıyıcınıza iletildi.", Severity.Success);
+            ClearForm();
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CancelAsync(ShipmentRequestDto request)
+    {
+        if (await Api.CancelRequestAsync(request.Id))
+        {
+            Snackbar.Add("Talep geri çekildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            // Taşıyıcı bu arada karar vermiş olabilir; liste tazeleniyor ki
+            // kullanıcı güncel durumu görsün.
+            Snackbar.Add("Talep geri çekilemedi — taşıyıcınız değerlendirmiş olabilir.", Severity.Warning);
+            await LoadAsync();
+        }
+    }
+
+    private void ClearForm()
+    {
+        _pickup = _dropoff = _cargo = "";
+        _pickupContact = _dropoffContact = _notes = null;
+        _weight = null;
+        _pieces = null;
+        _pickupDate = null;
+    }
+
+    private static string Format(DateTime? value) =>
+        value is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Converted" => Color.Success,
+        "Rejected" => Color.Error,
+        "Canceled" => Color.Default,
+        _ => Color.Info,
+    };
+}

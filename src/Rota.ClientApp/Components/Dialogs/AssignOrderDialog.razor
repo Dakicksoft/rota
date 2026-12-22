@@ -1,0 +1,148 @@
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+
+@*
+    Siparişe sürücü ve araç atar.
+
+    Elle atama konsolda hiç yoktu: tek yol Dispatch ekranındaki "Optimize Et & Ata" idi ve o
+    hepsini birden atıyordu. Optimizer'ın bilemeyeceği şeyler — sürücü o mahalleyi tanıyor,
+    müşteri onu istiyor, araç uygun değil — dispeç için sürekli çıkan durumlar.
+
+    SÜRÜCÜ VE ARAÇ TEK EKRANDA, ÇÜNKÜ SUNUCU İKİSİNİ BİRLİKTE YAZIYOR. Order.Assign her iki
+    alanı da olduğu gibi üzerine yazıyor; yalnızca sürücü gönderen bir ekran, mevcut araç
+    atamasını sessizce koparırdı. Bu yüzden ikisi de baştan mevcut değerleriyle dolu geliyor.
+*@
+<MudDialog>
+    @* Genişliği açan taraf çağıran: DialogOptions ile FullWidth. Burada min-width vermek,
+       iç yığını diyalogdan geniş yapıp alanların kenardan taşmasına yol açıyordu. *@
+    <DialogContent>
+        <MudStack Spacing="4">
+
+            @if (_loading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else
+            {
+                <MudSelect T="Guid?" Value="_driverId" ValueChanged="OnDriverChanged" Label="Sürücü"
+                           Variant="Variant.Outlined" Clearable="true" AnchorOrigin="Origin.BottomCenter">
+                    @foreach (var d in _drivers)
+                    {
+                        <MudSelectItem T="Guid?" Value="@d.Id">@d.Name — @d.StatusLabel</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="Araç"
+                           Variant="Variant.Outlined" Clearable="true" AnchorOrigin="Origin.BottomCenter">
+                    @foreach (var v in _vehicles)
+                    {
+                        <MudSelectItem T="Guid?" Value="@v.Id">@(v.PlateNumber ?? "—") — @v.Name</MudSelectItem>
+                    }
+                </MudSelect>
+
+                @*
+                    Uyarılar yalnızca gerçekten bir şey KAYBEDİLECEKSE çıkıyor: kaldırılacak bir
+                    atama yokken "kaldırılır" demek, hiçbir şeyin değişmediği bir kaydetmeyi
+                    tehlikeli gösterirdi. Ölçüt siparişin açılıştaki hâli (DriverId/VehicleId),
+                    kutuların o anki değeri değil.
+                *@
+                @if (VehicleId is not null && _vehicleId is null)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">
+                        Araç seçilmedi. Kaydedilirse siparişin aracı kaldırılır.
+                    </MudAlert>
+                }
+
+                @if ((DriverId is not null || VehicleId is not null) && _driverId is null && _vehicleId is null)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">
+                        İkisi de boş: kaydedilirse siparişin ataması tamamen kaldırılır.
+                    </MudAlert>
+                }
+
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Sürücü seçtiğinizde araç, künyesindeki araçla dolduruluyor; elle
+                    değiştirebilirsiniz. Pasif sürücüler listede yer almaz.
+                </MudText>
+            }
+        </MudStack>
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit" Disabled="@_loading">
+            Ata
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    // Snackbar ve DialogService _Imports.razor'dan global geliyor; burada yeniden
+    // enjekte etmek çakışıyor.
+    [Inject] private DriverService DriverService { get; set; } = default!;
+    [Inject] private VehicleService VehicleService { get; set; } = default!;
+
+    /// <summary>Siparişin şu anki sürücüsü; diyalog bununla açılıyor.</summary>
+    [Parameter] public Guid? DriverId { get; set; }
+
+    /// <summary>Siparişin şu anki aracı.</summary>
+    [Parameter] public Guid? VehicleId { get; set; }
+
+    private List<DriverDto> _drivers = [];
+    private List<VehicleDto> _vehicles = [];
+    private Guid? _driverId;
+    private Guid? _vehicleId;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _driverId = DriverId;
+        _vehicleId = VehicleId;
+
+        try
+        {
+            var drivers = await DriverService.GetDriversAsync(pageSize: 200);
+            var vehicles = await VehicleService.GetVehiclesAsync(pageSize: 200);
+
+            // Pasif sürücü listelenmiyor: ona iş vermek zaten mümkün değil ve listede
+            // durması, seçilebilir bir seçenekmiş gibi görünürdü. Siparişin mevcut sürücüsü
+            // pasifleşmişse istisna — yoksa seçim kutusu boş görünür ve dispeç, siparişin
+            // atanmamış olduğunu sanırdı.
+            _drivers = (drivers?.Items ?? [])
+                .Where(d => !d.IsInactive || d.Id == DriverId)
+                .OrderBy(d => d.Name)
+                .ToList();
+
+            _vehicles = (vehicles?.Items ?? []).OrderBy(v => v.PlateNumber).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            Snackbar.Add("Sürücü ve araç listesi yüklenemedi.", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Sürücü değişince aracı onun künyesindeki araçla dolduruyor.
+    ///
+    /// <para>Yalnızca araç boşsa ya da önceki sürücünün aracıysa: dispeç aracı bilerek
+    /// değiştirdiyse, sürücüyü değiştirmek o seçimi geri almamalı.</para>
+    /// </summary>
+    private void OnDriverChanged(Guid? driverId)
+    {
+        var previous = _drivers.FirstOrDefault(d => d.Id == _driverId);
+        _driverId = driverId;
+
+        if (_vehicleId is not null && _vehicleId != previous?.VehicleId)
+            return;
+
+        _vehicleId = _drivers.FirstOrDefault(d => d.Id == driverId)?.VehicleId;
+    }
+
+    private void Submit() => Dialog.Close(DialogResult.Ok(new AssignSelection(_driverId, _vehicleId)));
+}

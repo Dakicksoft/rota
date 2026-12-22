@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Müşteri Portalı — Rota</title>
+    <base href="/" />
+
+    <!-- Portal müşteriye özel; arama motorlarında yeri yok. -->
+    <meta name="robots" content="noindex, nofollow" />
+
+    <link rel="preload" href="_content/Rota.UiKit/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <link href="_content/Rota.UiKit/css/app.css" rel="stylesheet" />
+    <link href="css/portal.css" rel="stylesheet" />
+</head>
+
+<body>
+    <div id="app">
+        <div class="portal-boot">Yükleniyor…</div>
+    </div>
+
+    <div id="blazor-error-ui" class="blazor-error-boundary">
+        Beklenmeyen bir hata oluştu.
+        <a href="" class="reload">Yenile</a>
+    </div>
+
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="js/portal.js"></script>
+    <script src="_framework/blazor.webassembly.js"></script>
+</body>
+
+</html>

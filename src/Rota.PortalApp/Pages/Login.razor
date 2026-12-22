@@ -1,0 +1,138 @@
+@page "/login"
+@layout EmptyLayout
+@inject PortalAuthStateProvider Auth
+@inject NavigationManager Navigation
+@inject PortalOptions Options
+
+<PageTitle>Giriş — Müşteri Portalı</PageTitle>
+
+<div class="portal-auth">
+    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-6" Style="width:100%;max-width:26rem">
+        <MudStack Spacing="4">
+            <div>
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                    <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Color="Color.Primary" />
+                    <MudText Typo="Typo.h5">Müşteri Portalı</MudText>
+                </MudStack>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Sevkiyatlarınızı izleyin, belgelerinize ulaşın.
+                </MudText>
+            </div>
+
+            @* Hata formun içinde ve kalıcı: sunucu kilitlenme süresi gibi bilgileri
+               burada söylüyor ve kullanıcı yeniden yazarken görmeli. *@
+            @if (_error is { } error)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true"
+                          ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+                    @error
+                </MudAlert>
+            }
+
+            @* Kiracı çözülemediyse form gösterilmiyor: giriş denemesi zaten
+               başarısız olur ve kullanıcı sebebini anlamadan uğraşırdı. *@
+            @if (string.IsNullOrWhiteSpace(Options.PortalKey))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true">
+                    Bu adres bir firmaya bağlı değil. Taşıyıcınızın size gönderdiği
+                    portal bağlantısını kullanın.
+                </MudAlert>
+            }
+            else
+            {
+            <EditForm Model="@this" OnValidSubmit="SubmitAsync">
+                <MudStack Spacing="3">
+                    <MudTextField @bind-Value="_email" Label="E-posta"
+                                  InputType="InputType.Email"
+                                  Placeholder="ornek@sirketiniz.com"
+                                  UserAttributes="@EmailAttributes" />
+
+                    <MudTextField @bind-Value="_password" Label="Şifre"
+                                  InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                                  Adornment="Adornment.End"
+                                  AdornmentIcon="@(_showPassword ? Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff)"
+                                  OnAdornmentClick="@(() => _showPassword = !_showPassword)"
+                                  AdornmentAriaLabel="@(_showPassword ? "Şifreyi gizle" : "Şifreyi göster")"
+                                  UserAttributes="@PasswordAttributes" />
+
+                    <MudButton ButtonType="ButtonType.Submit" FullWidth="true"
+                               Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                               Disabled="_busy">
+                        @if (_busy)
+                        {
+                            <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                            <span>Giriş yapılıyor…</span>
+                        }
+                        else
+                        {
+                            <span>Giriş Yap</span>
+                        }
+                    </MudButton>
+                </MudStack>
+            </EditForm>
+            }
+
+            @* Kayıt bağlantısı yok, bilerek: portal hesabını taşıyıcı şirket açıyor.
+               Bunu söylemek, "hesabım yok" diye arayan müşteriyi doğru yere yönlendiriyor. *@
+            <MudDivider />
+            <MudText Typo="Typo.caption" Class="mud-text-secondary" Align="Align.Center">
+                Hesabınız yoksa taşıyıcı firmanızla iletişime geçin — portal erişimini onlar tanımlar.
+            </MudText>
+        </MudStack>
+    </MudPaper>
+</div>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private bool _busy;
+    private bool _showPassword;
+    private string? _error;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private static readonly Dictionary<string, object> EmailAttributes = new()
+    {
+        ["autocomplete"] = "username",
+        ["inputmode"] = "email",
+        ["spellcheck"] = "false",
+    };
+
+    private static readonly Dictionary<string, object> PasswordAttributes = new()
+    {
+        ["autocomplete"] = "current-password",
+    };
+
+    private async Task SubmitAsync()
+    {
+        if (_busy) return;
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_password))
+        {
+            _error = "E-posta ve şifrenizi girin.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await Auth.LoginAsync(_email.Trim(), _password);
+
+            if (!result.Ok)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            // Giriş öncesi gidilmek istenen adrese dönülüyor; yoksa sevkiyat listesine.
+            Navigation.NavigateTo(
+                string.IsNullOrWhiteSpace(ReturnUrl) ? "/" : Uri.UnescapeDataString(ReturnUrl));
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

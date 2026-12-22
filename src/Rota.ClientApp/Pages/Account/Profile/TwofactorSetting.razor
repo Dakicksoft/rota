@@ -1,0 +1,265 @@
+﻿@using Net.Codecrete.QrCodeGenerator
+
+<MudStack Spacing="4">
+
+    <!-- İki adımlı doğrulama -->
+    <AppSection Title="İki Adımlı Doğrulama"
+                     Description="Şifrenizin yanı sıra telefonunuzdaki uygulamanın ürettiği 6 haneli kodu da isteriz. Böylece şifreniz başkasının eline geçse bile hesabınıza giremez."
+                     Icon="@Icons.Material.Outlined.Shield">
+        <Badge>
+            @if (Is2faEnabled)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" Text="Açık" />
+            }
+            else
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined" Text="Kapalı" />
+            }
+        </Badge>
+
+        <ChildContent>
+            @if (!Is2faEnabled)
+            {
+               
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    <MudText Typo="Typo.body2">
+                        Operasyon ve müşteri verilerinizi korumak için açmanızı öneririz. Kurulum
+                        yaklaşık bir dakika sürer.
+                    </MudText>
+                </MudAlert>
+            }
+
+            <AppRow Label="Kimlik doğrulama uygulaması"
+                         Hint="Google Authenticator, Microsoft Authenticator veya benzeri"
+                         Divider="false">
+                <ValueContent>
+                    <MudText Typo="Typo.body2" Class="@(Is2faEnabled ? "mud-success-text" : "mud-text-secondary")">
+                        @(Is2faEnabled ? "Kurulu" : "Kurulu değil")
+                    </MudText>
+                </ValueContent>
+            </AppRow>
+        </ChildContent>
+
+        <Actions>
+            @if (Is2faEnabled)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="Disable2fa">
+                    Devre Dışı Bırak
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Outlined.PhoneIphone"
+                           OnClick="@(() => AuthenticatorAppValueChanged(true))">
+                    Kurulumu Başlat
+                </MudButton>
+            }
+        </Actions>
+    </AppSection>
+
+    <!-- Kurtarma kodları -->
+    <AppSection Title="Kurtarma Kodları"
+                     Description="Telefonunuzu kaybederseniz hesabınıza bu tek kullanımlık kodlarla girebilirsiniz."
+                     Icon="@Icons.Material.Outlined.VpnKey">
+        <ChildContent>
+            @if (!Is2faEnabled)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Kurtarma kodu oluşturmak için önce iki adımlı doğrulamayı açmanız gerekir.
+                </MudText>
+            }
+            else if (recoveryCodes is null || !recoveryCodes.Any())
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Henüz kurtarma kodu oluşturmadınız.
+                </MudText>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                    <MudText Typo="Typo.body2">
+                        Bu kodlar <b>yalnızca bir kez</b> gösterilir ve sunucuda saklanmaz.
+                        Şimdi güvenli bir yere kaydedin.
+                    </MudText>
+                </MudAlert>
+
+              
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var recoveryCode in recoveryCodes)
+                    {
+                        <MudPaper Outlined="true" Elevation="0" Class="px-3 py-1 rounded"
+                                  Style="font-family:monospace;font-size:0.875rem;letter-spacing:0.5px;">
+                            @recoveryCode
+                        </MudPaper>
+                    }
+                </div>
+            }
+        </ChildContent>
+
+        <Actions>
+            @if (recoveryCodes != null && recoveryCodes.Any())
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@CopyToClipboard"
+                           StartIcon="@Icons.Material.Outlined.ContentCopy">
+                    Kopyala
+                </MudButton>
+            }
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                       Disabled="@(!Is2faEnabled)" OnClick="GenerateRecoveryCodes">
+                @(recoveryCodes != null && recoveryCodes.Any() ? "Yeniden Oluştur" : "Kod Oluştur")
+            </MudButton>
+        </Actions>
+    </AppSection>
+
+</MudStack>
+<MudDialog @bind-Visible="_showConfigureAuthenticatorAppDialog" Options="dialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.QrCode2" Class="mr-3" Size="Size.Small" /> Kimlik Doğrulama Uygulamasını Yapılandır
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <div class="d-flex flex-column gap-3">
+            <MudText Typo="Typo.subtitle2">Kimlik doğrulama uygulamasını kullanmak için aşağıdaki adımları izleyin:</MudText>
+            <MudText Typo="Typo.body1">
+                1. Microsoft Authenticator gibi iki faktörlü kimlik doğrulama uygulaması indirin:
+
+                <a href="https://go.microsoft.com/fwlink/?Linkid=825072">Android</a> ve
+
+                <a href="https://go.microsoft.com/fwlink/?Linkid=825073">iOS</a> veya
+
+                Google Authenticator uygulaması indirin:
+
+                <a href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2&amp;hl=en">Android</a> ve
+
+                <a href="https://itunes.apple.com/us/app/google-authenticator/id388497605?mt=8">iOS</a>.
+            </MudText>
+            <MudText Typo="Typo.body1">
+                2. QR kodunu tarayın veya bu anahtarı <kbd>@sharedKey</kbd> iki faktörlü kimlik doğrulama uygulamanıza girin. Boşluklar ve büyük/küçük harf duyarlılığı önemli değildir.<p></p>
+                @if (qrCode != null)
+                {
+                    <div style="width:180px;height:180px">@((MarkupString)qrCode)</div>
+                }
+            </MudText>
+            <MudText Typo="Typo.body1">
+                3. QR kodunu taradıktan veya yukarıdaki anahtarı girdikten sonra, iki faktörlü kimlik doğrulama uygulamanız size benzersiz bir kod verecektir.
+
+                Aşağıdaki onay kutusuna kodu girin.
+            </MudText>
+
+            <MudTextField T="string" MaxLength="6" Label="Doğrulama Kodu" @bind-Value="verificationCode"></MudTextField>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="Verify">Doğrula</MudButton>
+        <MudButton Color="Color.Default" OnClick="Close">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+@code {
+    /// <summary>İki adımlı doğrulama açık mı — işaretlemede tekrar eden null kontrolünü toplar.</summary>
+    private bool Is2faEnabled => UserProfileStore.Profile?.IsTwoFactorEnabled ?? false;
+
+    private DialogOptions dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
+    private bool _showConfigureAuthenticatorAppDialog;
+    private string? qrCode;
+    private string? verificationCode;
+    private string sharedKey = string.Empty;
+    private string authenticatorUri = "otpauth://totp/rota?secret";
+    private List<string>? recoveryCodes;
+    public async Task Disable2fa()
+    {
+        try
+        {
+            await ApiClient.Account.Disable2fa.GetAsync();
+            var profile = UserProfileStore.Profile;
+            profile.IsTwoFactorEnabled = false;
+            UserProfileStore.Set(profile);
+            Snackbar.Add("İki faktörlü kimlik doğrulama başarıyla devre dışı bırakıldı.", Severity.Success);
+        }
+        catch (ProblemDetails e)
+        {
+            Snackbar.Add(e.Detail, Severity.Error);
+        }
+        catch (ApiException e)
+        {
+            Snackbar.Add("İki faktörlü kimlik doğrulama devre dışı bırakılamadı.", Severity.Error);
+        }
+
+    }
+    private async Task AuthenticatorAppValueChanged(bool value)
+    {
+        if (Navigation.BaseUri == "https://app.rota.solutions/" && UserProfileStore.Profile.Username == "Administrator")
+        {
+            Snackbar.Add("Test hesapları, demo ortamında iki faktörlü kimlik doğrulamayı etkinleştiremez. Lütfen test için kendi hesabınızı kullanın.", Severity.Info);
+            return;
+        }
+        if (value)
+        {
+            var response = await ApiClient.Account.GenerateAuthenticator.GetAsync(q => q.QueryParameters.AppName = AppSettings.AppName);
+            if (response is not null)
+            {
+                _showConfigureAuthenticatorAppDialog = true;
+                authenticatorUri = response.AuthenticatorUri;
+                sharedKey = response.SharedKey;
+                var qr = QrCode.EncodeText(response.AuthenticatorUri, QrCode.Ecc.Medium);
+                qrCode = qr.ToSvgString(4);
+            }
+        }
+    }
+    public Task Close()
+    {
+        _showConfigureAuthenticatorAppDialog = false;
+        return Task.CompletedTask;
+    }
+    public async Task Verify()
+    {
+        try
+        {
+            await ApiClient.Account.Enable2fa.PostAsync(new Enable2faRequest() { AppName = AppSettings.AppName, VerificationCode = verificationCode });
+            var profile = UserProfileStore.Profile;
+            profile.IsTwoFactorEnabled = true;
+            UserProfileStore.Set(profile);
+            _showConfigureAuthenticatorAppDialog = false;
+            Snackbar.Add("İki faktörlü kimlik doğrulama başarıyla etkinleştirildi.", Severity.Success);
+        }
+        catch (ApiException e)
+        {
+            if (e.ResponseStatusCode == 404)
+            {
+                Snackbar.Add("Kullanıcı bulunamadı.", Severity.Error);
+            }
+            else
+            {
+                Snackbar.Add("Geçersiz doğrulama kodu", Severity.Error);
+            }
+        }
+
+    }
+    private async Task GenerateRecoveryCodes()
+    {
+        try
+        {
+            var response = await ApiClient.Account.GenerateRecoveryCodes.GetAsync();
+            recoveryCodes = response.Codes;
+            Snackbar.Add("Kurtarma kodları başarıyla oluşturuldu. Lütfen bunları güvenli bir yerde saklayın.", Severity.Success);
+        }
+        catch (ApiException e)
+        {
+            Snackbar.Add("Kurtarma kodları oluşturulamadı.", Severity.Error);
+        }
+    }
+    private async Task CopyToClipboard()
+    {
+        if (recoveryCodes != null && recoveryCodes.Any())
+        {
+            var codes = string.Join(Environment.NewLine, recoveryCodes);
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", codes);
+            Snackbar.Add("Kurtarma kodları panoya kopyalandı!", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add("Kopyalanacak kurtarma kodu yok.", Severity.Warning);
+        }
+    }
+}

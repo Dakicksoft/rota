@@ -1,0 +1,282 @@
+﻿@page "/account/signup"
+@inject Rota.ClientApp.Services.Identity.VknLookupService VknLookup
+
+@using Rota.ClientApp.Components.Autocompletes
+
+
+<PageTitle>Hesap oluştur</PageTitle>
+<div class="auth-form">
+    <div>
+        <MudText Typo="Typo.h5" Class="auth-form-title">Hesap oluştur</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            Hesap açmak şirketinizi de sisteme kaydeder.
+        </MudText>
+    </div>
+
+    @* Hata formun içinde: kayıt formu uzun, köşedeki bildirim kaydırılmış bir
+       ekranda hiç görülmeyebiliyordu. VKN çakışması da buraya düşüyor. *@
+    @if (_error is { } error)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1"
+                  ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+            @error
+        </MudAlert>
+    }
+
+    <div class="d-flex flex-column gap-2">
+        <EditForm Model="@model" OnValidSubmit="OnValidSubmit">
+            <DataAnnotationsValidator/>
+            <div class="d-flex flex-column gap-2">
+                @* Şirket bilgisi en başta: kaydolan kişi bir kiracı açıyor, kişisel
+                   bilgiden önce hangi şirket adına açtığını görmeli. VKN önce soruluyor
+                   çünkü unvanı ondan doldurmayı deniyoruz. *@
+                <MudTextField Value="@model.TaxNumber" ValueChanged="@OnTaxNumberChanged" T="string"
+                              For="@(() => model.TaxNumber)"
+                              Label="Vergi kimlik numarası (VKN)"
+                              Placeholder="10 haneli"
+                              HelperText="Şirketiniz sisteme bu numarayla tanımlanır."
+                              Required="true" RequiredError="Vergi kimlik numaranızı girin."
+                              Immediate="true"
+                              Adornment="Adornment.End"
+                              AdornmentIcon="@(_lookingUp ? Icons.Material.Filled.HourglassEmpty : null)"
+                              UserAttributes="@VknAttributes" />
+
+                @* Çözüm bulunduğunda kullanıcıya ne olduğunu söylüyoruz: alan kendiliğinden
+                   dolduğunda "bunu ben mi yazdım" tereddüdü doğuyor. Alan düzenlenebilir
+                   kalıyor — çözülen unvan yanlışsa kullanıcı düzeltebilmeli. *@
+                @if (_titleResolved)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary" Style="margin-top:-.5rem">
+                        Unvan vergi kaydından dolduruldu. Yanlışsa düzeltebilirsiniz.
+                    </MudText>
+                }
+
+                <MudTextField @bind-Value="model.CompanyLegalName" For="@(() => model.CompanyLegalName)"
+                              Label="Şirket yasal unvanı"
+                              Placeholder="Örn. Rota Lojistik Taşımacılık A.Ş."
+                              HelperText="Fatura ve e-İrsaliyelerde görünecek resmî unvan."
+                              Required="true" RequiredError="Şirketinizin yasal unvanını girin."
+                              UserAttributes="@OrgAttributes" />
+
+                <MudDivider Class="my-2" />
+
+                <MudTextField @bind-Value="model.FirstName" For="@(() => model.FirstName)" Label="Ad"
+                              Required="true" RequiredError="Adınızı girin."
+                              Immediate="true"></MudTextField>
+                <MudTextField @bind-Value="model.LastName" For="@(() => model.LastName)" Label="Soyad"
+                              Required="true" RequiredError="Soyadınızı girin."
+                              Immediate="true"></MudTextField>
+                <MudTextField @bind-Value="model.Email" For="@(() => model.Email)" Label="E-posta"
+                              Placeholder="ornek@eposta.com" Required="true" RequiredError="E-posta adresinizi girin."
+                              HelperText="Hesabınızı doğrulamak için bu adrese bir bağlantı göndereceğiz."
+                              Immediate="true"></MudTextField>
+                <PasswordInput Field="@(() => model.Password)" @bind-Value="@model.Password" Label="Şifre"
+                               HelperText="En az 8 karakter; bir büyük harf, bir küçük harf, bir rakam ve bir özel karakter."
+                               RequiredError="Bir şifre belirleyin."/>
+                <PasswordInput Field="@(() => model.ConfirmPassword)" @bind-Value="@model.ConfirmPassword"
+                               Label="Şifre (tekrar)"
+                               RequiredError="Şifrenizi tekrar girin."/>
+                @* <TimeZoneAutocomplete T="string" For="@(() => model.TimeZoneId)" @bind-Value="model.TimeZoneId" Label="Zaman dilimi" Placeholder="Zaman dilimi"></TimeZoneAutocomplete> *@
+                @* <div class="d-flex flex-row align-center justify-space-between"> *@
+                @*     <MudCheckBox @bind-Value="model.CheckPrivacy" For="@(() => model.CheckPrivacy)">Şartları ve gizlilik politikasını kabul ediyorum.</MudCheckBox> *@
+                @* </div> *@
+                <MudCheckBox @bind-Value="model.SubscribeNewsletter" For="@(() => model.SubscribeNewsletter)"
+                             Color="Color.Primary" Dense="true" Class="mt-2">
+                    <MudText Typo="Typo.body2">
+                        Lojistik operasyonunu iyileştiren ipuçlarını ve yeni özellikleri e-posta ile almak istiyorum.
+                        <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">
+                            İsteğe bağlı. Dilediğiniz zaman tek tıkla çıkabilirsiniz.
+                        </MudText>
+                    </MudText>
+                </MudCheckBox>
+                <MudButton Disabled="@waiting" ButtonType="ButtonType.Submit" FullWidth="true"
+                           Variant="Variant.Filled" Color="Color.Primary" Class="mt-2">Hesap oluştur
+                </MudButton>
+            </div>
+        </EditForm>
+
+        <MudDivider Class="my-2" />
+        <div class="d-flex flex-row gap-1 justify-center">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Hesabınız var mı?</MudText>
+            <MudLink Href="/account/signin" Typo="Typo.body2">Giriş yap</MudLink>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool waiting = false;
+    private SignupModel model = new();
+
+    /// <summary>Formun içindeki hata satırı — VKN çakışması dahil.</summary>
+    private string? _error;
+
+    // Parola yöneticileri ve tarayıcı otomatik doldurması için ipuçları.
+    private static readonly Dictionary<string, object> OrgAttributes = new()
+    {
+        ["autocomplete"] = "organization",
+    };
+
+    private static readonly Dictionary<string, object> VknAttributes = new()
+    {
+        ["inputmode"] = "numeric",
+        ["maxlength"] = "10",
+        ["autocomplete"] = "off",
+    };
+
+    private bool _lookingUp;
+
+    /// <summary>Unvan vergi kaydından mı geldi — kullanıcıya söylemek için.</summary>
+    private bool _titleResolved;
+
+    /// <summary>En son sorgulanan VKN; aynı numarayı tekrar sormayı önler.</summary>
+    private string? _lastLookedUp;
+
+    /// <summary>
+    /// VKN tamamlandığında unvanı doldurmayı dener.
+    ///
+    /// <para>Üç kural var. Birincisi: yalnızca 10 hane girildiğinde sorulur — her tuşta
+    /// istek atmak hem gereksiz hem de hız sınırına takılmanın en kısa yolu. İkincisi:
+    /// kullanıcının yazdığı unvanın üzerine yazılmaz; yalnızca alan boşsa ya da içindeki
+    /// değer önceki bir çözümden geldiyse doldurulur. Üçüncüsü: sorgu başarısız olursa
+    /// hiçbir şey söylenmez, kullanıcı zaten elle yazabilir — çalışmayan bir kolaylığı
+    /// hata gibi göstermek gereksiz endişe yaratırdı.</para>
+    /// </summary>
+    private async Task OnTaxNumberChanged(string value)
+    {
+        model.TaxNumber = value;
+
+        var vkn = (value ?? "").Trim();
+
+        if (vkn.Length != 10 || !vkn.All(char.IsDigit) || vkn == _lastLookedUp)
+            return;
+
+        _lastLookedUp = vkn;
+
+        // Kullanıcı unvanı kendi yazdıysa dokunmuyoruz.
+        if (!string.IsNullOrWhiteSpace(model.CompanyLegalName) && !_titleResolved)
+            return;
+
+        _lookingUp = true;
+        StateHasChanged();
+
+        try
+        {
+            var response = await VknLookup.LookupAsync(vkn);
+
+            if (response.Resolved && !string.IsNullOrWhiteSpace(response.Title))
+            {
+                model.CompanyLegalName = response.Title;
+                _titleResolved = true;
+            }
+        }
+        catch
+        {
+            // Kolaylık çalışmadı; kayıt akışı etkilenmiyor.
+        }
+        finally
+        {
+            _lookingUp = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnValidSubmit(EditContext context)
+    {
+        var online = await OnlineStatusInterop.GetOnlineStatusAsync();
+        if (!online)
+        {
+            _error = "İnternet bağlantınız yok gibi görünüyor. Bağlandığınızda tekrar deneyin.";
+            return;
+        }
+
+        waiting = true;
+        _error = null;
+        var result = await ApiClientServiceProxy.ExecuteAsync(async () =>
+        {
+            await ApiClient.Account.Signup.PostAsync(new SignupRequest()
+            {
+                Email = model.Email,
+                FirstName = model.FirstName,
+                LastName = model.LastName,
+                Password = model.Password,
+                CompanyLegalName = model.CompanyLegalName,
+                TaxNumber = model.TaxNumber,
+                Provider = model.Provider,
+                TimeZoneId = model.TimeZoneId,
+                SubscribeNewsletter = model.SubscribeNewsletter
+            });
+            return true;
+        });
+        result.Switch(
+            ok =>
+            {
+                Snackbar.Add("Hesabınız oluşturuldu. Son adım: e-postanıza gönderdiğimiz doğrulama bağlantısına tıklayın.", Severity.Success);
+                Navigation.NavigateTo("/account/signupsuccessful");
+                waiting = false;
+            },
+            invalid =>
+            {
+                // Sunucu VKN çakışmasını ve geçersiz VKN'yi kendi metniyle döndürüyor;
+                // burada kendi cümlemizi yazmak o metni gizlerdi.
+                _error = ApiErrorMessage.From(invalid,
+                    "Hesap oluşturulamadı. Bilgileri kontrol edip tekrar deneyin.");
+                waiting = false;
+            },
+            error =>
+            {
+                _error = "Hesabınız şu an oluşturulamadı. Birazdan tekrar deneyin.";
+                waiting = false;
+            });
+    }
+
+    public class SignupModel
+    {
+        [Required(ErrorMessage = "Şirketinizin yasal unvanını girin.")]
+        [MaxLength(256, ErrorMessage = "Yasal unvan 256 karakterden uzun olamaz.")]
+        public string CompanyLegalName { get; set; } = string.Empty;
+
+        // Yalnızca format denetimi; algoritmik geçerlilik sunucuda TurkishIdentifiers
+        // ile bakılıyor. Aynı algoritmayı istemciye kopyalamak, ikisinin zamanla
+        // ayrışması demek olurdu.
+        [Required(ErrorMessage = "Vergi kimlik numaranızı girin.")]
+        [RegularExpression(@"^\d{10}$", ErrorMessage = "Vergi kimlik numarası 10 haneli olmalı.")]
+        public string TaxNumber { get; set; } = string.Empty;
+
+        [Required]
+        [EmailAddress(ErrorMessage = "Geçerli bir e-posta adresi giriniz.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Adınızı giriniz")]
+        [MaxLength(255, ErrorMessage = "Ad 255 karakterden uzun olamaz.")]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Soyadınızı giriniz")]
+        [MaxLength(255, ErrorMessage = "Soyad 255 karakterden uzun olamaz.")]
+        public string LastName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Şifre zorunludur")]
+        [StringLength(30, ErrorMessage = "Şifre en az 8 karakter uzunluğunda olmalıdır.", MinimumLength = 8)]
+        [RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$",
+            ErrorMessage = "Şifre en az 8 karakter olmalı; en az bir büyük harf, bir küçük harf, bir rakam ve bir özel karakter içermelidir.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Required]
+        [Compare(nameof(Password), ErrorMessage = "Şifreler uyuşmuyor.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+
+        [Range(typeof(bool), "true", "true", ErrorMessage = "Gizlilik politikasını kabul etmelisiniz.")]
+        public bool CheckPrivacy { get; set; } = true;
+
+        // Ticari ileti için açık rıza. Varsayılan olarak işaretsiz olmalı — önceden işaretli
+        // bir kutu 6563 sayılı Kanun anlamında geçerli rıza sayılmaz.
+        public bool SubscribeNewsletter { get; set; }
+
+        // Kullanıcıya gösterilmeyen teknik alanlar — doğrulama mesajı gerekmez.
+        [MaxLength(50)]
+        public string? TimeZoneId { get; set; } = "Europe/Istanbul";
+
+        [MaxLength(20)]
+        public string? Provider { get; set; } = "Local";
+    }
+
+}

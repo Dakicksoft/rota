@@ -1,0 +1,195 @@
+@page "/fuel-reports"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@inject FuelReportService FuelReportService
+@inject VehicleService Vehicles
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Yakıt Raporları</PageTitle>
+
+<PageShell Title="Yakıt Raporları" Description="Araç yakıt alımları. Sürücü uygulamasından ve buradan girilir.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => OpenForm(null))" Disabled="_busy">Yakıt Girişi</MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_loading) { <ContentLoader Rows="5" /> }
+    else if (_items.Count == 0) { <EmptyState Icon="@Icons.Material.Outlined.LocalGasStation"
+                    Title="Henüz yakıt kaydı yok"
+                    Description="Yakıt girişleri sefer kârlılığı ve araç gideri raporlarını besler." /> }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>No</MudTh><MudTh>Araç</MudTh><MudTh>Hacim</MudTh><MudTh>Tutar</MudTh>
+                <MudTh>Km</MudTh><MudTh>Durum</MudTh><MudTh>Tarih</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="No">@context.PublicId</MudTd>
+                <MudTd DataLabel="Araç">@VehicleName(context.VehicleId)</MudTd>
+                <MudTd DataLabel="Hacim">@(context.Volume.HasValue ? $"{context.Volume} {context.VolumeUnit}" : "—")</MudTd>
+                <MudTd DataLabel="Tutar">@(context.Amount.HasValue ? $"{context.Amount.Value / 100m:0.00} {context.Currency}" : "—")</MudTd>
+                <MudTd DataLabel="Km">@(context.Odometer?.ToString("0") ?? "—")</MudTd>
+                <MudTd DataLabel="Durum"><MudChip T="string" Size="Size.Small" Color="Color.Default">@context.StatusLabel</MudChip></MudTd>
+                <MudTd DataLabel="Tarih">@(context.Created?.ToLocalTime().ToString("dd.MM.yyyy") ?? "—")</MudTd>
+                <MudTd>
+                    <MudStack Row Spacing="0">
+                        <MudTooltip Text="Düzelt">
+                            <MudIconButton aria-label="Düzelt" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="_busy"
+                                           OnClick="@(() => OpenForm(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Sil">
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           Disabled="_busy" OnClick="@(() => DeleteAsync(context))" />
+                        </MudTooltip>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Ekleme ve düzeltme aynı form. Konum ve sefer bağı burada yok: ilkini sürücü
+   uygulaması pompada yazıyor, ikincisini kârlılık akışı kuruyor. *@
+<MudDialog @bind-Visible="_formOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing is null ? "Yakıt Girişi" : "Yakıt Kaydını Düzelt")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudSelect T="Guid?" @bind-Value="_formVehicleId" Label="Araç" Dense="true" Class="mb-3">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Seçilmedi</MudSelectItem>
+            @foreach (var vehicle in _vehicles)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)vehicle.Id)">
+                    @(vehicle.PlateNumber ?? vehicle.Name)
+                </MudSelectItem>
+            }
+        </MudSelect>
+        <MudGrid>
+            <MudItem xs="6">
+                <MudNumericField T="double?" @bind-Value="_formVolume" Label="Hacim" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudTextField @bind-Value="_formUnit" Label="Birim" HelperText="L, kg…" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="decimal?" @bind-Value="_formAmount" Label="Tutar (TL)" Min="0" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="double?" @bind-Value="_formOdometer" Label="Kilometre" Min="0" Clearable="true" />
+            </MudItem>
+        </MudGrid>
+        <MudTextField @bind-Value="_formNotes" Label="Not" Lines="2" Class="mt-2" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _formOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<FuelReportDto> _items = new();
+    private List<VehicleDto> _vehicles = new();
+    private bool _loading = true, _busy;
+
+    private bool _formOpen;
+    private FuelReportDto? _editing;
+    private Guid? _formVehicleId;
+    private double? _formVolume, _formOdometer;
+    private decimal? _formAmount;
+    private string? _formUnit = "L", _formNotes;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = (await FuelReportService.GetFuelReportsAsync())?.Items ?? new();
+
+            // Tabloda plaka gösterilebilsin diye: rapor yalnızca araç kimliğini taşıyor.
+            _vehicles = (await Vehicles.GetVehiclesAsync(pageSize: 200))?.Items ?? new();
+        }
+        catch { Snackbar.Add("Yakıt raporları yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private string VehicleName(Guid? id) =>
+        id is { } vehicleId && _vehicles.FirstOrDefault(v => v.Id == vehicleId) is { } vehicle
+            ? vehicle.PlateNumber ?? vehicle.Name
+            : "—";
+
+    private void OpenForm(FuelReportDto? report)
+    {
+        _editing = report;
+        _formVehicleId = report?.VehicleId;
+        _formVolume = report?.Volume;
+        _formUnit = report?.VolumeUnit ?? "L";
+        _formAmount = report?.Amount is { } kurus ? kurus / 100m : null;
+        _formOdometer = report?.Odometer;
+        _formNotes = report?.Notes;
+        _formOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        // Tutar kuruşa çevriliyor: sunucu para birimlerini tam sayı olarak tutuyor.
+        var amount = _formAmount is { } value
+            ? (long)Math.Round(value * 100, MidpointRounding.AwayFromZero)
+            : (long?)null;
+
+        _busy = true;
+        try
+        {
+            var ok = _editing is null
+                ? await FuelReportService.CreateFuelReportAsync(
+                    _formVehicleId, _formVolume, _formUnit, amount, _formOdometer, _formNotes)
+                : await FuelReportService.UpdateFuelReportAsync(
+                    _editing.Id, _formVehicleId, _formVolume, _formUnit, amount, _formOdometer, _formNotes);
+
+            if (!ok)
+            {
+                Snackbar.Add(_editing is null ? "Kayıt eklenemedi." : "Kayıt düzeltilemedi.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(_editing is null ? "Yakıt kaydı eklendi." : "Yakıt kaydı düzeltildi.", Severity.Success);
+            _formOpen = false;
+            await LoadAsync();
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(FuelReportDto report)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Yakıt kaydını sil",
+            $"{report.PublicId} silinecek. Sefere bağlıysa kârlılık hesabından da düşer.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            if (await FuelReportService.DeleteFuelReportAsync(report.Id))
+            {
+                Snackbar.Add("Yakıt kaydı silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Silinemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+}

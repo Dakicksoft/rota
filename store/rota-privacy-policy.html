@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<!--
+  Rota Sürücü gizlilik politikası — rota.solutions için tek başına duran bir sayfa.
+
+  Bilerek kendi kendine yeter: markanın rengini ve tipografisini taşıyor ama hiçbir dış stil
+  dosyasına, yazı tipine ya da betiğe bağlı değil. Böylece siteye de, statik bir barındırıcıya da
+  olduğu gibi bırakılabiliyor.
+
+  Bu sayfanın olması gereken tek şey ULAŞILABİLİR olmak: düz bir adres, giriş yok, yönlendirme yok,
+  okumak için JavaScript gerekmiyor. Google Play, politika adresi bir robot için çözülmeyen
+  uygulamayı reddediyor; App Store Connect de gönderimi o alanı doğrulamadan geçirmiyor.
+
+  Spoilarm'ın politikasından farkı, işin özündeki fark: Rota Sürücü VERİ TOPLUYOR. Konum, fotoğraf,
+  imza ve iş kaydı sunucuya gidiyor. Bu yüzden sayfa kısa değil ve her satırı, kodda karşılığı olan
+  bir cümle. Uygulama bir veri akışı kazandığında ya da kaybettiğinde bu dosya kodla aynı commit'te
+  değişir — bkz. store/privacy-labels.md.
+
+  KÖŞELİ PARANTEZLİ ALANLAR YAYINDAN ÖNCE DOLDURULACAK. Sarı zeminle işaretlendiler ki gözden
+  kaçmasınlar; biri dolmadan bu sayfa yayına verilmemeli.
+-->
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rota Sürücü — Gizlilik Politikası</title>
+<meta name="description" content="Rota Sürücü mobil uygulamasının gizlilik politikası: hangi veriler işleniyor, neden, ne kadar süreyle ve haklarınız.">
+<link rel="canonical" href="https://rota.solutions/surucu/gizlilik">
+<style>
+  :root {
+    --brand: #14375F;          /* Sefer Laciverti */
+    --brand-dark: #0C2340;     /* Gece Zemini */
+    --accent: #F59E0B;         /* Sinyal Amberi */
+    --day: #6BA5E7;            /* Gündüz Mavisi */
+    --ink: #0F1E33;
+    --muted: #5A6B82;
+    --line: #E2E8F0;
+    --page: #F7F9FC;
+    --card: #ffffff;
+    --maxw: 880px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.75;
+    color: var(--ink);
+    background: var(--page);
+  }
+
+  a { color: var(--brand); }
+  a:hover { color: var(--brand-dark); }
+
+  /* ---------- header ---------- */
+
+  .site-header { background: #fff; border-bottom: 1px solid var(--line); padding: 14px 20px; }
+  .site-header .inner {
+    max-width: 1140px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--brand); }
+  .brand span { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+  .site-nav { list-style: none; display: flex; gap: 22px; margin: 0; padding: 0; }
+  .site-nav a {
+    color: #445; text-decoration: none; font-size: 13px;
+    letter-spacing: .03em; text-transform: uppercase;
+  }
+  .site-nav a:hover { color: var(--brand); }
+
+  /* ---------- banner ---------- */
+
+  .banner {
+    background: linear-gradient(160deg, var(--brand) 0%, var(--brand-dark) 70%, #06111F 100%);
+    color: #EAF2FB; text-align: center; padding: 46px 20px 42px;
+  }
+  .banner h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: -.01em; }
+  .banner p { margin: 0; color: #A8BFDA; font-size: 14px; }
+  .banner .rule { width: 54px; height: 3px; background: var(--accent); margin: 18px auto 0; }
+
+  /* ---------- card ---------- */
+
+  main { padding: 0 20px 60px; }
+  .card {
+    max-width: var(--maxw); margin: -26px auto 0;
+    background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+    padding: 34px 38px 42px; box-shadow: 0 1px 3px rgba(12,35,64,.07);
+  }
+
+  section + section { margin-top: 44px; padding-top: 34px; border-top: 1px solid var(--line); }
+
+  h2 { font-size: 21px; margin: 0 0 10px; color: var(--brand); }
+  h3 {
+    font-size: 14px; margin: 28px 0 8px; color: var(--brand-dark);
+    text-transform: uppercase; letter-spacing: .05em;
+  }
+  p { margin: 0 0 14px; }
+  ul { margin: 0 0 14px; padding-inline-start: 22px; }
+  li { margin-bottom: 7px; }
+
+  .meta { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+
+  .lede {
+    border-inline-start: 3px solid var(--accent);
+    background: #FFF8EC; padding: 16px 20px; margin: 0 0 26px;
+  }
+  .lede p:last-child { margin-bottom: 0; }
+
+  .note {
+    border-inline-start: 3px solid var(--day);
+    background: #F1F6FD; padding: 16px 20px; margin: 0 0 26px;
+  }
+  .note p:last-child { margin-bottom: 0; }
+
+  table { width: 100%; border-collapse: collapse; margin: 0 0 18px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 9px 12px; text-align: start; vertical-align: top; }
+  th { background: #F2F6FB; font-weight: 600; color: var(--brand-dark); }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px; background: #F1F5F9; padding: 1px 5px; border-radius: 3px;
+  }
+
+  /* Yayından önce doldurulacak alanlar. Görmezden gelinemeyecek kadar sarı olması bilinçli. */
+  .todo {
+    background: #FEF3C7; border-bottom: 2px solid var(--accent);
+    padding: 0 4px; font-weight: 600;
+  }
+
+  .contact {
+    margin-top: 30px; padding: 18px 20px;
+    background: #FBFCFE; border: 1px solid var(--line);
+    border-radius: 6px; font-size: 14px;
+  }
+  .contact p:last-child { margin-bottom: 0; }
+
+  /* ---------- footer ---------- */
+
+  .site-footer { background: var(--brand-dark); color: #A8BFDA; font-size: 13px; padding: 40px 20px 26px; }
+  .site-footer .inner { max-width: 1140px; margin: 0 auto; }
+  .site-footer h4 {
+    color: #fff; font-size: 14px; letter-spacing: .04em;
+    text-transform: uppercase; margin: 0 0 8px;
+  }
+  .site-footer a { color: #fff; }
+  .copyright {
+    border-top: 1px solid rgba(255,255,255,.14); padding-top: 18px; margin-top: 26px;
+    display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between;
+  }
+
+  @media (max-width: 640px) {
+    .card { padding: 24px 20px 30px; margin-top: -18px; }
+    .banner { padding: 34px 18px 30px; }
+    .banner h1 { font-size: 24px; }
+    h2 { font-size: 19px; }
+    .site-header .inner { justify-content: center; }
+    table, thead, tbody, th, td, tr { display: block; }
+    thead { display: none; }
+    td { border-top: none; }
+    tr { margin-bottom: 12px; border: 1px solid var(--line); }
+    td:first-child { font-weight: 600; background: #F2F6FB; border-top: 1px solid var(--line); }
+  }
+
+  @media print {
+    .site-header, .site-footer, .banner { display: none; }
+    body { background: #fff; font-size: 11pt; }
+    .card { border: none; box-shadow: none; margin: 0; padding: 0; }
+  }
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="inner">
+    <a class="brand" href="https://rota.solutions/" aria-label="Rota">
+      <svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <rect width="48" height="48" rx="10" fill="#0C2340"/>
+        <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+              stroke="#F59E0B" stroke-width="3.6" stroke-linecap="round"/>
+        <circle cx="34" cy="14" r="4.4" fill="#EAF2FB"/>
+      </svg>
+      <span>Rota</span>
+    </a>
+    <nav aria-label="Rota">
+      <ul class="site-nav">
+        <li><a href="https://rota.solutions/">Ana sayfa</a></li>
+        <li><a href="https://app.rota.solutions/">Konsol</a></li>
+        <li><a href="https://rota.solutions/iletisim">İletişim</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<div class="banner">
+  <h1>Rota Sürücü — Gizlilik Politikası</h1>
+  <p>Mobil sürücü uygulamasının hangi verileri işlediği, neden işlediği ve neyi işlemediği</p>
+  <div class="rule"></div>
+</div>
+
+<main>
+<div class="card">
+
+  <p class="meta">
+    Son güncelleme: <span class="todo">[13.08.2026]</span> ·
+    Uygulama: Rota Sürücü (<code>com.mebasoft.rota</code>), sürüm 1.0
+  </p>
+
+  <div class="lede">
+    <p>
+      <strong>Kısa hâli.</strong> Rota Sürücü, bir lojistik şirketinde çalışan sürücülerin günlük
+      işlerini yürüttüğü bir iş uygulamasıdır. Uygulama; e-posta adresinizi, konumunuzu, çektiğiniz
+      teslim fotoğraflarını, aldığınız imzayı ve yaptığınız iş adımlarını <strong>yalnızca çalıştığınız
+      şirketin Rota hesabına</strong> gönderir. Reklam yoktur, analitik yoktur, üçüncü bir şirkete
+      veri aktarılmaz ve hiçbir veri satılmaz.
+    </p>
+  </div>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>1. Kim, kimin verisini işliyor</h2>
+
+    <p>
+      Bu uygulamada iki taraf var ve hangi konuda kime başvuracağınız buna bağlı:
+    </p>
+
+    <table>
+      <thead>
+        <tr><th>Taraf</th><th>Rolü</th><th>Ne yapıyor</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Çalıştığınız şirket</strong></td>
+          <td>Veri sorumlusu</td>
+          <td>Sürücü kaydınızı açar, size iş atar, verinizin ne kadar tutulacağına karar verir.
+              KVKK kapsamındaki aydınlatma yükümlülüğü ve haklarınızın muhatabı odur.</td>
+        </tr>
+        <tr>
+          <td><span class="todo">Dakicksoft OÜ</span> (Rota)</td>
+          <td>Veri işleyen</td>
+          <td>Platformu işletir ve veriyi şirketinizin talimatıyla saklar. Verinizi kendi amaçları
+              için kullanmaz.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="note">
+      <p>
+        <strong>Pratikte ne demek:</strong> “Konum kaydım silinsin” ya da “hangi verilerim var”
+        dediğinizde muhatabınız önce <strong>işvereniniz</strong>dir. Biz bu talebi kendi başımıza
+        karşılayamayız, çünkü veri şirketinizin hesabına aittir. Aşağıdaki iletişim adresinden
+        yazarsanız talebi ilgili şirkete yönlendiririz.
+      </p>
+    </div>
+
+    <p>
+      Uygulamada kayıt ekranı yoktur. Hesabınızı şirketinizin yöneticisi oluşturur, o kapatır.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>2. Hangi veriler, ne zaman gönderiliyor</h2>
+
+    <p>Cihazınızdan çıkan her şeyin listesi budur. Başka bir şey gitmiyor.</p>
+
+    <table>
+      <thead>
+        <tr><th>Veri</th><th>Ne zaman</th><th>Niçin</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>E-posta adresi ve parola</td>
+          <td>Giriş yaptığınızda</td>
+          <td>Kimliğinizi doğrulamak. Parola saklanmaz; sunucuda yalnızca özet (hash) değeri tutulur.</td>
+        </tr>
+        <tr>
+          <td>Konum — enlem, boylam, yön, hız, yükseklik</td>
+          <td><strong>Vardiya boyunca</strong> 30 saniyede bir — uygulama arka plandayken ve ekranınız kapalıyken de</td>
+          <td>Dispeçin canlı haritası ve müşterinin takip ekranı</td>
+        </tr>
+        <tr>
+          <td>Konum — tek seferlik</td>
+          <td>Bir iş adımını tamamladığınızda ve barkod okuttuğunuzda</td>
+          <td>Teslimatın nerede yapıldığının kaydı</td>
+        </tr>
+        <tr>
+          <td>Teslim fotoğrafı</td>
+          <td>Teslim kanıtı ekranında fotoğraf çektiğinizde</td>
+          <td>Yükün nereye bırakıldığının kanıtı</td>
+        </tr>
+        <tr>
+          <td>İmza görüntüsü</td>
+          <td>Teslim alan kişi ekrana imza attığında</td>
+          <td>Teslimin kanıtı</td>
+        </tr>
+        <tr>
+          <td>Açıklama notu (serbest metin)</td>
+          <td>Yazdığınızda</td>
+          <td>Teslimle ilgili not — kime bırakıldığı, eksik parça vb.</td>
+        </tr>
+        <tr>
+          <td>Mesajlar (serbest metin)</td>
+          <td>Operasyona mesaj yazdığınızda</td>
+          <td>Dispeçle yazışma — telefonda söylenenin aksine kaydı kalır</td>
+        </tr>
+        <tr>
+          <td>Barkod değeri</td>
+          <td>Okuttuğunuzda ya da elle yazdığınızda</td>
+          <td>Parça doğrulama</td>
+        </tr>
+        <tr>
+          <td>Müsaitlik durumu</td>
+          <td>Değiştirdiğinizde</td>
+          <td>Dispeçin iş atarken kime atayacağını bilmesi</td>
+        </tr>
+        <tr>
+          <td>İş adımı ve zamanı</td>
+          <td>“Yola çıktım”, “Teslim ettim” gibi bir adıma bastığınızda</td>
+          <td>Siparişin durum geçmişi</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p>
+      Tümü şifreli bağlantı (HTTPS) üzerinden, yalnızca <code>api.rota.solutions</code> adresine
+      gider. Uygulama başka hiçbir sunucuya bağlanmaz.
+    </p>
+
+    <h3>Adınız ve telefonunuz</h3>
+    <p>
+      Uygulama bunları <em>göndermez</em>, <em>alır</em>. Sürücü kaydınızı şirketiniz konsolda
+      oluşturur; uygulama giriş yaptığınızda o kaydı okuyup ekranın üstünde gösterir. Yani bu bilgi
+      uygulamadan değil, işvereninizden gelir.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>3. Konum — tam olarak nasıl çalışıyor</h2>
+
+    <p>
+      Konum bu uygulamanın en hassas verisi, o yüzden yuvarlak bir cümleyle geçilmiyor:
+    </p>
+
+    <ul>
+      <li>
+        <strong>Arka planda da toplanır.</strong> Uygulamayı arka plana aldığınızda, başka bir
+        uygulamaya geçtiğinizde ve ekranınız kapalıyken bildirim sürer. Bunun için gereken izinler
+        uygulamada tanımlıdır (<code>ACCESS_BACKGROUND_LOCATION</code>, iOS’ta
+        <code>UIBackgroundModes: location</code>) ve ayrıca sizden istenir.
+      </li>
+      <li>
+        <strong>Takip her zaman görünürdür.</strong> Android’de kaldıramayacağınız bir bildirim,
+        iPhone’da durum çubuğundaki konum simgesi, takibin açık olduğunu gösterir. Sessiz bir arka
+        plan takibi bu kurulumla mümkün değildir.
+      </li>
+      <li>
+        <strong>Vardiya dışında takip yoktur.</strong> Akış siz giriş yaptığınızda başlar ve
+        <strong>çıkış yaptığınızda biter</strong>. Mesai bitiminde uygulamadan çıkmak, akışı kesin
+        olarak durdurur; kişisel zamanınız kapsam dışıdır.
+      </li>
+      <li>
+        <strong>Arka planı ayrıca reddedebilirsiniz.</strong> Arka plan izni konum izninden ayrı
+        istenir. Vermezseniz uygulama çalışmaya devam eder ve konum yalnızca uygulama önünüzdeyken
+        gönderilir; görev listeniz bunu “Arka planda takip kapalı” uyarısıyla gösterir.
+      </li>
+      <li>
+        <strong>Reddedebilirsiniz.</strong> Konum izni verilmezse uygulama çalışmaya devam eder:
+        işlerinizi görür, barkod okutur, teslim kanıtı yükler ve işi kapatırsınız. Yalnızca canlı
+        harita ve teslimat konumu kaydı çalışmaz.
+      </li>
+      <li>
+        <strong>Yaklaşık konum da yeterlidir.</strong> Android’de “yaklaşık konum”u seçerseniz
+        uygulama körleşmez, daha kaba bir koordinatla çalışır.
+      </li>
+      <li>
+        İzni her zaman telefonunuzun ayarlarından geri alabilirsiniz.
+      </li>
+    </ul>
+
+    <p>
+      Gönderilen her konum, bir <em>iz kaydı</em> olarak da saklanır: dispeç geriye dönüp bir
+      sevkiyatın nasıl ilerlediğini görebilir. Bu kaydın saklanma süresine çalıştığınız şirket karar
+      verir (bkz. bölüm 7).
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>4. Kamera, fotoğraf ve imza</h2>
+
+    <ul>
+      <li>
+        Kamera yalnızca iki şey için açılır: <strong>parça barkodu okutmak</strong> ve
+        <strong>teslim fotoğrafı çekmek</strong>.
+      </li>
+      <li>
+        <strong>Fotoğraf galerinize erişilmez.</strong> Uygulama yalnızca o anda çekilen kareyi
+        alır; telefonunuzdaki diğer fotoğrafları görmez, okumaz, listelemez.
+      </li>
+      <li>
+        Kamera izni vermezseniz barkodu <strong>elle yazabilirsiniz</strong> ve teslimi yalnızca
+        imzayla tamamlayabilirsiniz.
+      </li>
+      <li>
+        İmza, ekrana çizdiğiniz şeyin görüntüsüdür; teslim alan kişiye aittir ve siparişin kaydına
+        eklenir.
+      </li>
+    </ul>
+
+    <div class="note">
+      <p>
+        <strong>Not alanı hakkında bir uyarı.</strong> Teslim kanıtı ekranındaki açıklama alanına
+        yazdığınız her şey — teslim alan kişinin adı dâhil — siparişin kaydına gider ve şirketinizde
+        bu kaydı görebilen herkes tarafından okunabilir. Gerekmeyen kişisel bilgiyi buraya yazmayın.
+      </p>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>5. Cihazınızda kalanlar</h2>
+
+    <p>
+      Uygulama cihazınızda tek bir şey saklar: <strong>oturum jetonlarınız</strong> (erişim jetonu,
+      yenileme jetonu ve son kullanma zamanı). Bunlar işletim sisteminin güvenli deposunda tutulur —
+      iOS’ta Keychain, Android’de Keystore — yani düz bir dosyada değil.
+    </p>
+
+    <p>
+      Neden orada: telefon kaybolduğunda ya da başkasının eline geçtiğinde, düz dosyada duran bir
+      jeton doğrudan operasyona erişim demektir.
+    </p>
+
+    <p>
+      İş listeniz cihazda saklanmaz; her açılışta sunucudan gelir. <strong>Uygulamadan çıktığınızda
+      jetonlar silinir; uygulamayı sildiğinizde de.</strong>
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>6. Kimlerle paylaşılıyor</h2>
+
+    <p><strong>Hiçbir üçüncü şirketle.</strong> Somut olarak:</p>
+
+    <ul>
+      <li>Veri <strong>satılmaz</strong>, kiralanmaz, pazarlama amacıyla aktarılmaz.</li>
+      <li>Uygulamada <strong>reklam ağı yoktur</strong>, reklam kimliği (IDFA / Advertising ID) istenmez.</li>
+      <li><strong>Analitik ya da çökme raporlama SDK’sı bağlı değildir.</strong></li>
+      <li>Barkod çözümlemesi <strong>cihazda</strong> yapılır; okunan barkod kamera görüntüsü olarak
+          hiçbir yere gitmez.</li>
+      <li>Verinize erişebilenler: çalıştığınız şirketin yetkili kullanıcıları ve — yalnızca
+          şirketinizin talimatıyla, destek ve bakım amacıyla — Rota’nın yetkili personeli.</li>
+    </ul>
+
+    <p>
+      Platform, verileri <span class="todo">Türkiye</span> üzerinde
+      barındırılan sunucularda işler. Yurt dışına aktarım varsa KVKK’nın öngördüğü koşullar bu
+      cümlede açıkça yazılmalıdır.
+    </p>
+
+    <p>
+      Bunların dışında veri yalnızca <strong>hukuki bir yükümlülük</strong> hâlinde, yetkili
+      makamların usulüne uygun talebiyle paylaşılabilir.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>7. Ne kadar süre saklanıyor</h2>
+
+    <p>
+      Saklama süresine <strong>çalıştığınız şirket</strong> karar verir; veri onun hesabına aittir.
+      Varsayılan süreler:
+    </p>
+
+    <table>
+      <thead>
+        <tr><th>Veri</th><th>Süre</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Konum iz kayıtları</td><td><span class="todo">1 yıl</span></td></tr>
+        <tr><td>Teslim kanıtı (imza, fotoğraf, not)</td><td><span class="todo">10 yıl</span> — ticari ve mali mevzuatın öngördüğü süreden kısa olamaz</td></tr>
+        <tr><td>Sipariş ve durum geçmişi</td><td><span class="todo">10 yıl</span></td></tr>
+        <tr><td>Oturum jetonları (cihazda)</td><td>Çıkış yapana ya da uygulamayı silene kadar</td></tr>
+      </tbody>
+    </table>
+
+    <p>
+      Sürücü kaydınız kapatıldığında uygulamaya erişiminiz sona erer. Geçmiş sevkiyat kayıtları,
+      şirketin defter ve belge saklama yükümlülüğü nedeniyle silinmeyebilir — bu, bizim değil,
+      mevzuatın koyduğu bir sınırdır.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>8. Güvenlik</h2>
+
+    <ul>
+      <li>Tüm trafik <strong>TLS/HTTPS</strong> ile şifrelenir.</li>
+      <li>Oturum jetonları cihazın <strong>donanım destekli güvenli deposunda</strong> tutulur.</li>
+      <li>
+        Her istek, işin gerçekten size atanmış olup olmadığını sunucuda yeniden doğrular.
+        Sürücü kimliği isteğin içinde gönderilmez; sunucu onu jetondan çözer. Gönderilebilseydi
+        başkasının işleri istenebilirdi.
+      </li>
+      <li>Uygulama, şirketinizin verisinin yalnızca size atanmış kısmını görebilir.</li>
+    </ul>
+
+    <p>
+      Hiçbir sistem mutlak güvenli değildir. Bir güvenlik açığı fark ederseniz aşağıdaki adrese
+      yazın; bildirimler ciddiye alınır.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>9. Haklarınız</h2>
+
+    <p>
+      6698 sayılı Kişisel Verilerin Korunması Kanunu’nun 11. maddesi uyarınca; kişisel verinizin
+      işlenip işlenmediğini öğrenme, işlenmişse bilgi talep etme, işlenme amacını ve amacına uygun
+      kullanılıp kullanılmadığını öğrenme, yurt içinde veya yurt dışında aktarıldığı üçüncü kişileri
+      bilme, eksik veya yanlış işlenmişse düzeltilmesini isteme, kanunun öngördüğü şartlarda
+      silinmesini veya yok edilmesini isteme, bu işlemlerin verinin aktarıldığı üçüncü kişilere
+      bildirilmesini isteme, işlenen verinin münhasıran otomatik sistemlerle analiz edilmesi
+      suretiyle aleyhinize bir sonuç doğmasına itiraz etme ve kanuna aykırı işleme nedeniyle zarara
+      uğramanız hâlinde zararın giderilmesini talep etme haklarına sahipsiniz.
+    </p>
+
+    <p>
+      <strong>Bu haklarınızı önce işvereninize karşı kullanırsınız</strong> — veri sorumlusu odur.
+      Talebinizi bize iletirseniz ilgili şirkete yönlendiririz ve veri işleyen sıfatıyla gereğini
+      yaparız.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>10. Çocuklar</h2>
+
+    <p>
+      Rota Sürücü bir iş uygulamasıdır ve yalnızca işvereni tarafından hesabı açılmış çalışanlar
+      içindir. 18 yaşın altındaki kişilere yönelik değildir ve onlardan bilerek veri toplamaz.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>11. Bu politika değişirse</h2>
+
+    <p>
+      Uygulamanın işlediği veri değişirse bu sayfa aynı anda güncellenir ve yukarıdaki “son
+      güncelleme” tarihi değişir. Esaslı bir değişiklik olduğunda mağaza kaydındaki sürüm notlarında
+      da belirtilir.
+    </p>
+  </section>
+
+  <!-- ─────────────────────────────────────────────────────────────── -->
+  <section>
+    <h2>12. İletişim</h2>
+
+    <div class="contact">
+      <p><strong><span class="todo">Dakicksoft</span></strong></p>
+      <p><span class="todo">Sepapaja 6, Tallinn 15551, Estonia</span></p>
+      <p>E-posta: <a href="mailto:info@dakicksoft.com"><span class="todo">info@dakicksoft.com</span></a></p>
+      <p>Web: <a href="https://rota.solutions/">rota.solutions</a></p>
+      <p style="margin-top:12px;color:#5A6B82">
+        Verinizle ilgili taleplerde muhatabınız öncelikle çalıştığınız şirkettir. Kime
+        başvuracağınızı bilmiyorsanız buraya yazın, yönlendirelim.
+      </p>
+    </div>
+  </section>
+
+</div>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <h4>Rota</h4>
+    <p>Lojistik operasyon sistemi — sipariş, filo, mağaza, muhasebe tek yerde.</p>
+    <div class="copyright">
+      <span>© <span class="todo">2026</span> <span class="todo">Dakicksoft OÜ</span></span>
+      <span><a href="https://mebasoft.com/rota-privacy-policy">Gizlilik Politikası</a></span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

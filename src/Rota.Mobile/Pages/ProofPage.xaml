@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Teslim kanıtı.
+
+    Teslimat kapısında, ayakta, çoğu zaman tek elle dolduruluyor. Bu yüzden tek ekran:
+    imza, fotoğraf ve açıklama alt alta, en altta tek bir "tamamla" düğmesi. Adımlara
+    bölmek, her adımda sürücüyü müşteriyi bekletirken ekran değiştirmeye zorlardı.
+
+    İmzanın kendisi bunun tek istisnası ve mecburen: alan bu sayfanın ScrollView'ı içindeyken
+    imzalanamıyordu. Yine de bir adım eklenmiş olmuyor — telefon zaten müşteriye uzatılıyor ve
+    tam ekran, uzatılan şeyin ta kendisi.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Rota.Mobile.Pages.ProofPage"
+             Title="Teslim Kanıtı">
+
+    <!-- Root: iPad'de yatay dolgusu kod arkasından büyütülüyor (WideScreen). İmza alanının
+         ekran boyu uzaması, imzayı da o ölçüde büyütürdü. -->
+    <Grid x:Name="Root" RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <VerticalStackLayout Spacing="12" Padding="16,12">
+
+                <Label x:Name="TaskLabel" Style="{StaticResource SectionTitle}" />
+
+                <!-- ── İmza ───────────────────────────────────────────── -->
+                <!-- İmza burada atılmıyor, alınmış imza burada görünüyor. Alan bu sayfadayken
+                     imzalanamıyordu: parmağın aşağı hareketini ScrollView kendi kaydırması
+                     sanıp alıyordu. Düğme tam ekran imza sayfasını açıyor (SignaturePage),
+                     dönen PNG aşağıda önizleniyor — fotoğrafla aynı kalıp. -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="12">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="İMZA" Style="{StaticResource FieldLabel}" />
+                            <Label Text="Teslim alan kişi tam ekranda imzalar."
+                                   Style="{StaticResource Caption}" />
+                        </VerticalStackLayout>
+
+                        <!-- Önizlemenin zemini de beyaz: kaydedilen görüntünün kendisi beyaz,
+                             koyu temada saydam bir çerçeveye oturtmak imzayı yüzdürürdü. -->
+                        <Border x:Name="SignatureFrame" IsVisible="False"
+                                BackgroundColor="White" Stroke="{StaticResource FieldBorder}"
+                                StrokeThickness="1" StrokeShape="RoundRectangle 10" Padding="0">
+                            <Image x:Name="SignaturePreview" HeightRequest="140"
+                                   Aspect="AspectFit" HorizontalOptions="Fill" />
+                        </Border>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Button Grid.Column="0" x:Name="SignatureButton" Text="İmza al"
+                                    Style="{StaticResource OutlineButton}"
+                                    Clicked="OnSignatureClicked" />
+                            <Button Grid.Column="1" x:Name="RemoveSignatureButton" Text="Kaldır"
+                                    Style="{StaticResource OutlineButton}" IsVisible="False"
+                                    Clicked="OnRemoveSignatureClicked" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ── Fotoğraf ───────────────────────────────────────── -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="12">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="FOTOĞRAF" Style="{StaticResource FieldLabel}" />
+                            <Label Text="Yükün bırakıldığı yer ya da teslim belgesi."
+                                   Style="{StaticResource Caption}" />
+                        </VerticalStackLayout>
+
+                        <Image x:Name="PhotoPreview" IsVisible="False"
+                               HeightRequest="180" Aspect="AspectFill"
+                               HorizontalOptions="Fill" />
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Button Grid.Column="0" Text="Fotoğraf çek"
+                                    Style="{StaticResource OutlineButton}"
+                                    Clicked="OnCapturePhotoClicked" />
+                            <Button Grid.Column="1" x:Name="RemovePhotoButton" Text="Kaldır"
+                                    Style="{StaticResource OutlineButton}" IsVisible="False"
+                                    Clicked="OnRemovePhotoClicked" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- ── Açıklama ───────────────────────────────────────── -->
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="AÇIKLAMA (İSTEĞE BAĞLI)" Style="{StaticResource FieldLabel}" />
+                        <Editor x:Name="RemarksEditor" HeightRequest="80"
+                                Placeholder="Teslim alan kişi, kapıcıya bırakıldı, eksik parça…" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border x:Name="ErrorPanel" IsVisible="False"
+                        BackgroundColor="{StaticResource Error}"
+                        Stroke="Transparent" Padding="14" StrokeShape="RoundRectangle 12">
+                    <Label x:Name="ErrorLabel" TextColor="{StaticResource White}" FontSize="14" />
+                </Border>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <Border Grid.Row="1" Padding="16,12,16,16" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <VerticalStackLayout Spacing="8">
+                <Button x:Name="SubmitButton" Text="Teslim ettim"
+                        Style="{StaticResource PrimaryAction}"
+                        Clicked="OnSubmitClicked" />
+                <Label x:Name="HintLabel" Style="{StaticResource Caption}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentPage>

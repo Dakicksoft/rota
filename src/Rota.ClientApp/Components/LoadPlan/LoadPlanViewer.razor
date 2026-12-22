@@ -1,0 +1,1173 @@
+@* Yükleme planı 3B görüntüleyici. Sipariş, sefer planı ve serbest planlayıcıda ortak kullanılır.
+   Editable açıkken kutular sürüklenip taşınabilir ve 90° döndürülebilir; her hamle sunucuda
+   yeniden doğrulanıp kalıcılaştırılır, istatistikler yerinde güncellenir. *@
+@using Rota.ClientApp.Services.FleetOps
+@using System.Text.Json
+@inject IJSRuntime JS
+@inject LoadPlanService LoadPlans
+@inject ISnackbar Snackbar
+@implements IAsyncDisposable
+
+@* Sahne tam genişlikte; ayrıntı panelleri altında sütunlara dizilir. *@
+<div class="loadplan-stage">
+    <canvas id="@_canvasId" style="width:100%; height:@(Height); display:block"></canvas>
+
+    <div class="loadplan-overlay-toolbar"
+         style="position:absolute; top:8px; right:8px; max-width:calc(100% - 16px); display:flex;
+                flex-wrap:wrap; justify-content:flex-end; gap:4px">
+        @foreach (var (key, label) in Views)
+        {
+            <MudButton Size="Size.Small" Variant="@(_activeView == key ? Variant.Filled : Variant.Outlined)"
+                       Color="Color.Primary" OnClick="@(() => SetViewAsync(key))">@label</MudButton>
+        }
+        <MudButton Size="Size.Small" Variant="@(_labelsOn ? Variant.Filled : Variant.Outlined)"
+                   Color="Color.Default" OnClick="ToggleLabelsAsync">Etiket</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default"
+                   OnClick="ToggleWireframeAsync">Tel kafes</MudButton>
+        <MudButton Size="Size.Small" Variant="@(_vehicleOn ? Variant.Filled : Variant.Outlined)"
+                   Color="Color.Default" OnClick="ToggleVehicleAsync">Araç</MudButton>
+        <MudButton Size="Size.Small" Variant="@(_exploded ? Variant.Filled : Variant.Outlined)"
+                   Color="Color.Default" OnClick="ToggleExplodedAsync">Ayrık</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default"
+                   Disabled="@(_detail is null)" OnClick="SavePngAsync">PNG</MudButton>
+        <MudIconButton Size="Size.Small" OnClick="ToggleFullscreenAsync"
+                       Icon="@(_fullscreen ? Icons.Material.Filled.FullscreenExit : Icons.Material.Filled.Fullscreen)"
+                       aria-label="@(_fullscreen ? "Tam ekrandan çık" : "Tam ekran")"
+                       title="@(_fullscreen ? "Tam ekrandan çık (Esc)" : "Tam ekran (F)")" />
+    </div>
+
+    @*
+        Alt şeridin ilk satırı. Ölçü yazısı ile döndürme çubuğu daha önce ikisi de
+        bottom:8px olan ayrı katmanlardı — biri sola, biri sağa yapışıktı ve tuval
+        daraldığında ortada üst üste biniyorlardı. Şimdi aynı esnek satırı paylaşıyorlar:
+        çubuk kendi genişliğini alıyor, yazı kalan yere sığıyor, sığmazsa kısalıyor.
+
+        pointer-events: şerit tuvalin üstünü baştan sona kaplıyor; geçirgen olmasaydı
+        alt kenardaki kutular sürüklenemezdi. Yalnız çubuk tıklamayı geri alıyor.
+    *@
+    <div style="position:absolute; left:8px; right:8px; bottom:8px; display:flex; flex-direction:column;
+                gap:8px; pointer-events:none">
+        <div style="display:flex; align-items:center; gap:12px">
+            @if (_detail is not null)
+            {
+                <div style="flex:1 1 auto; min-width:0; color:#334155; font-size:.75rem;
+                            font-family:monospace; white-space:nowrap; overflow:hidden;
+                            text-overflow:ellipsis">
+                    KASA @_detail.Plan.BayLengthMm×@_detail.Plan.BayWidthMm×@_detail.Plan.BayHeightMm mm
+                    @*
+                        İpucu yalnızca seçim yokken: bir kutu seçildiğinde döndürme
+                        düğmeleri zaten görünür oluyor, aynı şeyi iki kez söylemek yerine
+                        yazı çubuğa yer bırakıyor.
+                    *@
+                    @if (_exploded)
+                    {
+                        <span> · ayrık görünüm: taşıma kapalı</span>
+                    }
+                    else if (Editable && _selectedItemId is null)
+                    {
+                        <span> · kutuyu sürükleyip taşıyın · R/T/Y döndürür · Esc bırakır · Del rampaya indirir</span>
+                    }
+                </div>
+            }
+
+            @if (Editable && _selectedItemId is not null)
+            {
+                <div class="loadplan-overlay-toolbar"
+                     style="flex:none; margin-left:auto; display:flex; gap:4px;
+                            align-items:center; pointer-events:auto">
+                    <MudText Typo="Typo.caption"
+                             Style="color:#c9d1d9; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap">
+                        @_selectedItemLabel
+                    </MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                               Disabled="@(!SelectedItemAllows("RotateXY"))"
+                               OnClick="@(() => RotateSelectedAsync("xy"))">Çevir 90°</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                               Disabled="@(!SelectedItemAllows("RotateXZ"))"
+                               OnClick="@(() => RotateSelectedAsync("xz"))">Yana Yatır</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                               Disabled="@(!SelectedItemAllows("RotateYZ"))"
+                               OnClick="@(() => RotateSelectedAsync("yz"))">Öne Yatır</MudButton>
+                    @if (_detail?.Items.FirstOrDefault(i => i.Id == _selectedItemId) is { } selected)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Disabled="_editing"
+                                   OnClick="@(() => SetPinnedAsync(selected, !selected.IsPinned))">
+                            @(selected.IsPinned ? "Sabiti kaldır" : "Sabitle")
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Disabled="_editing"
+                                   OnClick="@(() => MoveToRampAsync(selected.Id))">Rampaya indir</MudButton>
+                    }
+                </div>
+            }
+        </div>
+
+        @* Adım oynatıcısı sahnenin içinde: tam ekranda da elin altında, kaydırınca kaybolmaz. *@
+        @if (_detail?.Steps is { Count: > 0 } steps)
+        {
+            <div class="loadplan-overlay-toolbar loadplan-player">
+                <MudIconButton Icon="@Icons.Material.Filled.SkipPrevious" Size="Size.Small"
+                               Disabled="@(_step is null or <= 1)" OnClick="@(() => JumpToStepAsync((_step ?? 1) - 1))"
+                               aria-label="Önceki adım" />
+                <MudIconButton Icon="@(_playing ? Icons.Material.Filled.Pause : Icons.Material.Filled.PlayArrow)"
+                               Size="Size.Small" Color="Color.Primary" OnClick="TogglePlayAsync"
+                               aria-label="@(_playing ? "Durdur" : "Oynat")" />
+                <MudIconButton Icon="@Icons.Material.Filled.SkipNext" Size="Size.Small"
+                               Disabled="@(_step >= steps.Count)" OnClick="@(() => JumpToStepAsync((_step ?? 0) + 1, animate: true))"
+                               aria-label="Sonraki adım" />
+                <div class="loadplan-player-track">
+                    <MudSlider T="int" Min="0" Max="@steps.Count" Step="1" Size="Size.Small" aria-label="Yükleme adımı"
+                               Value="@(_step ?? 0)" ValueChanged="@(v => JumpToStepAsync(v == 0 ? null : v))" />
+                </div>
+                @if (_step is { } current && current <= steps.Count)
+                {
+                    var s = steps[current - 1];
+                    var stepItems = StepItems(s);
+                    var stepLoaded = stepItems.All(i => i.IsLoaded);
+                    <MudText Typo="Typo.caption" Class="loadplan-player-text">
+                        <b>Adım @s.Number / @steps.Count:</b> @s.Count × @s.Label
+                        (#@s.FirstSequence@(s.LastSequence != s.FirstSequence ? $"–{s.LastSequence}" : ""))
+                        · @s.Location@(s.DeliverySequence is { } d ? $" · {d}. durak" : "")
+                    </MudText>
+                    @if (Editable)
+                    {
+                        <MudButton Size="Size.Small" Disabled="_markingLoaded"
+                                   Variant="@(stepLoaded ? Variant.Outlined : Variant.Filled)"
+                                   Color="@(stepLoaded ? Color.Default : Color.Success)"
+                                   StartIcon="@(stepLoaded ? Icons.Material.Filled.Undo : Icons.Material.Filled.Check)"
+                                   OnClick="@(() => SetLoadedAsync(stepItems, !stepLoaded))">
+                            @(stepLoaded ? "Yüklendi işaretini kaldır" : "Adım yüklendi")
+                        </MudButton>
+                    }
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Class="loadplan-player-text">
+                        @steps.Count yükleme adımı — oynatın ya da kaydırın
+                    </MudText>
+                }
+                <MudSwitch @bind-Value="_forklift" Size="Size.Small" Color="Color.Primary" Label="Forklift" />
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                               Disabled="@(_step is null)" OnClick="@(() => JumpToStepAsync(null))"
+                               aria-label="Tam görünüm" />
+            </div>
+        }
+    </div>
+</div>
+
+<div class="loadplan-details mt-4">
+    @if (_detail is { } detail)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Doluluk</MudText>
+
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Hacim</MudText>
+            <MudProgressLinear Color="@FillColor(detail.Plan.VolumeUtilizationPercent)" Size="Size.Large"
+                               Value="@Math.Min(100, detail.Plan.VolumeUtilizationPercent)" Class="mb-1" />
+            <MudText Typo="Typo.body2" Class="mb-3">@detail.Plan.VolumeUtilizationPercent.ToString("0.0")%</MudText>
+
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Ağırlık</MudText>
+            <MudProgressLinear Color="@FillColor(detail.Plan.WeightUtilizationPercent)" Size="Size.Large"
+                               Value="@Math.Min(100, detail.Plan.WeightUtilizationPercent)" Class="mb-1" />
+            <MudText Typo="Typo.body2">
+                @detail.Plan.WeightUtilizationPercent.ToString("0.0")%
+                (@detail.Plan.TotalWeightKg.ToString("N0") / @detail.Plan.MaxPayloadKg.ToString("N0") kg)
+            </MudText>
+
+            @if (detail.BlockedDeliveryCount > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                    @detail.BlockedDeliveryCount parça ara durakta önündeki ya da üstündeki yük
+                    indirilmeden çıkarılamıyor.
+                </MudAlert>
+            }
+
+            @if (detail.TipRiskCount > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                    @detail.TipRiskCount narin parça iki yanı boş duruyor — devrilmeye karşı
+                    spanzet ya da takozla sabitleyin.
+                </MudAlert>
+            }
+
+            @if (detail.Plan.Options is { IsDefault: false } options)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                    @OptionsSummary(options)
+                </MudText>
+            }
+
+            @if (detail.Floor is { } floor)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-3">Taban</MudText>
+                <MudProgressLinear Color="@FillColor(100.0 * floor.LoadLengthMm / Math.Max(1, detail.Plan.BayLengthMm))"
+                                   Size="Size.Large" Class="mb-1"
+                                   Value="@Math.Min(100, 100.0 * floor.LoadLengthMm / Math.Max(1, detail.Plan.BayLengthMm))" />
+                <MudSimpleTable Dense="true" Elevation="0" Class="loadplan-floor-table">
+                    <tbody>
+                        <tr><td>Yük boyu</td><td style="text-align:right">@Metres(floor.LoadLengthMm) / @Metres(detail.Plan.BayLengthMm) m</td></tr>
+                        <tr><td>Yük metresi (LDM)</td><td style="text-align:right">@floor.LoadingMetres.ToString("0.00")</td></tr>
+                        <tr><td>Euro palet yeri</td><td style="text-align:right">@floor.PalletPlacesUsed / @floor.PalletPlacesTotal</td></tr>
+                        <tr><td>Kapıda boş kalan</td><td style="text-align:right">@Metres(floor.DoorGapMm) m</td></tr>
+                        <tr>
+                            <td>Ağırlık ön / arka yarı</td>
+                            <td style="text-align:right">
+                                %@floor.FrontHalfWeightPercent.ToString("0") / %@((100 - floor.FrontHalfWeightPercent).ToString("0"))
+                            </td>
+                        </tr>
+                        @if (floor.FrontGapMm > 0)
+                        {
+                            <tr><td>Ön duvarda boşluk</td><td style="text-align:right">@Metres(floor.FrontGapMm) m</td></tr>
+                        }
+                        <tr><td>Yük yüksekliği</td><td style="text-align:right">@Metres(floor.LoadTopMm) / @Metres(detail.Plan.BayHeightMm) m</td></tr>
+                        @if (floor.DeckHeightMm is { } deck)
+                        {
+                            <tr><td>Taban yüksekliği</td><td style="text-align:right">@Metres(deck) m</td></tr>
+                            <tr>
+                                <td>Yükün yerden yüksekliği</td>
+                                <td style="text-align:right; @(floor.ExceedsRoadHeight ? "color:var(--mud-palette-error); font-weight:600" : "")">
+                                    @Metres(floor.LoadTopAboveGroundMm ?? 0) m
+                                </td>
+                            </tr>
+                            <tr><td>Ağırlık merkezi yerden</td><td style="text-align:right">@Metres(floor.CentreOfGravityAboveGroundMm ?? 0) m</td></tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+                @if (floor.ExceedsRoadHeight)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">
+                        Yük yerden 4,00 m'yi aşıyor; açık ya da tenteli kasada yola çıkmadan önce yüksekliği düşürün.
+                    </MudAlert>
+                }
+            }
+        </MudPaper>
+
+        @* Aks yükleri artık aşağıdaki tam genişlikli ağırlık dağılımı panelinde; burada
+           yalnızca yanal denge var — o, silüetin yandan görünümünde gösterilemez. *@
+        @if (detail.Plan.LateralOffsetPercent is { } lateral)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Class="mb-2">
+                    <span style="width:10px; height:10px; border-radius:50%; background:#ff3355"></span>
+                    <MudText Typo="Typo.subtitle2">Ağırlık merkezi</MudText>
+                </MudStack>
+
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Yanal sapma (orta eksenden)</MudText>
+                <MudProgressLinear Color="@LateralColor(lateral)" Size="Size.Small"
+                                   Value="@Math.Min(100, lateral)" Class="mb-1" />
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    %@lateral.ToString("0.0")
+                    @if (lateral > LateralWarningThreshold)
+                    {
+                        <span> — yük bir tarafa yığılmış, devrilme riski</span>
+                    }
+                </MudText>
+
+                @if (detail.Plan.LongitudinalPositionPercent is { } longitudinal)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Kasa boyunca konum: %@longitudinal.ToString("0.0")
+                        (@(longitudinal < 40 ? "kabine yakın" : longitudinal > 60 ? "kapıya yakın" : "dengeli"))
+                    </MudText>
+                }
+            </MudPaper>
+        }
+
+        @if (detail.Plan.UnplacedCount > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                <MudText Typo="Typo.body2" Class="mb-1">
+                    <b>@detail.Plan.UnplacedCount parça sığmadı</b> — araç tipini büyütün ya da "Araçlara böl" ile yükü birden çok araca dağıtın.
+                </MudText>
+                @foreach (var item in Unplaced)
+                {
+                    <MudText Typo="Typo.caption">• @item.Label — @item.Reason</MudText>
+                }
+            </MudAlert>
+        }
+
+        @if (detail.Pallets is { Count: > 0 } pallets)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                <MudText Typo="Typo.subtitle2">Paletler (@pallets.Count)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                    @pallets[0].Type.Name · ortalama doluluk %@pallets.Average(p => p.FillPercent).ToString("0")
+                </MudText>
+                <div style="max-height:260px; overflow-y:auto">
+                    @foreach (var pallet in pallets)
+                    {
+                        var inVehicle = detail.Items.FirstOrDefault(i => i.PalletNumber == pallet.Number);
+                        <details @key="pallet.Number" style="padding:4px 0; border-bottom:1px solid var(--mud-palette-lines-default)">
+                            <summary style="cursor:pointer; font-size:.875rem">
+                                <b>Palet @pallet.Number</b> · @pallet.Items.Count koli ·
+                                @pallet.GrossKg.ToString("N0") kg · @Metres(pallet.HeightMm) m · %@pallet.FillPercent.ToString("0")
+                                @if (inVehicle is null)
+                                {
+                                    <span style="color:var(--mud-palette-error)"> · araca sığmadı</span>
+                                }
+                            </summary>
+                            @foreach (var group in pallet.Items.GroupBy(i => i.Label))
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block pl-4">@group.Count() × @group.Key</MudText>
+                            }
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block pl-4">
+                                @(pallet.DeliverySequence is { } palletStop ? $"{palletStop}. durak · " : "")@(pallet.CanCarryPallet ? "üstü düz, palet taşır" : "üstüne palet konmaz")
+                            </MudText>
+                        </details>
+                    }
+                </div>
+            </MudPaper>
+        }
+
+        @if (Editable)
+        {
+            var ramp = detail.Items.Where(i => i.IsOnRamp).ToList();
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Elle düzenleme</MudText>
+                <MudStack Row Spacing="2" Wrap="Wrap.Wrap">
+                    <MudTooltip Text="Son değişikliği geri alır (Ctrl+Z)">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Undo"
+                                   Disabled="@(_editing || _undo.Count == 0)" OnClick="UndoAsync">Geri al</MudButton>
+                    </MudTooltip>
+                    <MudTooltip Text="Sabitlenen ve yüklenmiş kalemler yerinde kalır, gerisi yeniden yerleştirilir">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                                   Disabled="_editing" OnClick="ReplanAsync">Otomatiğe dön</MudButton>
+                    </MudTooltip>
+                    @if (InBay(detail).Any(i => i.IsPinned))
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_editing"
+                                   OnClick="UnpinAllAsync">Sabitleri kaldır (@InBay(detail).Count(i => i.IsPinned))</MudButton>
+                    }
+                </MudStack>
+                @if (_editing)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Size="Size.Small" Class="mt-2" />
+                }
+                @if (ramp.Count > 0)
+                {
+                    <MudStack Row AlignItems="AlignItems.Center" Class="mt-3">
+                        <MudText Typo="Typo.caption" Style="flex:1"><b>Rampada (@ramp.Count)</b> — plana sayılmaz</MudText>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Disabled="_editing"
+                                   OnClick="@(() => LoadFromRampAsync(ramp.Select(i => i.Id).ToList()))">Tümünü yükle</MudButton>
+                    </MudStack>
+                    <div style="max-height:160px; overflow-y:auto">
+                        @foreach (var item in ramp)
+                        {
+                            <MudStack @key="item.Id" Row AlignItems="AlignItems.Center" Spacing="2">
+                                <span style="width:12px; height:12px; border-radius:3px; flex:none; background:@ColorFor(item)"></span>
+                                <MudText Typo="Typo.body2" Style="flex:1">@item.Label</MudText>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_editing"
+                                           OnClick="@(() => LoadFromRampAsync([item.Id]))">Kasaya al</MudButton>
+                            </MudStack>
+                        }
+                    </div>
+                }
+            </MudPaper>
+        }
+
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3">
+            @{ var inBay = InBay(detail); }
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Yükleme sırası (@inBay.Count)</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">
+                Kasaya bu sırayla yükleyin; numaralar 3B görünümde kutuların üstünde yazar.
+                Boşaltma bunun tersi sırayla yapılır.
+            </MudText>
+            @{
+                var loadedCount = inBay.Count(i => i.IsLoaded);
+                var next = inBay.Where(i => !i.IsLoaded).MinBy(i => i.PackingSequence);
+            }
+            @if (loadedCount > 0 || Editable)
+            {
+                <MudProgressLinear Color="Color.Success" Rounded="true" Size="Size.Small" Class="mb-1"
+                                   Value="@(inBay.Count == 0 ? 0 : 100.0 * loadedCount / inBay.Count)" />
+                <MudText Typo="Typo.caption" Class="mb-2" Style="display:block">
+                    Yüklenen @loadedCount / @inBay.Count
+                    @if (next is not null)
+                    {
+                        <span> · Sıradaki: <b>#@(next.PackingSequence + 1) @next.Label</b></span>
+                    }
+                    else
+                    {
+                        <span> · <b>Yükleme tamamlandı</b></span>
+                    }
+                </MudText>
+            }
+            <div style="max-height:280px; overflow-y:auto">
+                @foreach (var item in inBay)
+                {
+                    var isNext = ReferenceEquals(item, next);
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="py-1"
+                              Style="@(isNext ? "background:var(--mud-palette-action-default-hover); border-radius:4px" : null)">
+                        @if (Editable)
+                        {
+                            <MudCheckBox T="bool" Value="@item.IsLoaded" Dense="true" Size="Size.Small"
+                                         Color="Color.Success" Disabled="_markingLoaded"
+                                         ValueChanged="@(v => SetLoadedAsync([item], v))"
+                                         Style="margin:-8px -4px" />
+                        }
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary"
+                                 Style="width:22px; flex:none; text-align:right; font-variant-numeric:tabular-nums">
+                            @(item.PackingSequence + 1)
+                        </MudText>
+                        <span style="width:12px; height:12px; border-radius:3px; flex:none; background:@ColorFor(item)"></span>
+                        <MudText Typo="Typo.body2"
+                                 Style="@($"flex:1{(item.IsLoaded ? "; text-decoration:line-through; opacity:.6" : "")}")">
+                            @item.Label
+                        </MudText>
+                        @if (item.IsPinned)
+                        {
+                            <MudTooltip Text="Sabit: otomatik yerleştirme bu kutuya dokunmaz">
+                                <MudIcon Icon="@Icons.Material.Filled.PushPin" Size="Size.Small" />
+                            </MudTooltip>
+                        }
+                        @if (item.IsLoaded)
+                        {
+                            <MudTooltip Text="@LoadedTooltip(item)">
+                                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                            </MudTooltip>
+                        }
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @item.LengthMm×@item.WidthMm×@item.HeightMm
+                        </MudText>
+                    </MudStack>
+                }
+            </div>
+        </MudPaper>
+    }
+    else
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Görüntülenecek plan yok.</MudText>
+        </MudPaper>
+    }
+</div>
+
+@if (_detail is { } weightDetail)
+{
+    @* Tam genişlik: aracın yandan görünümü kenar çubuğuna sığmıyor, sıkıştırılınca da
+       işaretçiler üst üste biniyor. *@
+    <div class="mt-4">
+        <WeightDistributionPanel Plan="@weightDetail.Plan" Axles="@weightDetail.Axles"
+                                 ShiftRequested="@ShiftCallback" />
+    </div>
+}
+
+@code {
+    /// <summary>Plan varsayılan dışında bir seçenekle üretildiyse kısa özeti.</summary>
+    private static string OptionsSummary(PackingOptionsDto o)
+    {
+        var parts = new List<string>
+        {
+            o.Mode switch
+            {
+                "OrderBlocks" => "Sipariş blokları",
+                "MaxFill" => "En yüksek doluluk",
+                _ => "Durak sırası",
+            },
+        };
+        if (o.Mode != "MaxFill") parts.Add(o.RouteStrictness == "Soft" ? "esnek" : "katı");
+        parts.Add($"taban desteği %{o.MinSupportRatio * 100:0}");
+        if (o.GapMm > 0) parts.Add($"{o.GapMm} mm boşluk");
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>Milimetreyi Türkçe biçimli metreye çevirir: 11230 → "11,23".</summary>
+    private static string Metres(int mm) =>
+        (mm / 1_000.0).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
+
+    [Parameter] public LoadPlanDetailDto? Plan { get; set; }
+    [Parameter] public string Height { get; set; } = "clamp(420px, 76vh, 900px)";
+
+    /// <summary>Kutuların elle taşınıp döndürülebilmesi. API tarafı ayrıca izinle korunur.</summary>
+    [Parameter] public bool Editable { get; set; }
+
+    /// <summary>Elle taşıma kalıcılaştıktan sonra güncel plan detayı — üst bileşen isterse dinler.</summary>
+    [Parameter] public EventCallback<LoadPlanDetailDto> PlanUpdated { get; set; }
+
+    private static readonly (string Key, string Label)[] Views =
+    [
+        ("iso", "3B"), ("top", "Üst"), ("side", "Yan"), ("door", "Kapı"), ("nose", "Burun"),
+    ];
+
+    private readonly string _canvasId = $"loadplan-{Guid.CreateVersion7():N}";
+    private string _activeView = "iso";
+
+    // Adım oynatıcısı: null tam görünüm; 1..n o adıma kadar yüklenenler.
+    private int? _step;
+    private bool _playing;
+    private CancellationTokenSource? _playCts;
+    private bool _labelsOn = true;
+    private bool _vehicleOn = true;
+    private bool _exploded;
+    private bool _fullscreen;
+    private bool _initialized;
+    private Guid? _renderedPlanId;
+
+    // Plan parametresinin yerel kopyası: elle taşıma kabul edildikçe istatistikler burada
+    // güncellenir; üst bileşenin parametre nesnesine dokunulmaz.
+    private LoadPlanDetailDto? _detail;
+    private LoadPlanDetailDto? _paramPlan;
+
+    private DotNetObjectReference<LoadPlanViewer>? _selfRef;
+    private Guid? _selectedItemId;
+    private string? _selectedItemLabel;
+
+    // Sahneye en son yansıtılan detay nesnesi: referans değiştiyse (aynı plan kimliğiyle bile)
+    // yerleşimler kamera korunarak eşitlenir.
+    private LoadPlanDetailDto? _renderedPlan;
+
+    private IReadOnlyList<UnplacedSummary> Unplaced =>
+        string.IsNullOrWhiteSpace(_detail?.Plan.UnplacedItems)
+            ? []
+            : ParseUnplaced(_detail.Plan.UnplacedItems);
+
+    protected override void OnParametersSet()
+    {
+        // Üst bileşen yeni bir plan verdiğinde yerel kopya tazelenir; aynı nesne yeniden
+        // geldiğinde elle taşımayla güncellenmiş kopya korunur.
+        if (!ReferenceEquals(_paramPlan, Plan))
+        {
+            _paramPlan = Plan;
+            _detail = Plan;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("rotaLoadPlan3D.init", _canvasId);
+
+            _selfRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("rotaLoadPlan3D.bindShortcuts", _canvasId, _selfRef);
+            if (Editable)
+            {
+                await JS.InvokeVoidAsync("rotaLoadPlan3D.setInteractive", _canvasId, _selfRef);
+            }
+
+            _initialized = true;
+        }
+
+        if (_initialized && _detail is { } detail && !ReferenceEquals(_renderedPlan, detail))
+        {
+            if (_renderedPlanId != detail.Plan.Id)
+            {
+                // Yeni plan: tam çizim (kamera kasaya göre yeniden çerçevelenir).
+                _renderedPlanId = detail.Plan.Id;
+                _undo.Clear();
+                await RenderAsync(detail);
+            }
+            else
+            {
+                // Aynı planın tazelenmiş verisi (elle taşıma yanıtı ya da yeniden çekim):
+                // kamera korunur, yalnız yerleşimler eşitlenir — başka bir kullanıcının
+                // taşımaları da böylece sahneye yansır.
+                await SyncSceneAsync(detail);
+            }
+
+            _renderedPlan = detail;
+        }
+    }
+
+    /// <summary>JS köprüsünden gelen yeni yerleşim (mm; l/w/h döndürmede değişmiş olabilir).</summary>
+    public sealed record PlacementChange(Guid Id, int X, int Y, int Z, int L, int W, int H);
+
+    /// <summary>
+    /// Kutu sürüklenip bırakıldığında (ya da döndürüldüğünde) JS'ten çağrılır. Sunucu kabul
+    /// ederse istatistikler güncellenir ve true döner; ret/hata durumunda false döner ve JS
+    /// kutuyu eski yerine alır.
+    /// </summary>
+    [JSInvokable]
+    public async Task<bool> OnItemPlacementChangedAsync(PlacementChange change)
+    {
+        if (_detail is null || _editing) return false;
+
+        var before = Snapshot();
+        _editing = true;
+        try
+        {
+            var result = await LoadPlans.UpdateItemPlacementAsync(
+                _detail.Plan.Id, change.Id,
+                new PlacementUpdate(change.X, change.Y, change.Z, change.L, change.W, change.H));
+
+            if (result is null || !result.Success || result.Plan is null)
+            {
+                var errors = result?.Errors is { Count: > 0 } list
+                    ? list
+                    : ["Yerleşim kaydedilemedi — yetkinizi ve bağlantıyı kontrol edin."];
+                foreach (var error in errors) Snackbar.Add(error, Severity.Warning);
+
+                // Sunucu reddettiyse güncel durumu çek: ret, başka bir kullanıcının az önce
+                // kaydettiği taşımadan kaynaklanmış olabilir — sahne onunla eşitlenir.
+                if (result is not null) await TryRefreshDetailAsync();
+                return false;
+            }
+
+            foreach (var warning in result.Warnings) Snackbar.Add(warning, Severity.Info);
+
+            PushUndo(before);
+            _detail = result.Plan;
+            StateHasChanged();   // kenar çubuğu + sahne eşitlemesi OnAfterRenderAsync'te
+            await PlanUpdated.InvokeAsync(result.Plan);
+            return true;
+        }
+        catch
+        {
+            Snackbar.Add("Yerleşim kaydedilemedi — bağlantıyı kontrol edin.", Severity.Error);
+            return false;
+        }
+        finally
+        {
+            _editing = false;
+        }
+    }
+
+    // ── Elle düzenleme: geri al, sabitle, rampa, otomatiğe dön ───────────────
+
+    private const int MaxUndo = 50;
+    private readonly List<List<ItemLayout>> _undo = [];
+    private bool _editing;
+
+    /// <summary>Kasadaki kalemler; rampadakiler 3B sahneye ve yükleme sırasına girmez.</summary>
+    private static List<LoadPlanItemDto> InBay(LoadPlanDetailDto detail) =>
+        detail.Items.Where(i => !i.IsOnRamp).ToList();
+
+    private List<ItemLayout> Snapshot() => _detail?.Items.Select(i => i.ToLayout()).ToList() ?? [];
+
+    private void PushUndo(List<ItemLayout> snapshot)
+    {
+        _undo.Add(snapshot);
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+    }
+
+    /// <summary>Düzenlemeyi sunucuda uygular; kabul edilirse önceki yerleşim geri alma yığınına girer.</summary>
+    private async Task<bool> EditAsync(Func<Guid, Task<LoadPlanEditResult?>> edit, bool recordUndo = true)
+    {
+        if (_detail is null || _editing) return false;
+
+        var before = Snapshot();
+        _editing = true;
+        StateHasChanged();
+        try
+        {
+            var result = await edit(_detail.Plan.Id);
+            if (result is not { Success: true, Plan: { } plan })
+            {
+                foreach (var error in result?.Errors is { Count: > 0 } list
+                             ? list : ["Düzenleme kaydedilemedi — yetkinizi ve bağlantıyı kontrol edin."])
+                    Snackbar.Add(error, Severity.Warning);
+                return false;
+            }
+
+            foreach (var warning in result.Warnings) Snackbar.Add(warning, Severity.Info);
+
+            if (recordUndo) PushUndo(before);
+            _detail = plan;
+            await PlanUpdated.InvokeAsync(plan);
+            return true;
+        }
+        catch
+        {
+            Snackbar.Add("Düzenleme kaydedilemedi — bağlantıyı kontrol edin.", Severity.Error);
+            return false;
+        }
+        finally
+        {
+            _editing = false;
+            StateHasChanged();
+        }
+    }
+
+    private Task SetPinnedAsync(LoadPlanItemDto item, bool pinned) =>
+        EditAsync(id => LoadPlans.SetPinnedAsync(id, [item.Id], pinned));
+
+    private Task UnpinAllAsync() =>
+        EditAsync(id => LoadPlans.SetPinnedAsync(
+            id, _detail!.Items.Where(i => i.IsPinned).Select(i => i.Id).ToList(), false));
+
+    private Task MoveToRampAsync(Guid itemId) => EditAsync(id => LoadPlans.MoveToRampAsync(id, [itemId]));
+
+    private Task LoadFromRampAsync(List<Guid> itemIds) => EditAsync(id => LoadPlans.LoadFromRampAsync(id, itemIds));
+
+    private Task ReplanAsync() => EditAsync(LoadPlans.ReplanAsync);
+
+    private EventCallback<int> ShiftCallback =>
+        Editable ? EventCallback.Factory.Create<int>(this, ShiftLoadAsync) : default;
+
+    /// <summary>Aks önerisi: kasadaki bütün yükü kapıya doğru kaydırır (geri alınabilir).</summary>
+    private Task ShiftLoadAsync(int shiftMm)
+    {
+        if (_detail is null) return Task.CompletedTask;
+        var shifted = Snapshot().Where(l => !l.IsOnRamp).Select(l => l with { X = l.X + shiftMm }).ToList();
+        return EditAsync(id => LoadPlans.RestoreLayoutAsync(id, shifted));
+    }
+
+    private async Task UndoAsync()
+    {
+        if (_undo.Count == 0) return;
+
+        var snapshot = _undo[^1];
+        if (await EditAsync(id => LoadPlans.RestoreLayoutAsync(id, snapshot), recordUndo: false))
+            _undo.Remove(snapshot);
+        StateHasChanged();
+    }
+
+    /// <summary>Sayfa kısayolları: "undo", "ramp", "view:N". Düzenleme kapalıyken yalnız görünüm çalışır.</summary>
+    [JSInvokable]
+    public async Task OnShortcut(string name)
+    {
+        if (name.StartsWith("view:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(name[5..], out var n) && n <= Views.Length)
+            {
+                await SetViewAsync(Views[n - 1].Key);
+                StateHasChanged();
+            }
+            return;
+        }
+
+        if (!Editable) return;
+        if (name == "undo") await UndoAsync();
+        else if (name == "ramp" && _selectedItemId is { } selected) await MoveToRampAsync(selected);
+    }
+
+    /// <summary>Sahnedeki seçim değişince JS'ten çağrılır; döndürme araç çubuğunu yönetir.</summary>
+    [JSInvokable]
+    public void OnItemSelectionChanged(Guid? id, string? label)
+    {
+        _selectedItemId = id;
+        _selectedItemLabel = label;
+        StateHasChanged();
+    }
+
+    private async Task RotateSelectedAsync(string pair)
+    {
+        var status = await JS.InvokeAsync<string>("rotaLoadPlan3D.rotateSelected", _canvasId, pair);
+
+        var message = status switch
+        {
+            "invalid" => "Bu döndürme mevcut konuma sığmıyor.",
+            "forbidden" => "Bu parçanın bu yönde döndürülmesine izin verilmiyor.",
+            "busy" => "Önceki işlem sürüyor — bir saniye sonra tekrar deneyin.",
+            _ => null,
+        };
+
+        if (message is not null) Snackbar.Add(message, Severity.Warning);
+    }
+
+    /// <summary>Seçili parçanın ilgili döndürme serbestliği var mı — butonlar buna göre kilitlenir.</summary>
+    private bool SelectedItemAllows(string flag) =>
+        _detail?.Items.FirstOrDefault(i => i.Id == _selectedItemId) is { } item && Allows(item, flag);
+
+    private static bool Allows(LoadPlanItemDto item, string flag) =>
+        item.AllowedRotations.Contains("All") || item.AllowedRotations.Contains(flag);
+
+    /// <summary>
+    /// Sunucudaki güncel plan durumunu çekip görünümü eşitler — ret sonrası çağrılır ki başka
+    /// bir kullanıcının taşımaları sahneye yansısın ve sonraki denemeler bayat geometriye göre
+    /// doğrulanmasın.
+    /// </summary>
+    private async Task TryRefreshDetailAsync()
+    {
+        if (_detail is null) return;
+
+        try
+        {
+            if (await LoadPlans.GetPlanAsync(_detail.Plan.Id) is { } fresh)
+            {
+                _detail = fresh;
+                StateHasChanged();
+            }
+        }
+        catch { /* tazeleme iyileştirmedir; başarısızsa mevcut görünüm kalır */ }
+    }
+
+    /// <summary>Aynı planın tazelenmiş verisini kamerayı sıfırlamadan sahneye uygular.</summary>
+    private async Task SyncSceneAsync(LoadPlanDetailDto detail)
+    {
+        var placements = InBay(detail).Select(i => new
+        {
+            id = i.Id, seq = i.PackingSequence + 1, x = i.X, y = i.Y, z = i.Z, l = i.LengthMm, w = i.WidthMm, h = i.HeightMm,
+        }).ToArray();
+
+        var synced = await JS.InvokeAsync<bool>("rotaLoadPlan3D.syncItems", _canvasId, (object)placements);
+
+        if (synced) await UpdateCentreMarkerAsync(detail.Plan);
+        else await RenderAsync(detail, keepCamera: true);   // kalem kümesi ya da sıra değişmiş
+    }
+
+    /// <summary>Ağırlık merkezi işaretçisini sahnede tazeler — kutular elle taşındıkça kayar.</summary>
+    private async Task UpdateCentreMarkerAsync(LoadPlanDto plan)
+    {
+        object? centre = plan.CentreOfGravityXMm is { } cx
+                         && plan.CentreOfGravityYMm is { } cy
+                         && plan.CentreOfGravityZMm is { } cz
+            ? new { xMm = cx, yMm = cy, zMm = cz }
+            : null;
+
+        await JS.InvokeVoidAsync("rotaLoadPlan3D.updateCentre", _canvasId, centre);
+    }
+
+    private async Task RenderAsync(LoadPlanDetailDto detail, bool keepCamera = false)
+    {
+        var bay = new
+        {
+            lengthMm = detail.Plan.BayLengthMm,
+            widthMm = detail.Plan.BayWidthMm,
+            heightMm = detail.Plan.BayHeightMm,
+            vehicle = new
+            {
+                shape = CargoBodyArt.ShapeFor(detail.Plan.BodyType) switch
+                {
+                    CargoBodyShape.Van => "van",
+                    CargoBodyShape.RigidTruck => "truck",
+                    CargoBodyShape.ContainerChassis => "container",
+                    _ => "semi",
+                },
+                bodyType = detail.Plan.BodyType,   // aynı ailede ayrıntıyı seçer (frigorifik/tenteli)
+                deckMm = detail.Floor?.DeckHeightMm,
+                frontMm = detail.AxleProfile?.FrontSupportMm,
+                rearMm = detail.AxleProfile?.RearSupportMm,
+                wheelbaseMm = detail.AxleProfile?.Tractor?.WheelbaseMm,
+                fifthMm = detail.AxleProfile?.Tractor?.FifthWheelOffsetMm,
+            },
+        };
+
+        var items = InBay(detail).Select(i => new
+        {
+            // Kimlik elle taşımada geri bildirim için: JS hangi kutunun taşındığını bununla söyler.
+            id = i.Id,
+            sku = i.Sku ?? i.Label,
+            label = i.Label,
+            // Yükleme sırası kutunun üstünde yazıyor; sağdaki liste de aynı numarayı
+            // gösteriyor. PackingSequence sıfırdan başlar, kullanıcıya birden.
+            seq = i.PackingSequence + 1,
+            x = i.X, y = i.Y, z = i.Z,
+            l = i.LengthMm, w = i.WidthMm, h = i.HeightMm,
+            weightKg = i.WeightKg,   // etikete ölçüyle birlikte yazılır
+            colorHex = ColorValueFor(i),
+            pallet = PalletGeometry(detail, i),
+            unplaced = false,
+            // Döndürme serbestlikleri: JS izinsiz yönü daha tuşa basıldığında reddeder;
+            // sunucu yine de son sözü söyler.
+            rotXY = Allows(i, "RotateXY"),
+            rotXZ = Allows(i, "RotateXZ"),
+            rotYZ = Allows(i, "RotateYZ"),
+        }).ToArray();
+
+        // Ağırlık merkezi hesaplanmışsa sahnede işaretçi olarak gösterilir.
+        var centre = detail.Plan.CentreOfGravityXMm is { } cx
+                     && detail.Plan.CentreOfGravityYMm is { } cy
+                     && detail.Plan.CentreOfGravityZMm is { } cz
+            ? new { xMm = cx, yMm = cy, zMm = cz }
+            : null;
+
+        // Tam çizim kutuları baştan kurar: oynatıcı da tam görünüme döner.
+        _playCts?.Cancel();
+        _step = null;
+        await JS.InvokeVoidAsync("rotaLoadPlan3D.render", _canvasId, bay, items, centre, keepCamera);
+    }
+
+    /// <summary>Dolu paletin sahnede çizilecek tahtası ve kolileri; palet değilse null.</summary>
+    private static object? PalletGeometry(LoadPlanDetailDto detail, LoadPlanItemDto item) =>
+        PalletOf(detail, item) is not { } pallet ? null : new
+        {
+            l = pallet.LengthMm, w = pallet.WidthMm,
+            type = new { l = pallet.Type.LengthMm, w = pallet.Type.WidthMm, h = pallet.Type.HeightMm },
+            boxes = pallet.Items.Select(b => new
+            {
+                x = b.X, y = b.Y, z = b.Z, l = b.LengthMm, w = b.WidthMm, h = b.HeightMm,
+                colorHex = ColorValueOf(b.OrderId?.ToString() ?? b.Sku ?? b.Label),
+            }).ToArray(),
+        };
+
+    private static PalletLoadDto? PalletOf(LoadPlanDetailDto detail, LoadPlanItemDto item) =>
+        item.PalletNumber is { } number ? detail.Pallets?.FirstOrDefault(p => p.Number == number) : null;
+
+    private bool _markingLoaded;
+
+    private List<LoadPlanItemDto> StepItems(LoadingStepDto step) =>
+        _detail?.Items
+            .Where(i => i.PackingSequence + 1 >= step.FirstSequence && i.PackingSequence + 1 <= step.LastSequence)
+            .ToList() ?? [];
+
+    private static string LoadedTooltip(LoadPlanItemDto item) =>
+        $"{item.LoadedByName ?? "—"} · {item.LoadedAt?.ToLocalTime():dd.MM.yyyy HH:mm}";
+
+    private bool LoadingComplete =>
+        _detail?.Items.Where(i => !i.IsOnRamp).ToList() is { Count: > 0 } inBay && inBay.All(i => i.IsLoaded);
+
+    /// <summary>Yüklendi işareti; sunucu zaman ve kişiyi yazar, güncel detay geri döner.</summary>
+    private async Task SetLoadedAsync(IReadOnlyList<LoadPlanItemDto> items, bool loaded)
+    {
+        if (_detail is null || items.Count == 0) return;
+
+        _markingLoaded = true;
+        try
+        {
+            var wasComplete = LoadingComplete;
+            var fresh = await LoadPlans.SetLoadedAsync(_detail.Plan.Id, items.Select(i => i.Id).ToList(), loaded);
+            if (fresh is null)
+            {
+                Snackbar.Add("Yükleme durumu kaydedilemedi.", Severity.Error);
+                return;
+            }
+
+            _detail = fresh;
+            if (LoadingComplete && !wasComplete)
+                Snackbar.Add("Yükleme tamamlandı.", Severity.Success);
+            await PlanUpdated.InvokeAsync(fresh);
+        }
+        catch
+        {
+            Snackbar.Add("Yükleme durumu kaydedilemedi — bağlantıyı kontrol edin.", Severity.Error);
+        }
+        finally
+        {
+            _markingLoaded = false;
+        }
+    }
+
+    /// <summary>Adım oynatılırken forklift görünsün mü?</summary>
+    private bool _forklift = true;
+
+    /// <summary>Kullanıcının seçtiği adım; süren oynatmayı durdurur.</summary>
+    private Task JumpToStepAsync(int? step, bool animate = false)
+    {
+        _playCts?.Cancel();
+        return GoToStepAsync(step, animate);
+    }
+
+    /// <returns>Adım forkliftle sonuna kadar oynatıldıysa true.</returns>
+    private async Task<bool> GoToStepAsync(int? step, bool animate = false)
+    {
+        var steps = _detail?.Steps;
+        if (steps is not { Count: > 0 }) return false;
+
+        _step = step is null ? null : Math.Clamp(step.Value, 1, steps.Count);
+        var current = _step is { } n ? steps[n - 1] : null;
+        StateHasChanged(); // Adım bilgisi animasyonun sonunu beklemesin.
+
+        if (animate && _forklift && current is not null)
+            return await JS.InvokeAsync<bool>("rotaLoadPlan3D.playStep", _canvasId,
+                current.FirstSequence, current.LastSequence);
+
+        await JS.InvokeVoidAsync("rotaLoadPlan3D.showSteps", _canvasId,
+            current?.FirstSequence, current?.LastSequence);
+        return false;
+    }
+
+    private async Task TogglePlayAsync()
+    {
+        if (_playing)
+        {
+            _playCts?.Cancel();
+            await GoToStepAsync(_step); // Yarım kalan forklift turu yerine adımın sonu görünür.
+            return;
+        }
+
+        var steps = _detail?.Steps;
+        if (steps is not { Count: > 0 }) return;
+
+        _playing = true;
+        _playCts = new CancellationTokenSource();
+        var token = _playCts.Token;
+
+        try
+        {
+            // Sondaysa baştan başla.
+            var next = _step is { } n && n < steps.Count ? n + 1 : 1;
+            for (; next <= steps.Count && !token.IsCancellationRequested; next++)
+            {
+                var animated = await GoToStepAsync(next, animate: true);
+                await Task.Delay(animated ? 350 : 1200, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Durdur tuşu.
+        }
+        finally
+        {
+            _playing = false;
+            _playCts?.Dispose();
+            _playCts = null;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SetViewAsync(string view)
+    {
+        _activeView = view;
+        await JS.InvokeVoidAsync("rotaLoadPlan3D.setView", _canvasId, view);
+    }
+
+    /// <summary>Araç modeli: duvarlardan kameraya bakanlar kendiliğinden gizlenir.</summary>
+    private async Task ToggleVehicleAsync()
+    {
+        _vehicleOn = await JS.InvokeAsync<bool?>("rotaLoadPlan3D.setVehicle", _canvasId, !_vehicleOn) ?? _vehicleOn;
+        await SetViewAsync(_activeView);
+    }
+
+    private async Task ToggleFullscreenAsync() =>
+        await JS.InvokeVoidAsync("rotaLoadPlan3D.setFullscreen", _canvasId, !_fullscreen);
+
+    /// <summary>Tam ekran düğmeyle, F tuşuyla ya da tarayıcının Esc'iyle değişebilir; durum JS'ten gelir.</summary>
+    [JSInvokable]
+    public void OnFullscreenChanged(bool on)
+    {
+        _fullscreen = on;
+        StateHasChanged();
+    }
+
+    /// <summary>Kutuların arasını açar; istifin içi görünür. Yerleşim değişmez.</summary>
+    private async Task ToggleExplodedAsync()
+    {
+        _exploded = await JS.InvokeAsync<bool?>("rotaLoadPlan3D.setExploded", _canvasId, !_exploded) ?? _exploded;
+        await SetViewAsync(_activeView);
+    }
+
+    private async Task SavePngAsync()
+    {
+        if (_detail is null) return;
+        if (!await JS.InvokeAsync<bool>("rotaLoadPlan3D.savePng", _canvasId, $"yuk-plani-{_detail.Plan.PublicId}.png"))
+            Snackbar.Add("Görüntü alınamadı.", Severity.Warning);
+    }
+
+    private async Task ToggleWireframeAsync() =>
+        await JS.InvokeVoidAsync("rotaLoadPlan3D.toggleWireframe", _canvasId);
+
+    /// <summary>
+    /// Kutu etiketleri. Kalabalık planlarda etiketler üst üste binebildiği için kapatılabilir;
+    /// durum JS'ten döner ki düğme sahnenin gerçek durumunu göstersin.
+    /// </summary>
+    private async Task ToggleLabelsAsync() =>
+        _labelsOn = await JS.InvokeAsync<bool?>("rotaLoadPlan3D.toggleLabels", _canvasId) ?? _labelsOn;
+
+    /// <summary>Bütün açıların PNG veri adresi — PDF çıktısı için.</summary>
+    private async Task<List<CapturedView>> CaptureViewsAsync()
+    {
+        // Baskı çözünürlüğü: ekrandaki ~800 piksellik görüntü A4'te bulanık çıkıyor.
+        const int width = 1200, height = 900;
+
+        var shots = await JS.InvokeAsync<List<JsCapture>?>(
+            "rotaLoadPlan3D.captureAll", _canvasId,
+            Views.Select(v => v.Key).ToArray(), width, height);
+
+        if (shots is null) return [];
+
+        var labels = Views.ToDictionary(v => v.Key, v => v.Label);
+
+        return shots
+            .Where(s => !string.IsNullOrWhiteSpace(s.DataUrl))
+            .Select(s => new CapturedView(
+                labels.GetValueOrDefault(s.View, s.View) + " görünüm", s.DataUrl))
+            .ToList();
+    }
+
+    private sealed record JsCapture(string View, string DataUrl);
+
+    /// <summary>PDF isteğinin gövdesine giren açı.</summary>
+    public sealed record CapturedView(string Label, string DataUrl);
+
+    /// <summary>
+    /// Sayfanın çıktı düğmesi buradan geçer: görüntüleyici tuvali kendi bileşeninde
+    /// olduğu için yakalamayı da o yapmalı.
+    /// </summary>
+    public Task<List<CapturedView>> CaptureForPdfAsync() => CaptureViewsAsync();
+
+    /// <summary>
+    /// Her yükleme adımının sonunu izometrik açıdan yakalar (PDF adım sayfaları). Oynatıcı
+    /// açıksa durdurulur; sahne tam görünüme döner.
+    /// </summary>
+    public async Task<List<CapturedStep>> CaptureStepsForPdfAsync(int maxSteps = 60)
+    {
+        var steps = _detail?.Steps;
+        if (steps is not { Count: > 0 }) return [];
+
+        _playCts?.Cancel();
+        _step = null;
+
+        var chosen = steps.Take(maxSteps).ToList();
+        var shots = await JS.InvokeAsync<List<string>?>(
+            "rotaLoadPlan3D.captureSteps", _canvasId,
+            chosen.Select(s => new { first = s.FirstSequence, last = s.LastSequence }).ToArray(),
+            "iso", 800, 560);
+
+        if (shots is null) return [];
+
+        return chosen.Zip(shots)
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Second))
+            .Select(pair => new CapturedStep(pair.First.Number, pair.Second))
+            .ToList();
+    }
+
+    /// <summary>PDF isteğine giren adım görüntüsü.</summary>
+    public sealed record CapturedStep(int Number, string DataUrl);
+
+    /// <summary>
+    /// Parçaya sabit bir renk üretir: aynı sipariş (varsa) veya aynı SKU her zaman aynı rengi alır,
+    /// böylece 3B görünümde gruplar gözle ayırt edilir.
+    /// </summary>
+    private static int ColorValueFor(LoadPlanItemDto item)
+    {
+        return ColorValueOf(item.OrderId?.ToString() ?? item.Sku ?? item.Label);
+    }
+
+    private static int ColorValueOf(string key)
+    {
+        var hash = key.Aggregate(17, (acc, c) => acc * 31 + c);
+
+        // HSL yerine sabit bir doygun palet — koyu zeminde okunur kalması için.
+        int[] palette =
+        [
+            0x35d0c0, 0xff7a33, 0x6ea8fe, 0xffd166, 0xef476f,
+            0x06d6a0, 0xb197fc, 0xf78c6b, 0x4cc9f0, 0xf9c74f,
+        ];
+
+        return palette[Math.Abs(hash) % palette.Length];
+    }
+
+    private static string ColorFor(LoadPlanItemDto item) => $"#{ColorValueFor(item):x6}";
+
+    /// <summary>
+    /// Bu oranın üstündeki yanal sapma uyarı eşiği. Yük bir tarafa yığıldığında viraj/rüzgâr
+    /// altında devrilme riski artar; sektörde %20 civarı pratik bir sınırdır.
+    /// </summary>
+    private const double LateralWarningThreshold = 20;
+
+    private static Color LateralColor(double percent) => percent switch
+    {
+        > 35 => Color.Error,
+        > LateralWarningThreshold => Color.Warning,
+        _ => Color.Success,
+    };
+
+    private static Color FillColor(double percent) => percent switch
+    {
+        > 100 => Color.Error,
+        > 85 => Color.Warning,
+        _ => Color.Primary,
+    };
+
+    private static IReadOnlyList<UnplacedSummary> ParseUnplaced(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<UnplacedSummary>>(json,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _playCts?.Cancel();
+        try { await JS.InvokeVoidAsync("rotaLoadPlan3D.dispose", _canvasId); }
+        catch (JSDisconnectedException) { /* sayfa kapanırken JS bağlamı gitmiş olabilir */ }
+        catch (InvalidOperationException) { /* prerender sırasında JS interop kullanılamaz */ }
+        finally { _selfRef?.Dispose(); }
+    }
+}

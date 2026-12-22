@@ -1,0 +1,27 @@
+@inherits LayoutComponentBase
+@layout MainLayout
+
+@* Herkese açık sayfalar için düzen (ör. paylaşılan analiz bağlantısı).
+   Bilinçli olarak hiçbir yetkilendirme kapısı içermez:
+     • ApplicationLayout giriş yapmamış ziyaretçiyi giriş ekranına yollar,
+     • AuthenticationLayout ise giriş YAPMIŞ kullanıcıyı ana sayfaya yollar.
+   Paylaşılan bir bağlantı her iki ziyaretçi tipinde de açılabilmelidir; erişim kararı
+   zaten sunucuda (paylaşım kapsamına göre) veriliyor. *@
+<MudLayout>
+    <MudMainContent Style="padding-top:1.5rem !important">
+        <MudContainer MaxWidth="MaxWidth.Large" Gutters="true">
+
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-4">
+                <MudLink Href="/" Underline="Underline.None">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <RotaLogo Size="32" AccentColor="#F59E0B" Style="color:var(--mud-palette-primary)" />
+                        <MudText Typo="Typo.h6" Class="font-weight-bold">Rota</MudText>
+                    </MudStack>
+                </MudLink>
+            </MudStack>
+
+            @Body
+
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>

@@ -1,0 +1,143 @@
+@* Seçili kasa tipinin görseli: ölçülerden üretilen teknik çizim ya da aracın yandan görünümü.
+   Çizim statik bir resim değil — kasanın gerçek iç ölçüleriyle oranlanır, böylece araca elle
+   girilmiş ölçüler de doğru görünür. *@
+
+<MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+        @(_photo ? "Görsel" : "Teknik Çizim")
+    </MudText>
+    <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined" OverrideStyles="false">
+        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Description"
+                   Variant="@(_photo ? Variant.Outlined : Variant.Filled)"
+                   Color="@(_photo ? Color.Default : Color.Primary)"
+                   OnClick="@(() => _photo = false)">Teknik Çizim</MudButton>
+        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Image"
+                   Variant="@(_photo ? Variant.Filled : Variant.Outlined)"
+                   Color="@(_photo ? Color.Primary : Color.Default)"
+                   OnClick="@(() => _photo = true)">Görsel</MudButton>
+    </MudButtonGroup>
+</MudStack>
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-1">
+    @if (_photo)
+    {
+        <svg viewBox="0 0 @Num(CargoBodyArt.ViewWidth) 132" width="100%" style="display:block"
+             role="img" aria-label="@AltText">
+            @* Zemin gölgesi — araç havada durmuş gibi görünmesin. *@
+            <ellipse cx="@Num(CargoBodyArt.ViewWidth / 2)" cy="108"
+                     rx="@Num(CargoBodyArt.ViewWidth / 2 - 12)" ry="5"
+                     fill="var(--mud-palette-text-primary)" opacity="0.10" />
+            <CargoBodySilhouette Shape="@Shape" Compact="@CargoBodyArt.IsCompact(Type)" />
+            <text x="@Num(CargoBodyArt.ViewWidth / 2)" y="128" text-anchor="middle"
+                  font-size="9" fill="var(--mud-palette-text-secondary)">@Name</text>
+        </svg>
+    }
+    else
+    {
+        <svg viewBox="0 0 520 300" width="100%" style="display:block"
+             role="img" aria-label="@AltText">
+            <defs>
+                <marker id="@_arrowId" viewBox="0 0 10 10" refX="9" refY="5"
+                        markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M0 0 L10 5 L0 10 z" fill="var(--mud-palette-text-secondary)" />
+                </marker>
+            </defs>
+
+            @{
+                var iso = new IsoView(LengthMm, WidthMm, HeightMm, 74, 66, 340, 150);
+
+                var a = iso.P(0, 0, 0);            // ön-alt-yakın köşe
+                var b = iso.P(LengthMm, 0, 0);     // arka-alt-yakın
+                var c = iso.P(LengthMm, 0, HeightMm);
+                var d = iso.P(0, 0, HeightMm);
+                var e = iso.P(0, WidthMm, HeightMm);
+                var f = iso.P(0, WidthMm, 0);      // gizli köşe
+                var g = iso.P(LengthMm, WidthMm, 0);
+            }
+
+            @* Görünen üç yüz: üst, sağ kapak, ön uzun yüz. *@
+            <polygon points="@iso.Polygon((0, 0, HeightMm), (LengthMm, 0, HeightMm), (LengthMm, WidthMm, HeightMm), (0, WidthMm, HeightMm))"
+                     fill="var(--mud-palette-surface)" stroke="var(--mud-palette-lines-default)" stroke-width="1.4" />
+            <polygon points="@iso.Polygon((LengthMm, 0, 0), (LengthMm, WidthMm, 0), (LengthMm, WidthMm, HeightMm), (LengthMm, 0, HeightMm))"
+                     fill="var(--mud-palette-background-gray)" stroke="var(--mud-palette-lines-default)" stroke-width="1.4" />
+            <polygon points="@iso.Polygon((0, 0, 0), (LengthMm, 0, 0), (LengthMm, 0, HeightMm), (0, 0, HeightMm))"
+                     fill="var(--mud-palette-surface)" stroke="var(--mud-palette-lines-default)" stroke-width="1.6" />
+
+            @* Oluklar — ön yüzü kasa gibi okutur. *@
+            @for (var i = 1; i < RibCount; i++)
+            {
+                var x = (double)LengthMm * i / RibCount;
+                var top = iso.P(x, 0, HeightMm);
+                var bottom = iso.P(x, 0, 0);
+                <line x1="@Num(bottom.X)" y1="@Num(bottom.Y)" x2="@Num(top.X)" y2="@Num(top.Y)"
+                      stroke="var(--mud-palette-lines-default)" stroke-width="0.6" opacity="0.5" />
+            }
+
+            @* Gizli kenarlar — arka-alt köşe kesikli. *@
+            <polyline points="@Num(f.X),@Num(f.Y) @Num(a.X),@Num(a.Y)" fill="none"
+                      stroke="var(--mud-palette-lines-default)" stroke-width="0.9" stroke-dasharray="4 3" opacity="0.45" />
+            <polyline points="@Num(f.X),@Num(f.Y) @Num(g.X),@Num(g.Y)" fill="none"
+                      stroke="var(--mud-palette-lines-default)" stroke-width="0.9" stroke-dasharray="4 3" opacity="0.45" />
+            <polyline points="@Num(f.X),@Num(f.Y) @Num(e.X),@Num(e.Y)" fill="none"
+                      stroke="var(--mud-palette-lines-default)" stroke-width="0.9" stroke-dasharray="4 3" opacity="0.45" />
+
+            @* Ölçüler: uzunluk altta, yükseklik sağda, genişlik üst-solda — üç boşluk da serbest. *@
+            @Dimension(a, b, 0, 36, Metres(LengthMm))
+            @Dimension(b, c, 42, 0, Metres(HeightMm))
+            @Dimension(d, e, 0, -30, Metres(WidthMm))
+        </svg>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public string? Type { get; set; }
+    [Parameter] public string Name { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public int LengthMm { get; set; }
+    [Parameter, EditorRequired] public int WidthMm { get; set; }
+    [Parameter, EditorRequired] public int HeightMm { get; set; }
+
+    private const int RibCount = 12;
+
+    private bool _photo;
+
+    // Ok ucu tanımı belge genelinde benzersiz olmalı: aynı sayfada iki figür varsa ikincisi
+    // birincisinin markerını kullanır ve tema değişiminde yanlış renk kalır.
+    private readonly string _arrowId = $"dim-arrow-{Guid.CreateVersion7():N}";
+
+    private CargoBodyShape Shape => CargoBodyArt.ShapeFor(Type);
+
+    private string AltText =>
+        $"{Name} — iç ölçü {LengthMm}×{WidthMm}×{HeightMm} mm";
+
+    /// <summary>
+    /// Ölçü çizgisi: iki köşeden uzatma çizgileri, aralarında çift oklu kot çizgisi ve ortada
+    /// zemini kesilmiş etiket. Kaydırma (<paramref name="ox"/>, <paramref name="oy"/>) ekran
+    /// biriminde verilir — kutunun hangi boşluğuna yazılacağı çağıranın kararı.
+    /// </summary>
+    private RenderFragment Dimension(
+        (double X, double Y) from, (double X, double Y) to, double ox, double oy, string label) =>@<g>
+        @{
+            var p1 = (X: from.X + ox, Y: from.Y + oy);
+            var p2 = (X: to.X + ox, Y: to.Y + oy);
+            var mid = (X: (p1.X + p2.X) / 2, Y: (p1.Y + p2.Y) / 2);
+            var boxWidth = label.Length * 6.4 + 10;
+        }
+        <line x1="@Num(from.X)" y1="@Num(from.Y)" x2="@Num(p1.X)" y2="@Num(p1.Y)"
+              stroke="var(--mud-palette-lines-default)" stroke-width="0.7" opacity="0.8" />
+        <line x1="@Num(to.X)" y1="@Num(to.Y)" x2="@Num(p2.X)" y2="@Num(p2.Y)"
+              stroke="var(--mud-palette-lines-default)" stroke-width="0.7" opacity="0.8" />
+        <line x1="@Num(p1.X)" y1="@Num(p1.Y)" x2="@Num(p2.X)" y2="@Num(p2.Y)"
+              stroke="var(--mud-palette-text-secondary)" stroke-width="1"
+              marker-start="url(#@_arrowId)" marker-end="url(#@_arrowId)" />
+        <rect x="@Num(mid.X - boxWidth / 2)" y="@Num(mid.Y - 8)" width="@Num(boxWidth)" height="16" rx="3"
+              fill="var(--mud-palette-surface)" />
+        <text x="@Num(mid.X)" y="@Num(mid.Y + 4)" text-anchor="middle"
+              font-size="11" font-weight="600" fill="var(--mud-palette-text-primary)">@label</text>
+    </g>;
+
+    /// <summary>Milimetreyi metreye çevirip iki hane ile yazar — teknik çizimlerin alışıldık birimi.</summary>
+    private static string Metres(int mm) =>
+        (mm / 1_000d).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) + " m";
+
+    private static string Num(double value) => IsoView.Fmt(value);
+}

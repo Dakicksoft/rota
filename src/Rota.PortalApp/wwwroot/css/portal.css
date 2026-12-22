@@ -1,0 +1,21 @@
+/* Portala özgü, UiKit'e girmeyecek kadar dar kapsamlı stiller. */
+
+/* Giriş ekranı: kart dikeyde ortada dursun. 100dvh — iOS Safari'de adres çubuğu
+   yüzünden 100vh ekranı taşırıyor. */
+.portal-auth {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    padding: 1.5rem;
+}
+
+/* WASM yüklenene kadar görünen tek şey; boş beyaz ekran bırakmıyor. */
+.portal-boot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #5A6B82;
+}

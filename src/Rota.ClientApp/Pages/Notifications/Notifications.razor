@@ -1,0 +1,456 @@
+@page "/notifications"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject NotificationApiService NotificationApi
+@inject NotificationState NotificationCounter
+@inject ISnackbar Snackbar
+
+<PageTitle>Bildirim Merkezi</PageTitle>
+
+<PageShell Title="Bildirim Merkezi" Description="SMS ücretlidir — kayıt tutulur ki 'müşteriye haber verdik mi' sorusu tahminle yanıtlanmasın">
+    <Actions>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+        StartIcon="@Icons.Material.Filled.Refresh" OnClick="RetryAsync" Disabled="_busy">
+        Başarısızları yeniden dene
+        </MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+
+        <MudTabPanel Text="Geçmiş" Icon="@Icons.Material.Filled.History">
+            <MudStack Row Wrap="Wrap.Wrap" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudSelect T="string" Value="_channel" ValueChanged="@(v => FilterAsync(channel: v))"
+                           Label="Kanal" Dense="true" Margin="Margin.Dense" Clearable="true"
+                           Style="min-width:150px">
+                    @foreach (var (value, label, _) in Channels)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="string" Value="_status" ValueChanged="@(v => FilterAsync(status: v))"
+                           Label="Durum" Dense="true" Margin="Margin.Dense" Clearable="true"
+                           Style="min-width:150px">
+                    @foreach (var (value, label, _) in Statuses)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSwitch T="bool" Value="_unreadOnly" ValueChanged="@(v => FilterAsync(unread: v))"
+                           Color="Color.Primary" Label="Yalnızca okunmamış" />
+                @* Çandaki rozet bu süzgeçle aynı kümeyi sayıyor; açıkken görünen liste ile
+                   rozet birebir örtüşür. *@
+                <MudSwitch T="bool" Value="_mine" ValueChanged="@(v => FilterAsync(mine: v))"
+                           Color="Color.Primary" Label="Yalnızca bana ait" />
+            </MudStack>
+
+            @if (_loading)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_items.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu filtreyle bildirim yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Olay</MudTh><MudTh>Kanal</MudTh><MudTh>Alıcı</MudTh>
+                        <MudTh>Mesaj</MudTh><MudTh>Durum</MudTh><MudTh>Zaman</MudTh>
+                        <MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Olay">@EventLabel(context.Event)</MudTd>
+                        <MudTd DataLabel="Kanal">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Icon="@ChannelIcon(context.Channel)">@ChannelLabel(context.Channel)</MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Alıcı">
+                            <span class="app-mono">@context.Recipient</span>
+                        </MudTd>
+                        <MudTd DataLabel="Mesaj" Style="max-width:320px">
+                            <MudTooltip Text="@context.Body">
+                                <MudText Typo="Typo.body2" Class="text-truncate d-block" Style="max-width:320px">
+                                    @context.Body
+                                </MudText>
+                            </MudTooltip>
+                            @if (!string.IsNullOrWhiteSpace(context.Error))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">@context.Error</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">
+                                @StatusLabel(context.Status)@(context.Attempts > 1 ? $" ({context.Attempts})" : "")
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Zaman">
+                            @((context.SentAt ?? context.Created)?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—")
+                        </MudTd>
+                        <MudTd>
+                            @if (context.ReadAt is null)
+                            {
+                                <MudTooltip Text="Okundu işaretle">
+                                    <MudIconButton aria-label="Okundu işaretle" Size="Size.Small" Icon="@Icons.Material.Outlined.MarkEmailRead"
+                                                   OnClick="@(() => MarkReadAsync(context))" />
+                                </MudTooltip>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+
+                @if (_totalPages > 1)
+                {
+                    <div class="d-flex justify-center mt-3">
+                        <MudPagination Count="_totalPages" Selected="_page"
+                                       SelectedChanged="@(p => FilterAsync(page: p))" />
+                    </div>
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Şablonlar" Icon="@Icons.Material.Filled.Description">
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Yer tutucular: <code>{ad}</code> (müşteri adı), <code>{siparis}</code> (sipariş kodu),
+                <code>{takip}</code> (takip numarası), <code>{durum}</code> (sipariş durumu).
+                Karşılığı olmayan yer tutucu boş bırakılır. Şablon tanımlanmadıysa yerleşik metin kullanılır.
+            </MudAlert>
+
+            <MudStack Row Wrap="Wrap.Wrap" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudSelect T="string" @bind-Value="_editEvent" Label="Olay" Dense="true"
+                           Margin="Margin.Dense" Style="min-width:200px">
+                    @foreach (var (value, label) in Events)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="string" @bind-Value="_editChannel" Label="Kanal" Dense="true"
+                           Margin="Margin.Dense" Style="min-width:150px">
+                    @foreach (var (value, label, _) in Channels)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                           OnClick="SaveTemplateAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+
+            @if (_editChannel != "Sms")
+            {
+                <MudTextField T="string" @bind-Value="_editSubject" Label="Konu / başlık"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
+            }
+
+            <MudTextField T="string" @bind-Value="_editBody" Label="Metin" Lines="4"
+                          Variant="Variant.Outlined" Margin="Margin.Dense"
+                          HelperText="@BodyHelper" Class="mb-4" />
+
+            @if (_templates.Count == 0)
+            {
+                <MudAlert Severity="Severity.Normal" Dense="true">
+                    Henüz özel şablon yok — tüm olaylarda yerleşik metinler kullanılıyor.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_templates" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Olay</MudTh><MudTh>Kanal</MudTh><MudTh>Konu</MudTh>
+                        <MudTh>Metin</MudTh><MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Olay">@EventLabel(context.Event)</MudTd>
+                        <MudTd DataLabel="Kanal">@ChannelLabel(context.Channel)</MudTd>
+                        <MudTd DataLabel="Konu">@(context.Subject ?? "—")</MudTd>
+                        <MudTd DataLabel="Metin" Style="max-width:360px">
+                            <MudText Typo="Typo.body2">@context.Body</MudText>
+                            @if (context.Channel == "Sms")
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @SmsCost(context.Body)
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            <MudIconButton aria-label="Düzenle" Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                           OnClick="@(() => EditTemplate(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Tercihler" Icon="@Icons.Material.Filled.Tune">
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                SMS ücretli olduğu için varsayılan olarak yalnızca müşterinin beklediği olaylarda açıktır.
+                Değiştirilmemiş satırlar <i>varsayılan</i> olarak işaretlidir.
+            </MudAlert>
+
+            @if (_preferences.Count == 0)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_preferences" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Olay</MudTh>
+                        <MudTh Style="text-align:center">Uygulama içi</MudTh>
+                        <MudTh Style="text-align:center">E-posta</MudTh>
+                        <MudTh Style="text-align:center">SMS</MudTh>
+                        <MudTh Style="text-align:center">Push</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Olay">
+                            @EventLabel(context.Event)
+                            @if (context.IsDefault)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">varsayılan</MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.InAppEnabled" Color="Color.Primary"
+                                       ValueChanged="@(v => SavePreferenceAsync(context with { InAppEnabled = v }))" />
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.EmailEnabled" Color="Color.Primary"
+                                       ValueChanged="@(v => SavePreferenceAsync(context with { EmailEnabled = v }))" />
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.SmsEnabled" Color="Color.Warning"
+                                       ValueChanged="@(v => SavePreferenceAsync(context with { SmsEnabled = v }))" />
+                        </MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.PushEnabled" Color="Color.Primary"
+                                       ValueChanged="@(v => SavePreferenceAsync(context with { PushEnabled = v }))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label)[] Events =
+    [
+        ("OrderCreated", "Sipariş alındı"), ("OrderDispatched", "Yola çıktı"),
+        ("OrderStarted", "Teslimat başladı"), ("OrderCompleted", "Teslim edildi"),
+        ("OrderCancelled", "İptal edildi"), ("DeliveryReminder", "Teslimat hatırlatması"),
+        ("DelayNotice", "Gecikme bildirimi"), ("DriverAssigned", "Sürücüye görev atandı"),
+        ("InvoiceIssued", "Fatura kesildi"), ("InvoiceOverdue", "Fatura vadesi geçti"),
+        ("Custom", "Serbest bildirim"),
+    ];
+
+    private static readonly (string Value, string Label, string Icon)[] Channels =
+    [
+        ("InApp", "Uygulama içi", Icons.Material.Filled.Notifications),
+        ("Email", "E-posta", Icons.Material.Filled.Email),
+        ("Sms", "SMS", Icons.Material.Filled.Sms),
+        ("Push", "Push", Icons.Material.Filled.PhoneIphone),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Statuses =
+    [
+        ("Pending", "Kuyrukta", Color.Default),
+        ("Sent", "Gönderildi", Color.Success),
+        ("Delivered", "Teslim edildi", Color.Success),
+        ("Failed", "Başarısız", Color.Error),
+        ("Skipped", "Atlandı", Color.Warning),
+    ];
+
+    private List<NotificationDto> _items = new();
+    private List<NotificationTemplateDto> _templates = new();
+    private List<NotificationPreferenceDto> _preferences = new();
+
+    @* Çandan gelindiğinde rozetin saydığı kümeyle açılır: ?channel=InApp&unread=true. Merkez
+       varsayılan olarak bütün kanalları listeliyor; rozet ise yalnız uygulama içi okunmamışları
+       sayıyor. Bağ kurulmadığında oradan bir SMS kaydını okundu işaretlemek rozeti hiç
+       değiştirmiyor ve sayaç bozukmuş gibi görünüyordu. *@
+    [Parameter, SupplyParameterFromQuery(Name = "channel")]
+    public string? ChannelFromQuery { get; set; }
+
+    [Parameter, SupplyParameterFromQuery(Name = "unread")]
+    public bool? UnreadFromQuery { get; set; }
+
+    [Parameter, SupplyParameterFromQuery(Name = "mine")]
+    public bool? MineFromQuery { get; set; }
+
+    private string? _channel;
+    private string? _status;
+    private bool _unreadOnly;
+    private bool _mine;
+    private int _page = 1;
+    private int _totalPages = 1;
+    private bool _loading = true;
+    private bool _busy;
+
+    private string _editEvent = "OrderDispatched";
+    private string _editChannel = "Sms";
+    private string _editSubject = "";
+    private string _editBody = "";
+
+    private string BodyHelper => _editChannel == "Sms" ? SmsCost(_editBody) : "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _channel = string.IsNullOrWhiteSpace(ChannelFromQuery) ? null : ChannelFromQuery;
+        _unreadOnly = UnreadFromQuery ?? false;
+        _mine = MineFromQuery ?? false;
+
+        await LoadAsync();
+        await LoadTemplatesAsync();
+        await LoadPreferencesAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await NotificationApi.GetAsync(_page, 20, _channel, _status, _unreadOnly, _mine);
+            _items = result?.Items ?? new();
+            _totalPages = Math.Max(1, result?.TotalPages ?? 1);
+        }
+        catch { Snackbar.Add("Bildirimler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task FilterAsync(
+        string? channel = null, string? status = null, bool? unread = null, bool? mine = null,
+        int? page = null)
+    {
+        // Filtre değişince ilk sayfaya dönülür; yalnızca sayfa değiştiyse sayfa korunur.
+        if (page is { } p) _page = p;
+        else
+        {
+            if (channel is not null || status is not null || unread is not null || mine is not null)
+                _page = 1;
+
+            if (channel is not null) _channel = string.IsNullOrEmpty(channel) ? null : channel;
+            if (status is not null) _status = string.IsNullOrEmpty(status) ? null : status;
+            if (unread is { } u) _unreadOnly = u;
+            if (mine is { } m) _mine = m;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadTemplatesAsync() =>
+        _templates = await NotificationApi.GetTemplatesAsync() ?? new();
+
+    private async Task LoadPreferencesAsync() =>
+        _preferences = await NotificationApi.GetPreferencesAsync() ?? new();
+
+    private async Task MarkReadAsync(NotificationDto notification)
+    {
+        if (!await NotificationApi.MarkReadAsync(notification.Id))
+        {
+            Snackbar.Add("İşaretlenemedi.", Severity.Error);
+            return;
+        }
+
+        await LoadAsync();
+
+        // Üst bardaki rozet ayrı bir bileşen ve kendi başına yalnızca dakikada bir sayıyor;
+        // haber verilmezse kullanıcı okuduğu bildirimin sayaçtan düştüğünü göremiyor.
+        await NotificationCounter.RefreshAsync();
+    }
+
+    private async Task RetryAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await NotificationApi.RetryFailedAsync();
+            if (result is null) { Snackbar.Add("Yeniden deneme başarısız.", Severity.Error); return; }
+
+            Snackbar.Add(
+                result.Sent == 0 && result.Failed == 0
+                    ? "Yeniden denenecek bildirim yok."
+                    : $"{result.Sent} gönderildi, {result.Failed} başarısız.",
+                result.Failed > 0 ? Severity.Warning : Severity.Success);
+
+            await LoadAsync();
+
+            // Yeniden gönderim yeni uygulama içi bildirim doğurabilir; rozet de tazelenmeli.
+            await NotificationCounter.RefreshAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private void EditTemplate(NotificationTemplateDto template)
+    {
+        _editEvent = template.Event;
+        _editChannel = template.Channel;
+        _editSubject = template.Subject ?? "";
+        _editBody = template.Body;
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editBody))
+        {
+            Snackbar.Add("Metin boş olamaz.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var subject = string.IsNullOrWhiteSpace(_editSubject) ? null : _editSubject;
+            if (await NotificationApi.UpsertTemplateAsync(_editEvent, _editChannel, _editBody, subject))
+            {
+                Snackbar.Add("Şablon kaydedildi.", Severity.Success);
+                await LoadTemplatesAsync();
+            }
+            else Snackbar.Add("Şablon kaydedilemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SavePreferenceAsync(NotificationPreferenceDto preference)
+    {
+        if (await NotificationApi.UpdatePreferenceAsync(
+                preference.Event, preference.EmailEnabled, preference.SmsEnabled,
+                preference.PushEnabled, preference.InAppEnabled))
+        {
+            await LoadPreferencesAsync();
+        }
+        else Snackbar.Add("Tercih kaydedilemedi.", Severity.Error);
+    }
+
+    private static string EventLabel(string value) =>
+        Events.FirstOrDefault(e => e.Value == value).Label ?? value;
+
+    private static string ChannelLabel(string value) =>
+        Channels.FirstOrDefault(c => c.Value == value).Label ?? value;
+
+    private static string ChannelIcon(string value) =>
+        Channels.FirstOrDefault(c => c.Value == value).Icon ?? Icons.Material.Filled.Notifications;
+
+    private static string StatusLabel(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value).Label ?? value;
+
+    private static Color StatusColor(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value) is { Label: not null } match
+            ? match.Color : Color.Default;
+
+    /// <summary>
+    /// SMS ücreti karakter sayısına göre hesaplanır: Türkçe karakter içeren mesaj 70,
+    /// içermeyen 160 karakterde bir parça sayılır.
+    /// </summary>
+    private static string SmsCost(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return "0 karakter";
+
+        var unicode = text.Any(c => "çğıöşüÇĞİÖŞÜ".Contains(c));
+        var limit = unicode ? 70 : 160;
+        var parts = (int)Math.Ceiling(text.Length / (double)limit);
+
+        return $"{text.Length} karakter · {parts} SMS ({(unicode ? "Türkçe karakterli, 70" : "160")} kar./parça)";
+    }
+}

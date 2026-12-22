@@ -1,0 +1,76 @@
+# Yerelde deneme kurulumu: PostGIS + API + üç web uygulaması.
+# API Development ortamında açılır ve parolası herkesçe bilinen demo hesaplarını tohumlar;
+# bu yüzden bütün portlar yalnızca 127.0.0.1'e bağlıdır. İnternete açmayın.
+
+x-wasm: &wasm
+  environment:
+    ROTA_API_BASE_URL: http://localhost:8080
+  depends_on:
+    - api
+  restart: unless-stopped
+
+services:
+  db:
+    # PostGIS zorunlu: model geometri sütunları içeriyor.
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: rota_db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlayın}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rota_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: src/Rota.Api/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      AllowedCorsOrigins: http://localhost:8081,http://localhost:8082,http://localhost:8083
+      ClientBaseUrl: http://localhost:8081
+      DatabaseSettings__DBProvider: postgresql
+      DatabaseSettings__ConnectionString: Host=db;Port=5432;Database=rota_db;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Resend__ApiKey: ${RESEND_API_KEY:-}
+      Resend__DefaultFromEmail: ${RESEND_FROM_EMAIL:-}
+      Ai__Provider: ${AI_PROVIDER:-OpenAI}
+      Ai__ApiKey: ${AI_API_KEY:-}
+      Authentication__Google__ClientId: ${GOOGLE_CLIENT_ID:-disabled}
+      Authentication__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-disabled}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  console:
+    <<: *wasm
+    build:
+      context: .
+      dockerfile: src/Rota.ClientApp/Dockerfile
+    ports:
+      - "127.0.0.1:8081:8080"
+
+  portal:
+    <<: *wasm
+    build:
+      context: .
+      dockerfile: src/Rota.PortalApp/Dockerfile
+    ports:
+      - "127.0.0.1:8082:8080"
+
+  store:
+    <<: *wasm
+    build:
+      context: .
+      dockerfile: src/Rota.StoreApp/Dockerfile
+    ports:
+      - "127.0.0.1:8083:8080"
+
+volumes:
+  db-data:

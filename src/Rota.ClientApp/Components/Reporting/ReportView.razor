@@ -1,0 +1,155 @@
+@* Rapor sonucunun tek gösterimi — hem raporlama sayfası hem asistan paneli bunu kullanır. *@
+@using System.Text.Json
+@using Rota.ClientApp.Services.FleetOps
+
+@if (Result is null)
+{
+    return;
+}
+else if (!Result.Success)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2">
+        @(Result.ErrorMessage ?? "Rapor alınamadı.")
+    </MudAlert>
+}
+else if (!Result.HasRows)
+{
+    <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                Title="Kayıt bulunamadı"
+                Description="@($"{Result.RangeLabel ?? "Seçilen aralık"} için bu ölçütlere uyan kayıt yok.")" />
+}
+else
+{
+    @* Tek satır ve tek ölçü varsa cevap bir sayıdır; tablo çizmek onu gizler. *@
+    @if (IsScalar)
+    {
+        <MudPaper Elevation="0" Outlined="true" Class="pa-4 rounded-lg my-2">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@ScalarColumn!.Label</MudText>
+            <MudText Typo="Typo.h3" Class="font-weight-bold" Style="font-variant-numeric:tabular-nums">
+                @ReportValues.Format(Result.SafeRows[0][ScalarIndex], ScalarColumn.Kind)
+            </MudText>
+            @if (!string.IsNullOrWhiteSpace(Result.RangeLabel))
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Result.RangeLabel</MudText>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        @if (ShowChart && CanChart)
+        {
+            <MudPaper Elevation="0" Outlined="true" Class="pa-3 rounded-lg my-2">
+                @* Pasta ve çubuk aynı bileşenden çiziliyor; fark seri sayısında:
+                   pasta tek ölçü gösterir, çubuk/çizgi her ölçüyü ayrı seri yapar. *@
+                <MudChart T="double" ChartType="@Kind" ChartSeries="@Series" ChartLabels="@AxisLabels"
+                          Width="100%" Height="@Height" />
+            </MudPaper>
+        }
+
+        @if (ShowTable)
+        {
+            <MudSimpleTable Dense="true" Hover="true" Bordered="false" Striped="true" Class="rounded-lg my-2"
+                            Style="overflow-x:auto">
+                <thead>
+                    <tr>
+                        @foreach (var column in Result.SafeColumns)
+                        {
+                            <th style="@(column.IsMeasure ? "text-align:right" : "")">
+                                @column.Label
+                                @if (ReportValues.Unit(column.Kind) is { Length: > 0 } unit)
+                                {
+                                    <span class="mud-text-secondary"> (@unit)</span>
+                                }
+                            </th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Result.SafeRows)
+                    {
+                        <tr>
+                            @for (var index = 0; index < Result.SafeColumns.Count && index < row.Count; index++)
+                            {
+                                var column = Result.SafeColumns[index];
+                                <td style="@(column.IsMeasure ? "text-align:right; font-variant-numeric:tabular-nums" : "")">
+                                    @ReportValues.Format(row[index], column.Kind)
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Result.Summary))
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">@Result.Summary</MudText>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ReportResultDto? Result { get; set; }
+
+    /// <summary>Grafik türü — kaydedilen raporda kullanıcının seçtiği tür sonucun üstüne yazar.</summary>
+    [Parameter] public string? ChartOverride { get; set; }
+
+    [Parameter] public bool ShowChart { get; set; } = true;
+    [Parameter] public bool ShowTable { get; set; } = true;
+    [Parameter] public string Height { get; set; } = "320px";
+
+    private string Chart => (ChartOverride ?? Result?.Chart ?? "table").ToLowerInvariant();
+
+    private bool IsCircular => Chart is "pie" or "donut";
+
+    private ChartType Kind => Chart switch
+    {
+        "donut" => ChartType.Donut,
+        "pie" => ChartType.Pie,
+        "line" => ChartType.Line,
+        _ => ChartType.Bar,
+    };
+
+    /// <summary>
+    /// Tek satır, tek ölçü ve kırılımsız sonuç: cevabın kendisi bir sayı.
+    /// ("Bu hafta kaç aracım İngiltere'ye gitti" → 7)
+    /// </summary>
+    private bool IsScalar =>
+        Result is { Success: true } result
+        && result.SafeRows.Count == 1
+        && result.SafeColumns.Count(c => c.IsMeasure) == 1
+        && result.SafeColumns.All(c => c.IsMeasure);
+
+    private ReportColumnDto? ScalarColumn => Result?.SafeColumns.FirstOrDefault(c => c.IsMeasure);
+
+    private int ScalarIndex => Result?.SafeColumns.FindIndex(c => c.IsMeasure) ?? 0;
+
+    private int LabelIndex => Result is null ? -1 : ReportValues.LabelColumn(Result);
+
+    /// <summary>Grafik ancak bir etiket sütunu ve en az bir ölçü varsa çizilebilir.</summary>
+    private bool CanChart =>
+        Chart != "table" && Result is not null && LabelIndex >= 0
+        && Result.SafeColumns.Any(c => c.IsMeasure) && Result.SafeRows.Count > 0;
+
+    private List<ChartSeries<double>> Series =>
+        Result!.SafeColumns
+            .Select((column, index) => (column, index))
+            .Where(x => x.column.IsMeasure)
+            // Pasta diliminde birden çok ölçüyü üst üste koymak toplamı anlamsız kılar.
+            .Take(IsCircular ? 1 : 4)
+            .Select(x => new ChartSeries<double>
+            {
+                Name = x.column.Label + (ReportValues.Unit(x.column.Kind) is { Length: > 0 } unit ? $" ({unit})" : ""),
+                Data = Result.SafeRows
+                    .Select(row => ReportValues.Scaled(row[x.index], x.column.Kind))
+                    // Negatif değer pasta diliminde çizilemez; sıfıra çekiliyor.
+                    .Select(value => IsCircular && value < 0 ? 0 : value)
+                    .ToArray(),
+            })
+            .ToList();
+
+    private string[] AxisLabels =>
+        Result!.SafeRows
+            .Select(row => ReportValues.Label(row[LabelIndex], Result.SafeColumns[LabelIndex].Kind))
+            .ToArray();
+}

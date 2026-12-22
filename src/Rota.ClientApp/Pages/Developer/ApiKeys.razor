@@ -1,0 +1,120 @@
+@page "/developer/api-keys"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ApiKeyClientService ApiKeyService
+@inject ISnackbar Snackbar
+
+<PageTitle>API Anahtarları</PageTitle>
+
+<PageShell Title="API Anahtarları" Description="Makine-istemci erişimi (rota_live_ / rota_test_)">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        OnClick="@(() => _showCreate = !_showCreate)">Anahtar Oluştur</MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_created is not null)
+    {
+        <MudAlert Severity="Severity.Success" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _created = null)">
+            <MudText Typo="Typo.subtitle2">Anahtar oluşturuldu — bu değer yalnızca bir kez gösterilir:</MudText>
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-1">
+                <code style="font-size: 0.9rem; word-break: break-all;">@_created.Key</code>
+            </MudStack>
+        </MudAlert>
+    }
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudGrid>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_name" Label="Ad" Required="true" /></MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="string" @bind-Value="_environment" Label="Ortam" Dense="true">
+                        <MudSelectItem T="string" Value="@("Test")">Test</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Live")">Canlı</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="string" @bind-Value="_role" Label="Rol" Dense="true">
+                        @foreach (var r in Roles)
+                        {
+                            <MudSelectItem T="string" Value="@r">@r</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showCreate = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CreateAsync" Disabled="_busy">Oluştur</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_loading) { <ContentLoader Rows="5" /> }
+    else if (_items.Count == 0) { <MudAlert Severity="Severity.Info">Henüz API anahtarı yok.</MudAlert> }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent><MudTh>Ad</MudTh><MudTh>Ön Ek</MudTh><MudTh>Ortam</MudTh><MudTh>Rol</MudTh><MudTh>Durum</MudTh><MudTh Style="text-align:right">İşlem</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ad">@context.Name</MudTd>
+                <MudTd DataLabel="Ön Ek"><code>@context.Prefix…</code></MudTd>
+                <MudTd DataLabel="Ortam"><MudChip T="string" Size="Size.Small" Color="@(context.Environment == "Live" ? Color.Error : Color.Default)">@context.Environment</MudChip></MudTd>
+                <MudTd DataLabel="Rol">@context.Role</MudTd>
+                <MudTd DataLabel="Durum"><MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">@(context.IsActive ? "Aktif" : "İptal")</MudChip></MudTd>
+                <MudTd Style="text-align:right">
+                    @if (context.IsActive)
+                    {
+                        <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => RevokeAsync(context.Id))">İptal Et</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly string[] Roles = { "owner", "admin", "dispatcher", "driver", "member" };
+
+    private List<ApiKeyDto> _items = new();
+    private CreateApiKeyResult? _created;
+    private bool _loading = true, _busy, _showCreate;
+    private string _name = "", _environment = "Test", _role = "member";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _items = await ApiKeyService.GetApiKeysAsync() ?? new(); }
+        catch { Snackbar.Add("Anahtarlar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) { Snackbar.Add("Ad zorunludur.", Severity.Warning); return; }
+        _busy = true;
+        try
+        {
+            _created = await ApiKeyService.CreateApiKeyAsync(_name, _environment, _role);
+            if (_created is not null)
+            {
+                _name = ""; _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Oluşturulamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RevokeAsync(Guid id)
+    {
+        if (await ApiKeyService.RevokeAsync(id))
+        {
+            Snackbar.Add("Anahtar iptal edildi.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+}

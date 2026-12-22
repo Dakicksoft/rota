@@ -1,0 +1,474 @@
+@page "/checkout"
+@page "/{StoreSlug}/checkout"
+@inject CatalogService Catalog
+@inject CheckoutService Api
+@inject StoreOptions Store
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject StoreAuthStateProvider Auth
+
+<PageTitle>Ödeme</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="pb-10">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack"
+               OnClick="@(() => Navigation.NavigateTo(Store.Url("cart")))" Class="mb-3">
+        Sepete dön
+    </MudButton>
+
+    @if (_loading)
+    {
+        <ContentLoader Variant="LoaderVariant.Table" Rows="4" />
+    }
+    else if (_cart is null || _cart.Items.Count == 0)
+    {
+        @* Sepet boşken ödeme sayfasında kalmak anlamsız — ürünlere geri yönlendiriliyor. *@
+        <EmptyState Icon="@Icons.Material.Outlined.ShoppingCart"
+                    Title="Sepetiniz boş"
+                    Description="Ödeme adımına geçmek için sepetinize ürün ekleyin.">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="@(() => Navigation.NavigateTo(Store.Url("")))">
+                    Ürünlere göz at
+                </MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else
+    {
+        <MudStack Spacing="4">
+
+            @* ── 1. Teslimat ──────────────────────────────────────────────── *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudStack Spacing="4">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Teslimat</MudText>
+
+                    <MudRadioGroup T="bool" Value="_isPickup" ValueChanged="OnPickupChanged">
+                        <MudRadio T="bool" Value="false" Color="Color.Primary">Adresime gelsin</MudRadio>
+                        <MudRadio T="bool" Value="true" Color="Color.Primary">Şubeden alacağım</MudRadio>
+                    </MudRadioGroup>
+
+                    @if (!_isPickup)
+                    {
+                        @* Adres serbest metin aranıp listeden seçiliyor: teslimat ücreti
+                           mesafeden hesaplandığı için koordinat şart, ve sürücü de o
+                           noktaya gidiyor. *@
+                        <MudAutocomplete T="AddressSuggestionDto" Label="Adresinizi arayın"
+                                         Value="_suggestion" ValueChanged="OnAddressSelectedAsync"
+                                         SearchFunc="SearchAsync" ToStringFunc="@(a => a?.DisplayName ?? "")"
+                                         MinCharacters="3" DebounceInterval="400"
+                                         ResetValueOnEmptyText="false" CoerceText="true"
+                                         Placeholder="Örn. Bağdat Caddesi 100, Kadıköy"
+                                         HelperText="Sokak ve ilçeyi birlikte yazmak sonucu belirginleştirir."
+                                         AdornmentIcon="@Icons.Material.Filled.Search"
+                                         Adornment="Adornment.End" />
+
+                        @if (_suggestion is not null)
+                        {
+                            <MudGrid Spacing="3">
+                                <MudItem xs="12" sm="6">
+                                    <MudTextField @bind-Value="_building" Label="Bina / daire no"
+                                                  Placeholder="Örn. No:12, D:5"
+                                                  HelperText="Coğrafi arama kapı numarasını çoğu zaman bulamıyor." />
+                                </MudItem>
+                                <MudItem xs="12" sm="6">
+                                    <MudTextField @bind-Value="_addressNote" Label="Adres tarifi (isteğe bağlı)"
+                                                  Placeholder="Örn. eczanenin yanı" />
+                                </MudItem>
+                            </MudGrid>
+                        }
+
+                        @if (_addressBusy)
+                        {
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    Teslimat ücreti hesaplanıyor…
+                                </MudText>
+                            </MudStack>
+                        }
+                        else if (_quoteError is { } quoteError)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true">@quoteError</MudAlert>
+                        }
+                    }
+                </MudStack>
+            </MudPaper>
+
+            @* ── 2. İletişim ──────────────────────────────────────────────── *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudStack Spacing="4">
+                    <div>
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">İletişim</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            Siparişinizle ilgili bilgilendirme için gerekli.
+                        </MudText>
+                    </div>
+
+                    <MudGrid Spacing="3">
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_name" Label="Ad soyad" Required="true"
+                                          Error="@(_submitted && string.IsNullOrWhiteSpace(_name))"
+                                          ErrorText="Ad soyad zorunlu." />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_phone" Label="Telefon" Required="true"
+                                          InputType="InputType.Telephone" Placeholder="05xx xxx xx xx"
+                                          Error="@(_submitted && string.IsNullOrWhiteSpace(_phone))"
+                                          ErrorText="Telefon zorunlu — sürücü size ulaşabilmeli." />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField @bind-Value="_email" Label="E-posta (isteğe bağlı)"
+                                          InputType="InputType.Email" />
+                        </MudItem>
+                    </MudGrid>
+                </MudStack>
+            </MudPaper>
+
+            @* ── 3. Ödeme yöntemi ─────────────────────────────────────────── *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudStack Spacing="3">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Ödeme yöntemi</MudText>
+
+                    @if (_gateways.Count == 0)
+                    {
+                        @* Mağaza hiç ödeme yöntemi tanımlamadıysa sipariş verilemez.
+                           Sessizce başarısız olmak yerine sebebi yazılıyor. *@
+                        <MudAlert Severity="Severity.Warning" Dense="true">
+                            Bu mağazada tanımlı bir ödeme yöntemi yok. Sipariş vermek için
+                            mağazayla iletişime geçin.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudRadioGroup T="Guid?" Value="_gatewayId" ValueChanged="OnGatewayChanged">
+                            @foreach (var gateway in _gateways)
+                            {
+                                <MudRadio T="Guid?" Value="@((Guid?)gateway.Id)" Color="Color.Primary">
+                                    <MudStack Spacing="0">
+                                        <MudText Typo="Typo.body2">@gateway.Name</MudText>
+                                        @if (!string.IsNullOrWhiteSpace(gateway.Description))
+                                        {
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                @gateway.Description
+                                            </MudText>
+                                        }
+                                    </MudStack>
+                                </MudRadio>
+                            }
+                        </MudRadioGroup>
+                    }
+                </MudStack>
+            </MudPaper>
+
+            @* ── 4. Özet ──────────────────────────────────────────────────── *@
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-5">
+                <MudStack Spacing="3">
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Özet</MudText>
+
+                    <MudStack Row Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.body2">Ara toplam (@_cart.TotalItems ürün)</MudText>
+                        <MudText Typo="Typo.body2">@Money(_cart.Subtotal) @_cart.Currency</MudText>
+                    </MudStack>
+
+                    <MudStack Row Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.body2">Teslimat</MudText>
+                        <MudText Typo="Typo.body2">
+                            @if (_isPickup)
+                            {
+                                <span>Şubeden teslim — ücretsiz</span>
+                            }
+                            else if (_quote is { } quote)
+                            {
+                                <span>@Money(quote.DeliveryFee) @_cart.Currency</span>
+                            }
+                            else
+                            {
+                                @* Tahmini rakam yazmak, ödemede değişince güveni bozar. *@
+                                <span class="mud-text-secondary">Adres seçilince hesaplanır</span>
+                            }
+                        </MudText>
+                    </MudStack>
+
+                    @* Ücretin nereden geldiği yazılmazsa "250 TL kargo" keyfi görünüyor;
+                       tarife kalemlerini göstermek itirazı baştan karşılıyor. *@
+                    @if (!_isPickup && _quote is { DeliveryLines.Count: > 0 } detailed)
+                    {
+                        <MudStack Spacing="1" Class="ps-3">
+                            @foreach (var line in detailed.DeliveryLines)
+                            {
+                                <MudStack Row Justify="Justify.SpaceBetween">
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @(string.IsNullOrWhiteSpace(line.Details) ? line.Code : line.Details)
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @Money(line.Amount) @line.Currency
+                                    </MudText>
+                                </MudStack>
+                            }
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Mesafe: @((detailed.DistanceMeters / 1000).ToString("N1")) km
+                            </MudText>
+                        </MudStack>
+                    }
+
+                    <MudDivider />
+
+                    <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Toplam</MudText>
+                        <MudText Typo="Typo.h6">@Money(Total) @_cart.Currency</MudText>
+                    </MudStack>
+
+                    @if (_error is { } error)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true"
+                                  ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+                            @error
+                        </MudAlert>
+                    }
+
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                               FullWidth="true" OnClick="SubmitAsync" Disabled="@(_busy || !CanSubmit)"
+                               EndIcon="@Icons.Material.Filled.Lock">
+                        @if (_busy)
+                        {
+                            <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                            <span>İşleniyor…</span>
+                        }
+                        else
+                        {
+                            <span>Siparişi tamamla</span>
+                        }
+                    </MudButton>
+
+                    @if (!CanSubmit && !_busy)
+                    {
+                        @* Kapalı düğmenin nedeni yazılmazsa kullanıcı neyi eksik
+                           bıraktığını bulmak için formu baştan tarar. *@
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary" Align="Align.Center">
+                            @BlockingReason
+                        </MudText>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudStack>
+    }
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    private CartDto? _cart;
+    private List<GatewayDto> _gateways = [];
+    private CartQuoteResult? _quote;
+
+    private bool _loading = true;
+    private bool _busy;
+    private bool _addressBusy;
+    private bool _submitted;
+
+    private bool _isPickup;
+    private AddressSuggestionDto? _suggestion;
+    private Guid? _placeId;
+    private string? _building;
+    private string? _addressNote;
+    private Guid? _gatewayId;
+
+    private string _name = "";
+    private string _phone = "";
+    private string? _email;
+
+    private string? _error;
+    private string? _quoteError;
+
+    private long Total => (_cart?.Subtotal ?? 0) + (_isPickup ? 0 : _quote?.DeliveryFee ?? 0);
+
+    private bool CanSubmit =>
+        _cart is { Items.Count: > 0 }
+        && _gatewayId is not null
+        && !string.IsNullOrWhiteSpace(_name)
+        && !string.IsNullOrWhiteSpace(_phone)
+        && (_isPickup || (_placeId is not null && _quote is not null));
+
+    private string BlockingReason => this switch
+    {
+        { _gatewayId: null } when _gateways.Count == 0 => "Mağazada tanımlı ödeme yöntemi yok.",
+        { _isPickup: false, _placeId: null } => "Devam etmek için teslimat adresinizi seçin.",
+        { _isPickup: false, _quote: null } => "Teslimat ücreti hesaplanamadı.",
+        { _name: "" } or { _phone: "" } => "Ad soyad ve telefon zorunlu.",
+        { _gatewayId: null } => "Bir ödeme yöntemi seçin.",
+        _ => "",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _cart = await Catalog.GetOrCreateCartAsync();
+            _gateways = await Api.GetGatewaysAsync();
+
+            // Tek yöntem varsa seçtirmenin bir anlamı yok.
+            if (_gateways.Count == 1) _gatewayId = _gateways[0].Id;
+
+            // Giriş yapmış müşteri adını ve e-postasını yeniden yazmamalı. Alanlar
+            // yine de düzenlenebilir: sipariş başkası adına ya da başka bir numarayla
+            // olabiliyor ve kilitlemek onu ödeme yapamaz hâle getirirdi.
+            if (await Auth.GetProfileAsync() is { } profile)
+            {
+                _name = profile.Name;
+                _email = profile.Email;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task<IEnumerable<AddressSuggestionDto>> SearchAsync(string value, CancellationToken ct) =>
+        await Api.SearchAddressAsync(value, ct);
+
+    private async Task OnAddressSelectedAsync(AddressSuggestionDto? suggestion)
+    {
+        _suggestion = suggestion;
+        _placeId = null;
+        _quote = null;
+        _quoteError = null;
+
+        if (suggestion is null || _cart is null) return;
+
+        _addressBusy = true;
+
+        try
+        {
+            var saved = await Api.SaveAddressAsync(new
+            {
+                label = suggestion.DisplayName.Length > 120
+                    ? suggestion.DisplayName[..120]
+                    : suggestion.DisplayName,
+                displayName = suggestion.DisplayName,
+                longitude = suggestion.Longitude,
+                latitude = suggestion.Latitude,
+                street = suggestion.Street,
+                neighborhood = suggestion.Neighborhood,
+                district = suggestion.District,
+                city = suggestion.City,
+                province = suggestion.Province,
+                postalCode = suggestion.PostalCode,
+                building = _building,
+                phone = _phone,
+            });
+
+            if (saved is null)
+            {
+                _quoteError = "Adres kaydedilemedi. Farklı bir adres deneyin.";
+                return;
+            }
+
+            _placeId = saved.PlaceId;
+            _quote = await Api.GetQuoteAsync(_cart.Id, saved.PlaceId);
+
+            // Teklif gelmiyorsa sebebi genelde tarife ya da şube eksikliği; kullanıcı
+            // bunu düzeltemez, o yüzden mağazaya yönlendiriliyor.
+            if (_quote is null)
+                _quoteError = "Bu adrese teslimat ücreti hesaplanamadı. Şubeden teslim almayı "
+                              + "seçebilir veya mağazayla iletişime geçebilirsiniz.";
+        }
+        finally
+        {
+            _addressBusy = false;
+        }
+    }
+
+    private async Task OnPickupChanged(bool isPickup)
+    {
+        _isPickup = isPickup;
+
+        // Şubeden teslim seçilince teklif geçersiz; adrese dönülürse yeniden alınıyor.
+        if (isPickup)
+        {
+            _quote = null;
+            _quoteError = null;
+        }
+        else if (_placeId is { } placeId && _cart is not null)
+        {
+            _addressBusy = true;
+
+            try
+            {
+                _quote = await Api.GetQuoteAsync(_cart.Id, placeId);
+            }
+            finally
+            {
+                _addressBusy = false;
+            }
+        }
+    }
+
+    private void OnGatewayChanged(Guid? gatewayId) => _gatewayId = gatewayId;
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || _cart is null) return;
+
+        _submitted = true;
+        if (!CanSubmit) return;
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var session = await Api.BeginAsync(new
+            {
+                cartId = _cart.Id,
+                gatewayId = _gatewayId,
+                dropoffPlaceId = _isPickup ? null : _placeId,
+                isPickup = _isPickup,
+                optionsJson = string.IsNullOrWhiteSpace(_addressNote)
+                    ? null
+                    : System.Text.Json.JsonSerializer.Serialize(new { addressNote = _addressNote!.Trim() }),
+                buyerName = _name.Trim(),
+                buyerEmail = _email?.Trim(),
+                buyerPhone = _phone.Trim(),
+            });
+
+            if (!session.Success || session.Token is null)
+            {
+                _error = session.ErrorMessage ?? "Ödeme başlatılamadı.";
+                return;
+            }
+
+            // Sağlayıcı 3DS istiyorsa sipariş burada tamamlanmıyor: kullanıcı bankaya
+            // gidiyor ve dönüşte capture çalışıyor. Bu adımı atlayıp sipariş açmak,
+            // tahsil edilmemiş bir ödemeyi tahsil edilmiş saymak olurdu.
+            if (session.RequiresPayment && session.RedirectUrl is { Length: > 0 } redirectUrl)
+            {
+                Navigation.NavigateTo(redirectUrl, forceLoad: true);
+                return;
+            }
+
+            if (session.RequiresPayment)
+            {
+                _error = "Ödeme sağlayıcısına yönlendirilemedi. Farklı bir ödeme yöntemi deneyin.";
+                return;
+            }
+
+            var captured = await Api.CaptureAsync(session.Token);
+
+            if (!captured.Success)
+            {
+                _error = captured.ErrorMessage ?? "Sipariş oluşturulamadı.";
+                return;
+            }
+
+            Snackbar.Add("Siparişiniz alındı.", Severity.Success);
+            Navigation.NavigateTo($"/order-received/{captured.TrackingCode}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2");
+}

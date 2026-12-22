@@ -1,0 +1,87 @@
+@*
+    Ölçüt kartı — etiket + sayı.
+
+    Neden bileşen: aynı kart dört ekranda elle yeniden yazılmıştı ve dördü de
+    birbirinden farklıydı. Değer kontrol panelinde Typo.h3/h4, Uyarılar ve
+    Gecikmeler'de h5, Kârlılık'ta aynı satırda hem h5 hem h6 idi; etiket bazı
+    yerlerde sayının üstünde bazı yerlerde altında duruyordu; panelde tabular-nums
+    ve pa-4 vardı, ötekilerde yoktu. Panelden Uyarılar'a geçen kullanıcı aynı
+    türden sayıların küçüldüğünü görüyordu.
+
+    Ölçü artık tek yerde: değişecekse buradan değişiyor.
+*@
+
+<MudPaper Outlined="true" Elevation="0"
+          Class="@($"pa-4 rounded-lg h-100 {(Emphasis ? "border-primary" : "")} {Class}")">
+    <MudStack Spacing="1">
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            @if (!string.IsNullOrEmpty(Icon))
+            {
+                <MudIcon Icon="@Icon" Color="@IconColor" Size="Size.Small" />
+            }
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                @if (LabelContent is not null) { @LabelContent } else { @Label }
+            </MudText>
+        </MudStack>
+
+        @* tabular-nums: sayılar alt alta gelen kartlarda aynı genişlikte durur,
+           yoksa "1" ile "8" farklı yer kaplayıp sütunu titretir. *@
+        <MudText Typo="@(Emphasis ? Typo.h3 : Typo.h4)" Color="@ValueColor"
+                 Class="font-weight-bold"
+                 Style="@($"line-height:1.1;font-variant-numeric:tabular-nums;{ValueStyle}")">
+            @if (ValueContent is not null) { @ValueContent } else { @Value }
+        </MudText>
+
+        @if (!string.IsNullOrEmpty(Hint))
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Hint</MudText>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Etiket işaretleme içerdiğinde (sayı gömülü, koşullu ek) bu yuva kullanılıyor:
+    /// "Onay bekliyor (@summary.PendingCount)" gibi bir metni öznitelike sıkıştırmak
+    /// Razor'da karma içerik hatası veriyor. Doluysa <see cref="Label"/> yok sayılır.
+    /// </summary>
+    [Parameter] public RenderFragment? LabelContent { get; set; }
+
+    /// <summary>
+    /// Gösterilecek değer. Biçimlendirme çağıran tarafta yapılıyor (para, yüzde, süre).
+    /// Tür <c>object?</c>: sayı da metin de doğrudan geçilebilsin, çağıran her yerde
+    /// <c>.ToString()</c> yazmak zorunda kalmasın.
+    /// </summary>
+    [Parameter] public object? Value { get; set; }
+
+    /// <summary>
+    /// Değer metin ve ifade karışımı olduğunda (<c>@a / @(b + c)</c> ya da
+    /// <c>@(...)%</c>) bu yuva kullanılıyor: Razor böyle bir içeriği öznitelik
+    /// olarak kabul etmiyor. Doluysa <see cref="Value"/> yok sayılır.
+    /// </summary>
+    [Parameter] public RenderFragment? ValueContent { get; set; }
+
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>İkonun rengi — kartı sınıflandırır, değeri değil.</summary>
+    [Parameter] public Color IconColor { get; set; } = Color.Primary;
+
+    /// <summary>Sayının rengi. Eşik aşıldığında uyarı/hata rengine çekmek için.</summary>
+    [Parameter] public Color ValueColor { get; set; } = Color.Inherit;
+
+    /// <summary>Etiketin altındaki ikincil satır — "142 siparişin içinde" gibi.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>
+    /// Öne çıkan kart: bir ekranda en fazla bir tane olmalı. Sayı büyür ve kenarlık
+    /// birincil renge döner — "önce buraya bak" demenin yolu.
+    /// </summary>
+    [Parameter] public bool Emphasis { get; set; }
+
+    /// <summary>Hesaplanan renk gerektiğinde ham stil (ör. kârlılık marjı eşiği).</summary>
+    [Parameter] public string? ValueStyle { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

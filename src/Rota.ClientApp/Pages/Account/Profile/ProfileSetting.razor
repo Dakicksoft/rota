@@ -1,0 +1,213 @@
+﻿@using Rota.ClientApp.Components.Autocompletes
+
+<EditForm Model="@model" OnValidSubmit="OnValidSubmit">
+    <DataAnnotationsValidator />
+
+    <MudStack Spacing="4">
+
+        <!-- Profil fotoğrafı -->
+        <AppSection Title="Profil Fotoğrafı"
+                         Description="Uygulama içinde ve topluluk listelerinde sizi temsil eder."
+                         Icon="@Icons.Material.Outlined.AccountCircle">
+            <MudStack Row Breakpoint="Breakpoint.Sm" AlignItems="AlignItems.Center" Spacing="4">
+                @if (!string.IsNullOrEmpty(model.AvatarUrl))
+                {
+                    <MudAvatar Style="width:80px;height:80px;">
+                        <MudImage Src="@model.AvatarUrl" ObjectFit="ObjectFit.Cover" Alt="Profil fotoğrafı" />
+                    </MudAvatar>
+                }
+                else
+                {
+                    <MudAvatar Color="Color.Primary" Style="width:80px;height:80px;font-size:1.75rem;font-weight:600;">
+                        @Initials()
+                    </MudAvatar>
+                }
+
+                <MudStack Spacing="1">
+                    <MudFileUpload T="IBrowserFile" FilesChanged="UploadFiles" Accept="image/png,image/jpeg,image/webp">
+                        <ActivatorContent>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                       StartIcon="@Icons.Material.Outlined.PhotoCamera">
+                                Fotoğraf Yükle
+                            </MudButton>
+                        </ActivatorContent>
+                    </MudFileUpload>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        PNG veya JPG. Kare görseller en iyi sonucu verir.
+                    </MudText>
+                </MudStack>
+            </MudStack>
+        </AppSection>
+
+        <!-- Kimlik bilgileri -->
+        <AppSection Title="Kişisel Bilgileriniz"
+                         Description="Adınız, uygulama içindeki karşılamalarda ve size gönderdiğimiz e-postalarda kullanılır."
+                         Icon="@Icons.Material.Outlined.Badge">
+            <ChildContent>
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6">
+                    <MudTextField Label="Adınız" @bind-Value="model.FirstName" For="@(() => model.FirstName)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" ShrinkLabel="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField Label="Soyadınız" @bind-Value="model.LastName" For="@(() => model.LastName)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" ShrinkLabel="true" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField Label="Kullanıcı adı" @bind-Value="model.Username" For="@(() => model.Username)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" ShrinkLabel="true"
+                                  HelperText="Sipariş geçmişi ve ekip listelerinde bu ad görünür." />
+                </MudItem>
+                <MudItem xs="12">
+                    @* E-posta burada salt okunur: değiştirme akışı doğrulama gerektirdiği için
+                       kendi bölümünde yaşıyor. Kilit ikonu bunu tıklamadan anlatıyor. *@
+                    <MudTextField Label="E-posta" @bind-Value="model.Email" For="@(() => model.Email)"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" ShrinkLabel="true" ReadOnly
+                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Lock"
+                                  HelperText="E-posta adresinizi 'E-posta ve Hesap' bölümünden değiştirebilirsiniz." />
+                </MudItem>
+            </MudGrid>
+            </ChildContent>
+
+            <Actions>
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">
+                    Değişiklikleri Kaydet
+                </MudButton>
+            </Actions>
+        </AppSection>
+
+    </MudStack>
+</EditForm>
+
+@code {
+    private ProfileModel model = new();
+    private ProfileResponse? userModel => UserProfileStore.Profile;
+
+    protected override  Task OnInitializedAsync()
+    {
+        model = new ProfileModel
+            {
+                Id = userModel?.UserId ?? string.Empty,
+                Email = userModel?.Email ?? string.Empty,
+                Username = userModel?.Username ?? string.Empty,
+                FirstName = userModel?.FirstName ?? string.Empty,
+                LastName = userModel?.LastName ?? string.Empty,
+                AvatarUrl = userModel?.AvatarUrl,
+                TimeZoneId = userModel?.TimeZoneId
+            };
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Fotoğraf yoksa avatarda gösterilecek baş harfler.</summary>
+    private string Initials()
+    {
+        var full = $"{model.FirstName} {model.LastName}".Trim();
+        if (string.IsNullOrWhiteSpace(full))
+            full = model.Username ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(full)) return "?";
+
+        var parts = full.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"
+            : full[..Math.Min(2, full.Length)].ToUpperInvariant();
+    }
+
+    private async Task UploadFiles(IBrowserFile file)
+    {
+        var online = await OnlineStatusInterop.GetOnlineStatusAsync();
+        if (!online)
+        {
+            Snackbar.Add("İnternet bağlantınız yok gibi görünüyor. Bağlandığınızda tekrar deneyin.", Severity.Error);
+            return;
+        }
+        try
+        {
+            var antiforgeryToken = await ApiClient.FileManagement.AntiforgeryToken.GetAsync();
+            var request = new MultipartBody();
+            request.AddOrReplacePart("overwrite", "text/plain", "false");
+            request.AddOrReplacePart("folder", "text/plain", $"{model.Id}");
+            request.AddOrReplacePart("cropSize_width", "text/plain", $"{150}");
+            request.AddOrReplacePart("cropSize_height", "text/plain", $"{150}");
+            request.AddOrReplacePart($"__{antiforgeryToken.HeaderName}", "text/plain", $"{antiforgeryToken.RequestToken}");
+            var filename = file.Name;
+            var stream = new MemoryStream();
+            await file.OpenReadStream(int.MaxValue).CopyToAsync(stream);
+            request.AddOrReplacePart($"files[0]", "application/octet-stream", stream, filename);
+            var response = await ApiClient.FileManagement.Image.PostAsync(request);
+            if (response is not null && response.Any())
+            {
+                model.AvatarUrl = response.First()!.Url;
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Profil güncellenirken bir hata oluştu. Lütfen tekrar deneyin.", Severity.Error);
+        }
+
+
+    }
+    private async Task OnValidSubmit(EditContext context)
+    {
+        var online = await OnlineStatusInterop.GetOnlineStatusAsync();
+        if (!online)
+        {
+            Snackbar.Add("İnternet bağlantınız yok gibi görünüyor. Bağlandığınızda tekrar deneyin.", Severity.Error);
+            return;
+        }
+        var result = await ApiClientServiceProxy.ExecuteAsync(() => ApiClient.Account.Profile.PostAsync(new ProfileRequest()
+            {
+                AvatarUrl = model.AvatarUrl,
+                Email = model.Email,
+                TimeZoneId = model.TimeZoneId,
+                Username = model.Username,
+                FirstName = model.FirstName,
+                LastName = model.LastName,
+            }));
+        result.Switch(
+            ok =>
+            {
+                UserProfileStore.Set(ok);
+                Snackbar.Add("Profiliniz güncellendi.", Severity.Success);
+                StateHasChanged();
+            },
+            invalid =>
+            {
+                Snackbar.Add(ApiErrorMessage.From(invalid, "Profiliniz güncellenemedi. Bilgileri kontrol edip tekrar deneyin."), Severity.Error);
+            },
+            error =>
+            {
+                Snackbar.Add("Profiliniz şu an güncellenemedi. Birazdan tekrar deneyin.", Severity.Error);
+            }
+            );
+    }
+
+    public class ProfileModel
+    {
+        [Required]
+        public string Id { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Kullanıcı adınızı girin.")]
+        [StringLength(50, ErrorMessage = "Kullanıcı adı 3 ile 50 karakter arasında olmalı.", MinimumLength = 3)]
+        public string Username { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Adınızı girin.")]
+        [MaxLength(255, ErrorMessage = "Ad 255 karakterden uzun olamaz.")]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Soyadınızı girin.")]
+        [MaxLength(255, ErrorMessage = "Soyad 255 karakterden uzun olamaz.")]
+        public string LastName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "E-posta adresinizi girin.")]
+        [EmailAddress(ErrorMessage = "Bu e-posta adresi geçerli görünmüyor. Örnek: ornek@eposta.com")]
+        public string Email { get; set; } = string.Empty;
+
+        public string AvatarUrl { get; set; } = string.Empty;
+
+        // Kullanıcıya gösterilmeyen teknik alan — doğrulama mesajı gerekmez.
+        [MaxLength(50)]
+        public string? TimeZoneId { get; set; }
+       
+    }
+}

@@ -1,0 +1,42 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<application android:allowBackup="true" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true"></application>
+	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+	<uses-permission android:name="android.permission.INTERNET" />
+
+	<!-- Barkod okuma ve teslim fotoğrafı. -->
+	<uses-permission android:name="android.permission.CAMERA" />
+
+	<!-- Teslimat konumu ve dispeçin canlı takibi. Coarse de isteniyor: kullanıcı
+	     "yaklaşık konum" seçerse uygulama tamamen körleşmemeli. -->
+	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+	<!-- Arka planda takip. Sürücü telefonu cebine koyduğunda haritanın donmaması için
+	     gerekli: dispeç, uygulamayı açık tutmayı hatırlayan sürücülerin haritasına
+	     güvenemez.
+
+	     Android'de bunun tek meşru yolu ön plan servisi ve onun kalıcı bildirimi —
+	     yani takip her zaman görünür. Sessizce izlemek bu izinlerle zaten mümkün değil,
+	     olmamalı da. -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+	<!-- Android 10+ ayrı izin ve ön plan izni verildikten SONRA istenebiliyor; sistem
+	     kullanıcıyı ayarlara yönlendiriyor. Reddedilirse uygulama ön planla sınırlı
+	     çalışmaya devam ediyor. -->
+	<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
+	<!-- Servisin bildirimini göstermek için (Android 13+).
+
+	     Burada olması yetmiyor, çalışma zamanında da isteniyor (LocationConsent): istenmediğinde
+	     izin verilmemiş sayılıyor ve ön plan servisinin kalıcı bildirimi gölgeye hiç düşmüyor —
+	     yani konum arka planda toplanırken sürücü bunu gösteren tek işareti görmüyor.
+
+	     Reddedilse de servis çalışıyor; o hâlde görev listesi "Takip bildirimi kapalı" uyarısını
+	     gösteriyor. -->
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+	<!-- Kamerası olmayan cihazda da kurulabilsin: barkod elle de girilebiliyor. -->
+	<uses-feature android:name="android.hardware.camera" android:required="false" />
+</manifest>

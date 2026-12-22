@@ -1,0 +1,336 @@
+@page "/ledger/reconciliation"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ReconciliationClientService ReconApi
+@inject ApiLinkService Links
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Mutabakat ve Malım&Hizmet Alım/Satış</PageTitle>
+
+<PageShell Title="Mutabakat ve Malım&Hizmet Alım/Satış" Description="Mutabakat e-postayla gidip Excel'de takip edilirse kimin onayladığı ve hangi tutarı bildirdiği kaybolur. Karşı taraf jetonlu bağlantıyla yanıtlar; tutar tutuyorsa mutabık, tutmuyorsa ihtilaflı işaretlenir.">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Cari mutabakat">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+                <MudNumericField @bind-Value="_year" Label="Yıl" Dense="true" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Style="max-width:120px" />
+                <MudNumericField @bind-Value="_month" Label="Ay" Dense="true" Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" Min="1" Max="12" Style="max-width:100px" />
+                <MudSelect T="string" @bind-Value="_kind" Label="Tür" Dense="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:200px">
+                    <MudSelectItem T="string" Value="@("CurrentAccount")">Cari hesap</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("BaBs")">Malım&Hizmet Alım/Satış</MudSelectItem>
+                </MudSelect>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy"
+                           OnClick="GenerateAsync">
+                    Talep üret
+                </MudButton>
+                <MudSpacer />
+                <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChangedAsync"
+                           Label="Durum" Dense="true" Variant="Variant.Outlined" Style="max-width:200px">
+                    <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Draft")">Taslak</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Sent")">Yanıt bekleniyor</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Agreed")">Mutabık</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Disputed")">İhtilaflı</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Expired")">Süresi doldu</MudSelectItem>
+                </MudSelect>
+            </MudStack>
+
+            @if (_requests is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_requests.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Bu süzgeçte mutabakat talebi yok. Dönem ve tür seçip "Talep üret" ile
+                    bakiyesi olan carilere talep açabilirsiniz.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_requests" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Talep</MudTh>
+                        <MudTh>Cari</MudTh>
+                        <MudTh>Dönem</MudTh>
+                        <MudTh Style="text-align:right">Bizim</MudTh>
+                        <MudTh Style="text-align:right">Karşı taraf</MudTh>
+                        <MudTh Style="text-align:right">Fark</MudTh>
+                        <MudTh>Durum</MudTh>
+                        <MudTh />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Talep">
+                            @context.Number
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                @context.KindLabel
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Cari">
+                            @context.PartyName
+                            @if (context.PartyTaxNumber is { } vkn)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    VKN @vkn
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Dönem">@context.Year/@context.Month.ToString("00")</MudTd>
+                        <MudTd Style="text-align:right">@Money(context.OurAmount)</MudTd>
+                        <MudTd Style="text-align:right">
+                            @(context.TheirAmount is { } theirs ? Money(theirs) : "—")
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @if (context.Difference is { } difference && difference != 0)
+                            {
+                                <MudText Color="Color.Error">@Money(Math.Abs(difference))</MudText>
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@StatusColor(context.Status)">
+                                @context.StatusLabel
+                            </MudChip>
+                            @if (context.ResponseNote is { } note)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@note</MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @* Mutabakat mektubu menüde vaat ediliyordu ama üretilmiyordu.
+                               Jeton bağlantısı ayrı: PDF e-postayla dolaşır, jeton karşı
+                               tarafın kimliği yerine geçer. *@
+                            <MudTooltip Text="Mutabakat mektubunu indir">
+                                <MudIconButton aria-label="Mutabakat mektubunu indir" Size="Size.Small"
+                                               Icon="@Icons.Material.Filled.PictureAsPdf"
+                                               Href="@Links.ReconciliationLetterPdf(context.Id)"
+                                               Target="_blank" />
+                            </MudTooltip>
+                            @if (context.Status is "Draft" or "Expired")
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                           OnClick="() => SendAsync(context)">
+                                    Gönder
+                                </MudButton>
+                            }
+                            else if (context.Status == "Sent")
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text"
+                                           OnClick="() => ShowLinkAsync(context)">
+                                    Bağlantı
+                                </MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Malım&Hizmet Alım/Satış Formu">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Had tek belgeye değil, bir carinin o aydaki <b>toplamına</b> bakar: 3.000 ₺'lik iki
+                fatura ayrı ayrı haddin altındadır ama toplamı bildirime girer. e-Fatura ve
+                e-Arşiv belgeleri varsayılan olarak bildirimden çıkarılır — yürürlükteki had ve
+                istisnayı mali müşavirinize teyit ettirin.
+            </MudText>
+
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+                <MudNumericField @bind-Value="_baBsYear" Label="Yıl" Dense="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:120px" />
+                <MudNumericField @bind-Value="_baBsMonth" Label="Ay" Dense="true" Min="1" Max="12"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:100px" />
+                <MudSwitch @bind-Value="_excludeElectronic" Color="Color.Primary"
+                           Label="e-Belgeleri çıkar" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy"
+                           OnClick="LoadBaBsAsync">
+                    Derle
+                </MudButton>
+            </MudStack>
+
+            @if (_baBs is { } report)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    Son verilme günü: <b>@report.DueDate.ToString("dd.MM.yyyy")</b> — bildirim
+                    takip eden ayın son gününe kadar verilir.
+                </MudAlert>
+
+                @foreach (var form in new[] { report.Purchases, report.Sales })
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="3" Wrap="Wrap.Wrap">
+                            <MudText Typo="Typo.subtitle1"><b>@form.KindLabel</b></MudText>
+                            <MudText Typo="Typo.body2">@Money(form.Total)</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @form.Lines.Count cari · @form.DocumentCount belge ·
+                                had @Money(form.Threshold)
+                            </MudText>
+                        </MudStack>
+
+                        @if (form.BelowThreshold > 0 || form.Excluded > 0)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">
+                                @form.BelowThreshold cari haddin altında ·
+                                @form.Excluded belge e-belge olduğu için çıkarıldı
+                            </MudText>
+                        }
+
+                        @if (form.MissingTaxNumber.Count > 0)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                Vergi numarası olmadığı için bildirilemeyen cariler:
+                                @string.Join(", ", form.MissingTaxNumber)
+                            </MudAlert>
+                        }
+
+                        @if (form.Lines.Count > 0)
+                        {
+                            <MudTable Breakpoint="Breakpoint.Md" Items="form.Lines" Dense="true" Elevation="0" Class="mt-2">
+                                <HeaderContent>
+                                    <MudTh>VKN/TCKN</MudTh>
+                                    <MudTh>Cari</MudTh>
+                                    <MudTh Style="text-align:right">Belge</MudTh>
+                                    <MudTh Style="text-align:right">Tutar (KDV hariç)</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd>@context.TaxNumber</MudTd>
+                                    <MudTd>@context.PartyName</MudTd>
+                                    <MudTd Style="text-align:right">@context.DocumentCount</MudTd>
+                                    <MudTd Style="text-align:right">@Money(context.TotalAmount)</MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                                Bu dönemde haddi geçen cari yok.
+                            </MudText>
+                        }
+                    </MudPaper>
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<ReconciliationDto>? _requests;
+    private BaBsReportDto? _baBs;
+
+    private string _statusFilter = "";
+    private string _kind = "CurrentAccount";
+    private bool _busy;
+
+    private int _year = DateTime.Today.Year;
+    private int _month = DateTime.Today.AddMonths(-1).Month;
+
+    private int _baBsYear = DateTime.Today.AddMonths(-1).Year;
+    private int _baBsMonth = DateTime.Today.AddMonths(-1).Month;
+    private bool _excludeElectronic = true;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _requests = null;
+        _requests = await ReconApi.GetAsync(
+            string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter) ?? [];
+    }
+
+    private async Task OnStatusChangedAsync(string value)
+    {
+        _statusFilter = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadBaBsAsync()
+    {
+        _busy = true;
+        try
+        {
+            _baBs = await ReconApi.GetBaBsAsync(_baBsYear, _baBsMonth, _excludeElectronic);
+
+            if (_baBs is null) Snackbar.Add("Bildirim derlenemedi.", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task GenerateAsync()
+    {
+        _busy = true;
+        try
+        {
+            var created = await ReconApi.GenerateAsync(_kind, _year, _month);
+
+            if (created is null)
+            {
+                Snackbar.Add("Talepler üretilemedi.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(created.Count == 0
+                ? "Bu dönem için yeni talep yok — açık talepler zaten var."
+                : $"{created.Count} mutabakat talebi üretildi.", Severity.Success);
+
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SendAsync(ReconciliationDto request)
+    {
+        var error = await ReconApi.SendAsync(request.Id);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add(string.IsNullOrWhiteSpace(request.PartyEmail)
+            ? "Talep gönderildi olarak işaretlendi; e-posta adresi yok, bağlantıyı elle iletin."
+            : $"{request.PartyEmail} adresine gönderildi.", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task ShowLinkAsync(ReconciliationDto request)
+    {
+        // Bağlantı e-postayla gitmediyse elle iletilebilmeli.
+        await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = $"{request.Number} mutabakat bağlantısı",
+            MarkupMessage = new MarkupString(
+                $"Karşı taraf bu bağlantıyla yanıtlar (son gün "
+                + $"{request.ExpiresAt:dd.MM.yyyy}):<br/><br/><code>/mutabakat/{request.Token}</code>"),
+            YesText = "Kapat",
+        });
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Agreed" => Color.Success,
+        "Disputed" => Color.Error,
+        "Sent" => Color.Warning,
+        "Expired" => Color.Default,
+        _ => Color.Default,
+    };
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

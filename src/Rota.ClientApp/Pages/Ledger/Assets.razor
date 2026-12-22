@@ -1,0 +1,434 @@
+@page "/ledger/assets"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject AssetClientService AssetApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Sabit Kıymet</PageTitle>
+
+<PageShell Title="Sabit Kıymet ve Amortisman" Description="Araç alımı gider değildir. Gidere yazılırsa o yılın kârı gerçekdışı düşük çıkar ve bilançoda milyonlarca liralık varlık görünmez. Kıymet aktifleştirilir, ömrü boyunca amortismanla giderleşir.">
+    <ChildContent>
+    @if (_register is { } register)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="İktisap bedeli" Value="@Money(register.TotalCost)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Birikmiş amortisman (257)" Value="@Money(register.TotalAccumulated)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Net defter değeri" Value="@Money(register.TotalBookValue)" ValueColor="Color.Primary" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Value="@Money(register.MonthlyDepreciation)">
+                    <LabelContent>
+                        Bu ayın yükü · @register.ActiveCount aktif
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+        </MudGrid>
+    }
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-2">Aylık amortisman tahakkuku</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Önce hesaplanır, muhasebeleştirme ayrı adımdır. Aynı dönem ikinci kez
+            çalıştırılırsa hiçbir şey yazılmaz — amortisman iki katına çıkmaz.
+        </MudText>
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-2" Wrap="Wrap.Wrap">
+            <MudNumericField @bind-Value="_year" Label="Yıl" Dense="true" Variant="Variant.Outlined"
+                             Margin="Margin.Dense" Style="max-width:120px" />
+            <MudNumericField @bind-Value="_month" Label="Ay" Dense="true" Variant="Variant.Outlined"
+                             Margin="Margin.Dense" Min="1" Max="12" Style="max-width:100px" />
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="PreviewAsync">Hesapla</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(_busy || _run is null || _run.TotalAmount == 0)"
+                       OnClick="PostAsync">
+                Tahakkuk ettir
+            </MudButton>
+            @if (_run is { } run)
+            {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                         Color="@(run.TotalAmount > 0 ? Color.Info : Color.Default)">
+                    @Money(run.TotalAmount) · @run.Processed kıymet
+                </MudChip>
+            }
+        </MudStack>
+
+        @if (_run is { Skipped.Count: > 0 } skippedRun)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                Atlananlar: @string.Join(" ", skippedRun.Skipped)
+            </MudText>
+        }
+    </MudPaper>
+
+    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+        <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChangedAsync"
+                   Label="Durum" Dense="true" Variant="Variant.Outlined" Style="max-width:220px">
+            <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Active")">Aktif</MudSelectItem>
+            <MudSelectItem T="string" Value="@("FullyDepreciated")">Amortismanı bitti</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Disposed")">Elden çıkarıldı</MudSelectItem>
+        </MudSelect>
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showForm = !_showForm)">
+            Kıymet ekle
+        </MudButton>
+    </MudStack>
+
+    @if (_showForm)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudTextField @bind-Value="_newName" Label="Kıymet adı" Dense="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" Value="_newClass" ValueChanged="OnClassChanged" Label="Sınıf"
+                               Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var pair in Classes)
+                        {
+                            <MudSelectItem T="string" Value="@pair.Key">@pair.Value</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudDatePicker @bind-Date="_newDate" Label="İktisap tarihi"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_newCost" Label="Bedel (₺)" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="1">
+                    <MudNumericField @bind-Value="_newLife" Label="Ömür" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Min="1" />
+                </MudItem>
+                <MudItem xs="6" md="1" Class="d-flex align-center">
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                               OnClick="CreateAsync">
+                        Ekle
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="3" Class="mt-2" Wrap="Wrap.Wrap">
+                <MudSelect T="string" @bind-Value="_newMethod" Label="Yöntem" Dense="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:240px">
+                    <MudSelectItem T="string" Value="@("StraightLine")">Normal (doğrusal)</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("DecliningBalance")">Azalan bakiyeler</MudSelectItem>
+                </MudSelect>
+                <MudNumericField @bind-Value="_newSalvage" Label="Kalıntı değer (₺)" Dense="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:200px" />
+                <MudSwitch @bind-Value="_postAcquisition" Color="Color.Primary"
+                           Label="İktisap kaydını da yaz" />
+            </MudStack>
+            @if (_newClass == "PassengerCar")
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">
+                    Binek otomobilde ilk yıl kıst amortisman uygulanır: iktisap ayından yıl sonuna
+                    kadar olan aylar kadar ayrılır, kalan kısım son yıla eklenir.
+                </MudAlert>
+            }
+        </MudPaper>
+    }
+
+    @if (_register is null)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_register.Assets.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">
+            Kayıtlı sabit kıymet yok. Filo araçlarını buraya ekleyin — amortisman ancak
+            aktifleştirilmiş kıymet için hesaplanır.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_register.Assets" Dense="true" Hover="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Kıymet</MudTh>
+                <MudTh>Sınıf</MudTh>
+                <MudTh>İktisap</MudTh>
+                <MudTh Style="text-align:right">Bedel</MudTh>
+                <MudTh Style="text-align:right">Birikmiş</MudTh>
+                <MudTh Style="text-align:right">Defter değeri</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kıymet">
+                    @context.Number
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.Name
+                        @if (context.VehiclePlate is { } plate)
+                        {
+                            @($" · {plate}")
+                        }
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Sınıf">
+                    @context.ClassLabel
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.AssetAccountCode · @context.MethodLabel · @context.UsefulLifeYears yıl
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="İktisap">@context.AcquiredOn.ToString("dd.MM.yyyy")</MudTd>
+                <MudTd Style="text-align:right">@Money(context.Cost)</MudTd>
+                <MudTd Style="text-align:right">@Money(context.AccumulatedDepreciation)</MudTd>
+                <MudTd Style="text-align:right"><b>@Money(context.BookValue)</b></MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="@StatusColor(context.Status)">
+                        @context.StatusLabel
+                    </MudChip>
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                               OnClick="() => ShowScheduleAsync(context)">
+                        Tablo
+                    </MudButton>
+                    @if (context.Status != "Disposed")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   OnClick="() => DisposeAsync(context)">
+                            Çıkar
+                        </MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+
+    @if (_schedule is { Count: > 0 } schedule)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">
+                @_scheduleTitle — ömür boyu amortisman tablosu
+            </MudText>
+            <MudTable Breakpoint="Breakpoint.Md" Items="schedule" Dense="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Yıl</MudTh>
+                    <MudTh>Ay</MudTh>
+                    <MudTh Style="text-align:right">Amortisman</MudTh>
+                    <MudTh Style="text-align:right">Birikmiş</MudTh>
+                    <MudTh Style="text-align:right">Defter değeri</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.Year</MudTd>
+                    <MudTd>
+                        @context.Months
+                        @if (context.Months < 12)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Info" Class="d-inline"> kıst</MudText>
+                        }
+                    </MudTd>
+                    <MudTd Style="text-align:right">@Money(context.Amount)</MudTd>
+                    <MudTd Style="text-align:right">@Money(context.Accumulated)</MudTd>
+                    <MudTd Style="text-align:right">@Money(context.BookValue)</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly Dictionary<string, string> Classes = new()
+    {
+        ["Vehicle"] = "Taşıt (ticari)",
+        ["PassengerCar"] = "Binek otomobil",
+        ["Machinery"] = "Tesis, makine ve cihaz",
+        ["Fixture"] = "Demirbaş",
+        ["Building"] = "Bina",
+        ["Rights"] = "Haklar ve yazılım",
+        ["Leasehold"] = "Özel maliyet",
+    };
+
+    private static readonly Dictionary<string, int> DefaultLives = new()
+    {
+        ["Vehicle"] = 5,
+        ["PassengerCar"] = 5,
+        ["Machinery"] = 10,
+        ["Fixture"] = 5,
+        ["Building"] = 50,
+        ["Rights"] = 3,
+        ["Leasehold"] = 5,
+    };
+
+    private AssetRegisterDto? _register;
+    private DepreciationRunDto? _run;
+    private List<DepreciationYearDto>? _schedule;
+    private string _scheduleTitle = "";
+
+    private string _statusFilter = "";
+    private bool _busy;
+
+    private int _year = DateTime.Today.Year;
+    private int _month = DateTime.Today.Month;
+
+    private bool _showForm;
+    private string _newName = "";
+    private string _newClass = "Vehicle";
+    private DateTime? _newDate = DateTime.Today;
+    private decimal _newCost;
+    private decimal _newSalvage;
+    private int _newLife = 5;
+    private string _newMethod = "StraightLine";
+    private bool _postAcquisition = true;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _register = null;
+        _register = await AssetApi.GetRegisterAsync(
+            string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter);
+    }
+
+    private async Task OnStatusChangedAsync(string value)
+    {
+        _statusFilter = value;
+        await LoadAsync();
+    }
+
+    private void OnClassChanged(string value)
+    {
+        _newClass = value;
+        // VUK listesindeki yaygın ömür önerilir; kullanıcı değiştirebilir.
+        _newLife = DefaultLives.GetValueOrDefault(value, 5);
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName) || _newDate is null || _newCost <= 0)
+        {
+            Snackbar.Add("Ad, tarih ve bedel zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var cost = (long)Math.Round(_newCost * 100, MidpointRounding.AwayFromZero);
+        var salvage = (long)Math.Round(_newSalvage * 100, MidpointRounding.AwayFromZero);
+
+        if (salvage >= cost)
+        {
+            Snackbar.Add("Kalıntı değer bedelden küçük olmalı.", Severity.Warning);
+            return;
+        }
+
+        if (!await AssetApi.CreateAsync(
+                _newName, _newClass, DateOnly.FromDateTime(_newDate.Value), cost, _newLife,
+                _newMethod, salvage, _postAcquisition))
+        {
+            Snackbar.Add("Kıymet eklenemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Kıymet aktifleştirildi.", Severity.Success);
+        _showForm = false;
+        _newName = "";
+        _newCost = 0;
+        _newSalvage = 0;
+
+        await LoadAsync();
+    }
+
+    private async Task PreviewAsync()
+    {
+        _busy = true;
+        try
+        {
+            _run = await AssetApi.PreviewDepreciationAsync(_year, _month);
+
+            if (_run is null) Snackbar.Add("Amortisman hesaplanamadı.", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PostAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Amortisman tahakkuku",
+            Message = $"{_year}/{_month:00} dönemi için amortisman gideri ve birikmiş amortisman "
+                      + "kaydı yazılacak. Kayıt geri alınmaz. Devam edilsin mi?",
+            YesText = "Tahakkuk ettir",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var result = await AssetApi.PostDepreciationAsync(_year, _month);
+
+            if (result is null)
+            {
+                Snackbar.Add("Tahakkuk yazılamadı.", Severity.Error);
+                return;
+            }
+
+            _run = result;
+            Snackbar.Add($"{result.Processed} kıymet için {Money(result.TotalAmount)} tahakkuk etti.",
+                Severity.Success);
+
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ShowScheduleAsync(FixedAssetDto asset)
+    {
+        _scheduleTitle = $"{asset.Number} · {asset.Name}";
+        _schedule = await AssetApi.GetScheduleAsync(asset.Id) ?? [];
+    }
+
+    private async Task DisposeAsync(FixedAssetDto asset)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Kıymeti elden çıkar",
+            Message = $"{asset.Number} kayıttan düşülecek. Net defter değeri "
+                      + $"{Money(asset.BookValue)}; bedelsiz çıkışta bu tutar zarar yazılır.",
+            YesText = "Hurdaya ayır",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await AssetApi.DisposeAsync(asset.Id, DateOnly.FromDateTime(DateTime.Today), 0);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Kıymet elden çıkarıldı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Active" => Color.Success,
+        "FullyDepreciated" => Color.Info,
+        "Disposed" => Color.Default,
+        _ => Color.Default,
+    };
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

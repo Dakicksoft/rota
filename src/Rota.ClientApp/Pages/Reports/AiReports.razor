@@ -1,0 +1,471 @@
+@page "/reports/ai"
+@using System.Text.Json
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Components.Reporting
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject AiReportingService Reporting
+@inject DownloadFileInterop Download
+
+<PageTitle>Akıllı Raporlar</PageTitle>
+
+<PageShell Title="Akıllı Raporlar"
+           Description="Bilmek istediğiniz şeyi kendi cümlelerinizle sorun; sonuç tablo ve grafik olarak gelsin.">
+    <Actions>
+        <MudTooltip Text="Kaydedilen raporlar">
+            <MudIconButton aria-label="Kaydedilen raporlar" Icon="@Icons.Material.Filled.BookmarkBorder" OnClick="@(() => _drawerOpen = !_drawerOpen)" />
+        </MudTooltip>
+    </Actions>
+    <ChildContent>
+        <MudGrid>
+            <MudItem xs="12" md="@(_drawerOpen ? 8 : 12)">
+
+                @* ── Soru kutusu ───────────────────────────────────────────── *@
+                <MudPaper Elevation="0" Outlined="true" Class="pa-4 rounded-lg">
+                    <MudTextField @bind-Value="_question" Label="Sorunuz"
+                                  Placeholder="Örn: Bu hafta kaç aracım İngiltere'ye mal götürdü?"
+                                  Variant="Variant.Outlined" Lines="2" Immediate="true"
+                                  Disabled="_busy" OnKeyDown="OnKeyDown" AutoFocus="true" />
+
+                    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mt-3">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Yapay zekâ yalnızca <b>sizin yetkiniz kadar</b> veri görür.
+                            Ctrl+Enter ile de sorabilirsiniz.
+                        </MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.AutoAwesome"
+                                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_question))"
+                                   OnClick="AskAsync">
+                            Raporu getir
+                        </MudButton>
+                    </MudStack>
+                </MudPaper>
+
+                @* ── Örnek sorular ─────────────────────────────────────────── *@
+                @if (_answer is null && !_busy)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-6 mb-2">Örnek sorular</MudText>
+                    <MudStack Row Wrap="Wrap.Wrap" Spacing="2">
+                        @foreach (var sample in Samples)
+                        {
+                            <MudChip T="string" Variant="Variant.Outlined" Color="Color.Primary"
+                                     Icon="@Icons.Material.Filled.QuestionMark"
+                                     OnClick="@(() => AskSampleAsync(sample))">@sample</MudChip>
+                        }
+                    </MudStack>
+
+                    @if (_datasets is { Count: > 0 })
+                    {
+                        @* Hangi konularda soru sorulabileceğini bilmeden soru sormak zor;
+                           kullanıcının erişebildiği alanlar açıkça listeleniyor. *@
+                        <MudText Typo="Typo.subtitle2" Class="mt-6 mb-2">Soru sorabileceğiniz veri alanları</MudText>
+                        <MudStack Row Wrap="Wrap.Wrap" Spacing="2">
+                            @foreach (var dataset in _datasets)
+                            {
+                                <MudTooltip Text="@dataset.Description">
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                             Color="Color.Default">@dataset.Label</MudChip>
+                                </MudTooltip>
+                            }
+                        </MudStack>
+                    }
+                }
+
+                @* ── Yanıt ─────────────────────────────────────────────────── *@
+                @if (_busy)
+                {
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="3" Class="mt-6">
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            Soru sorguya çevriliyor ve veritabanında çalıştırılıyor…
+                        </MudText>
+                    </MudStack>
+                }
+                else if (_answer is { Clarification: { Length: > 0 } clarification })
+                {
+                    <MudAlert Severity="Severity.Info" Class="mt-6">
+                        <MudText Typo="Typo.body2"><b>Soruyu netleştirmem gerekiyor</b></MudText>
+                        <MudText Typo="Typo.body2">@clarification</MudText>
+                    </MudAlert>
+                }
+                else if (_answer is { Success: false, ErrorMessage: { Length: > 0 } error })
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mt-6">@error</MudAlert>
+                }
+                else if (_answer is { Success: true, Result: not null })
+                {
+                    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween"
+                              Spacing="2" Class="mt-6 mb-1">
+                        <div>
+                            <MudText Typo="Typo.h6">@_answer.Result.Title</MudText>
+                            @if (!string.IsNullOrWhiteSpace(_answer.Explanation))
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @_answer.Explanation
+                                    @if (!string.IsNullOrWhiteSpace(_answer.Result.RangeLabel))
+                                    {
+                                        <span> · @_answer.Result.RangeLabel</span>
+                                    }
+                                </MudText>
+                            }
+                        </div>
+
+                        <MudStack Row Spacing="1" AlignItems="AlignItems.Center">
+                            @* Grafik türü seçimi: modelin önerisi başlangıç, son söz kullanıcının.
+                               Seçim kipi açıkça yazılıyor ve etiketler Türkçe: ikonla denendiğinde
+                               MudToggleItem'da "Icon" diye bir parametre olmadığı için değer sessizce
+                               HTML özniteliğine düşüyor ve düğmede ham anahtar ("bar", "line") yazıyordu. *@
+                            <MudToggleGroup T="string" Value="_chart" ValueChanged="SetChart"
+                                            SelectionMode="SelectionMode.SingleSelection"
+                                            Size="Size.Small" Color="Color.Primary" CheckMark="false">
+                                <MudToggleItem T="string" Value="@("table")" Text="Tablo" />
+                                <MudToggleItem T="string" Value="@("bar")" Text="Sütun" />
+                                <MudToggleItem T="string" Value="@("line")" Text="Çizgi" />
+                                <MudToggleItem T="string" Value="@("donut")" Text="Halka" />
+                            </MudToggleGroup>
+
+                            <MudTooltip Text="Kaydet">
+                                <MudIconButton aria-label="Kaydet" Icon="@Icons.Material.Filled.BookmarkAdd" Size="Size.Small"
+                                               OnClick="OpenSaveDialog" />
+                            </MudTooltip>
+                            <MudTooltip Text="Excel indir">
+                                <MudIconButton aria-label="Excel indir" Icon="@Icons.Material.Filled.GridOn" Size="Size.Small"
+                                               Disabled="_exporting" OnClick="@(() => ExportAsync("excel"))" />
+                            </MudTooltip>
+                            <MudTooltip Text="PDF indir">
+                                <MudIconButton aria-label="PDF indir" Icon="@Icons.Material.Filled.PictureAsPdf" Size="Size.Small"
+                                               Disabled="_exporting" OnClick="@(() => ExportAsync("pdf"))" />
+                            </MudTooltip>
+                        </MudStack>
+                    </MudStack>
+
+                    @if (!string.IsNullOrWhiteSpace(_answer.Narrative))
+                    {
+                        <MudAlert Severity="Severity.Normal" Dense="true" Icon="@Icons.Material.Filled.AutoAwesome"
+                                  Class="mb-2">
+                            <MudText Typo="Typo.body2">@_answer.Narrative</MudText>
+                        </MudAlert>
+                    }
+
+                    <ReportView Result="_answer.Result" ChartOverride="@_chart" Height="360px" />
+                }
+            </MudItem>
+
+            @* ── Kaydedilen raporlar ──────────────────────────────────────── *@
+            @if (_drawerOpen)
+            {
+                <MudItem xs="12" md="4">
+                    <MudPaper Elevation="0" Outlined="true" Class="pa-3 rounded-lg">
+                        <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                            <MudText Typo="Typo.subtitle2">Kaydedilen raporlar</MudText>
+                            <MudIconButton aria-label="Yenile" Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
+                                           OnClick="LoadSavedAsync" />
+                        </MudStack>
+
+                        @if (_saved is null)
+                        {
+                            <ContentLoader Variant="LoaderVariant.Table" Rows="3" />
+                        }
+                        else if (_saved.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                Henüz kaydedilmiş rapor yok. Beğendiğiniz bir sonucu
+                                <b>Kaydet</b> ile saklayın; tek tıkla yeniden çalışır.
+                            </MudText>
+                        }
+                        else
+                        {
+                            <MudList T="string" Dense="true">
+                                @foreach (var report in _saved)
+                                {
+                                    <MudListItem T="string" OnClick="@(() => RunSavedAsync(report))">
+                                        <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween"
+                                                  Spacing="1">
+                                            <div style="min-width:0">
+                                                <MudText Typo="Typo.body2" Class="text-truncate">@report.Title</MudText>
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                    @report.Dataset
+                                                    @if (report.IsShared) { <span> · paylaşıldı</span> }
+                                                    @if (!report.IsOwner) { <span> · başkasının</span> }
+                                                </MudText>
+                                            </div>
+                                            <MudStack Row Spacing="0">
+                                                @if (report.IsOwner)
+                                                {
+                                                    <MudTooltip Text="@(report.IsPinned ? "Panelden kaldır" : "Kontrol paneline sabitle")">
+                                                        <MudIconButton aria-label="@(report.IsPinned ? "Panelden kaldır" : "Kontrol paneline sabitle")" Size="Size.Small"
+                                                                       Icon="@(report.IsPinned ? Icons.Material.Filled.PushPin : Icons.Material.Outlined.PushPin)"
+                                                                       Color="@(report.IsPinned ? Color.Primary : Color.Default)"
+                                                                       OnClick="@(() => TogglePinAsync(report))" />
+                                                    </MudTooltip>
+                                                    <MudTooltip Text="Sil">
+                                                        <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.DeleteOutline"
+                                                                       OnClick="@(() => DeleteSavedAsync(report))" />
+                                                    </MudTooltip>
+                                                }
+                                            </MudStack>
+                                        </MudStack>
+                                    </MudListItem>
+                                }
+                            </MudList>
+                        }
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    </ChildContent>
+</PageShell>
+
+@* ── Kaydetme kutusu ──────────────────────────────────────────────────────── *@
+<MudDialog @bind-Visible="_saveOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>Raporu kaydet</TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_saveTitle" Label="Rapor adı" Variant="Variant.Outlined"
+                      Immediate="true" AutoFocus="true" Class="mb-3" />
+        <MudSwitch @bind-Value="_saveShared" Color="Color.Primary"
+                   Label="Şirketteki diğer kullanıcılar da görsün" />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Paylaşmak yetki vermez: raporu açan kişinin ilgili veri iznine yine bakılır.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _saveOpen = false)">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   Disabled="@(_saving || string.IsNullOrWhiteSpace(_saveTitle))"
+                   OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] Samples =
+    [
+        "Bu hafta kaç aracım İngiltere'ye mal götürdü?",
+        "Son 30 günde en çok ciro yapan 10 müşteri",
+        "Bu ay araç başına yakıt gideri",
+        "Aylara göre tamamlanan sipariş sayısı",
+        "Süresi dolmuş belgeler hangi araçlarda?",
+        "Geçen ay hangi masraf türü en çok tuttu?",
+    ];
+
+    private List<ReportDatasetDto>? _datasets;
+    private List<SavedReportDto>? _saved;
+    private AiReportAnswerDto? _answer;
+
+    private string _question = string.Empty;
+    private string _chart = "table";
+    private bool _busy, _exporting, _saving, _drawerOpen, _saveOpen;
+    private string _saveTitle = string.Empty;
+    private bool _saveShared;
+
+    /// <summary>Kaydetme ve dışa aktarma için gereken tarif — son çalışan sorgunun kendisi.</summary>
+    private JsonElement? _spec;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(LoadDatasetsAsync(), LoadSavedAsync());
+
+        // Asistan panelinden "tam ekranda aç" ile gelindiğinde soru adres satırında taşınır
+        // ve burada bir kez daha çalıştırılır — kullanıcı soruyu yeniden yazmasın.
+        if (QuestionFromUrl() is { Length: > 0 } question)
+        {
+            _question = question;
+            await AskAsync();
+        }
+    }
+
+    /// <summary>Adres satırındaki <c>q</c> parametresi. Sorgu dizesi tek bir alan taşıdığı için elle ayrıştırılıyor.</summary>
+    private string? QuestionFromUrl()
+    {
+        var query = new Uri(Navigation.Uri).Query.TrimStart('?');
+
+        return query
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(pair => pair.Split('=', 2))
+            .Where(parts => parts.Length == 2 && parts[0] == "q")
+            .Select(parts => Uri.UnescapeDataString(parts[1].Replace('+', ' ')))
+            .FirstOrDefault();
+    }
+
+    private async Task LoadDatasetsAsync()
+    {
+        try
+        {
+            _datasets = await Reporting.GetDatasetsAsync();
+        }
+        catch
+        {
+            // Katalog yalnızca yol gösterici; alınamaması soru sormayı engellemez.
+            _datasets = [];
+        }
+    }
+
+    private async Task LoadSavedAsync()
+    {
+        try
+        {
+            _saved = await Reporting.GetSavedAsync();
+        }
+        catch
+        {
+            _saved = [];
+        }
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && (args.CtrlKey || args.MetaKey)) await AskAsync();
+    }
+
+    private async Task AskSampleAsync(string sample)
+    {
+        _question = sample;
+        await AskAsync();
+    }
+
+    private async Task AskAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_question) || _busy) return;
+
+        _busy = true;
+        _answer = null;
+        _spec = null;
+
+        try
+        {
+            _answer = await Reporting.AskAsync(_question);
+            _spec = _answer?.Spec;
+
+            // Grafik türünü model öneriyor; kullanıcı sonra değiştirebilir.
+            _chart = _answer?.Result?.Chart ?? "table";
+        }
+        catch
+        {
+            Snackbar.Add("Rapor alınamadı — sunucuya ulaşılamadı.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Grafik türünü değiştirir.
+    ///
+    /// <para>Tek seçimli grupta aynı öğeye ikinci kez tıklamak boş değer gönderiyor;
+    /// bunu yok saymak gerekiyor, aksi hâlde grafik kendiliğinden kayboluyordu.</para>
+    /// </summary>
+    private void SetChart(string? chart)
+    {
+        if (!string.IsNullOrWhiteSpace(chart)) _chart = chart;
+    }
+
+    private void OpenSaveDialog()
+    {
+        if (_spec is null) return;
+
+        // Ad olarak soru öneriliyor: kullanıcı çoğu zaman aynı cümleyi yazacaktı.
+        _saveTitle = _question.Length > 80 ? _question[..80] : _question;
+        _saveShared = false;
+        _saveOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_spec is null || string.IsNullOrWhiteSpace(_saveTitle)) return;
+
+        _saving = true;
+        try
+        {
+            var saved = await Reporting.SaveAsync(_saveTitle, _spec.Value, _question, _chart, _saveShared);
+
+            if (saved is null)
+            {
+                Snackbar.Add("Rapor kaydedilemedi.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add("Rapor kaydedildi.", Severity.Success);
+            _saveOpen = false;
+            _drawerOpen = true;
+            await LoadSavedAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunSavedAsync(SavedReportDto report)
+    {
+        _busy = true;
+        try
+        {
+            var result = await Reporting.RunSavedAsync(report.Id);
+
+            // Kaydedilen rapor tarifle çalışır; model çağrılmadığı için yorum da gelmez.
+            _answer = new AiReportAnswerDto(
+                result?.Success ?? false, result, null,
+                Explanation: report.Question,
+                ErrorMessage: result?.ErrorMessage);
+
+            _question = report.Question ?? report.Title;
+            _chart = report.Chart;
+
+            // Tarif listeyle birlikte geldi: kaydedilen bir raporda da dışa aktarma çalışsın.
+            _spec = report.Spec.ValueKind == JsonValueKind.Object ? report.Spec : null;
+        }
+        catch
+        {
+            Snackbar.Add("Rapor çalıştırılamadı.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TogglePinAsync(SavedReportDto report)
+    {
+        if (await Reporting.PinAsync(report.Id, !report.IsPinned))
+        {
+            Snackbar.Add(report.IsPinned ? "Panelden kaldırıldı." : "Kontrol paneline sabitlendi.", Severity.Success);
+            await LoadSavedAsync();
+        }
+    }
+
+    private async Task DeleteSavedAsync(SavedReportDto report)
+    {
+        if (await Reporting.DeleteAsync(report.Id))
+        {
+            Snackbar.Add("Rapor silindi.", Severity.Success);
+            await LoadSavedAsync();
+        }
+    }
+
+    private async Task ExportAsync(string format)
+    {
+        if (_spec is null)
+        {
+            Snackbar.Add("Dışa aktarmak için önce bir soru sorun.", Severity.Info);
+            return;
+        }
+
+        _exporting = true;
+        try
+        {
+            var file = await Reporting.ExportAsync(_spec.Value, format);
+            if (file is null)
+            {
+                Snackbar.Add("Dosya üretilemedi.", Severity.Error);
+                return;
+            }
+
+            using var stream = new DotNetStreamReference(file.Content);
+            await Download.DownloadFileFromStream(file.FileName, stream);
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+}

@@ -1,0 +1,1584 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rota Kullanıcı Kılavuzu</title>
+<meta name="description" content="Rota lojistik operasyon sisteminin 62 ekranını baştan sona anlatan kullanıcı kılavuzu.">
+<style>*{box-sizing:border-box;margin:0;padding:0}img{max-width:100%}</style>
+</head>
+<body>
+
+<style>
+  :root {
+    --ink: #101a24;
+    --ink-2: #3d4b5a;
+    --ink-3: #6b7885;
+    --paper: #fcfcfd;
+    --paper-2: #f4f5f7;
+    --rule: #e0e3e7;
+    --amber: #c8761a;
+    --navy: #1b3a5c;
+    --stop: #9f1239;
+    --ok: #12694a;
+
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+    --maxw: 68ch;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #e8ecf1;
+      --ink-2: #b3bec9;
+      --ink-3: #8592a0;
+      --paper: #0d151d;
+      --paper-2: #141f2a;
+      --rule: #24323f;
+      --amber: #eba14a;
+      --navy: #9dc2ea;
+      --stop: #f0839c;
+      --ok: #4fc79b;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ink: #e8ecf1; --ink-2: #b3bec9; --ink-3: #8592a0;
+    --paper: #0d151d; --paper-2: #141f2a; --rule: #24323f;
+    --amber: #eba14a; --navy: #9dc2ea; --stop: #f0839c; --ok: #4fc79b;
+  }
+
+  :root[data-theme="light"] {
+    --ink: #101a24; --ink-2: #3d4b5a; --ink-3: #6b7885;
+    --paper: #fcfcfd; --paper-2: #f4f5f7; --rule: #e0e3e7;
+    --amber: #c8761a; --navy: #1b3a5c; --stop: #9f1239; --ok: #12694a;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 48px;
+          max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+  /* ── Kapak ─────────────────────────────────────────────── */
+  .cover { border-bottom: 1px solid var(--rule); padding: 72px 0 40px; margin-bottom: 8px; }
+  .cover-inner { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  .eyebrow { font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+             color: var(--amber); font-weight: 700; }
+  .cover h1 { font-size: clamp(34px, 5.5vw, 54px); line-height: 1.04; letter-spacing: -.028em;
+              font-weight: 800; margin: 14px 0 12px; text-wrap: balance; max-width: 20ch; }
+  .cover p { color: var(--ink-2); max-width: 62ch; font-size: 17px; }
+  .cover-meta { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 22px;
+                font-size: 13px; color: var(--ink-3); }
+  .cover-meta b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  /* ── İçindekiler ───────────────────────────────────────── */
+  nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+            padding: 32px 0 48px; font-size: 13.5px; }
+  nav.toc strong { display: block; font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+                   color: var(--ink-3); margin: 20px 0 8px; font-weight: 700; }
+  nav.toc strong:first-child { margin-top: 0; }
+  nav.toc a { display: block; padding: 3px 0; color: var(--ink-2); text-decoration: none;
+              border-left: 2px solid transparent; padding-left: 10px; margin-left: -12px; }
+  nav.toc a:hover { color: var(--amber); border-left-color: var(--amber); }
+
+  main { padding: 32px 0 96px; min-width: 0; }
+  section { max-width: var(--maxw); scroll-margin-top: 24px; }
+
+  /* ── Bölüm başlıkları ──────────────────────────────────── */
+  .chapter { margin: 64px 0 28px; padding-top: 28px; border-top: 2px solid var(--ink); }
+  .chapter:first-of-type { margin-top: 8px; }
+  .chapter .num { font-family: var(--mono); font-size: 12px; color: var(--amber);
+                  letter-spacing: .08em; font-weight: 700; }
+  .chapter h2 { font-size: 30px; letter-spacing: -.02em; font-weight: 800; margin: 6px 0 10px;
+                line-height: 1.15; }
+  .chapter p { color: var(--ink-2); }
+
+  h3 { font-size: 19px; font-weight: 700; letter-spacing: -.01em; margin: 40px 0 4px;
+       scroll-margin-top: 24px; }
+  h4 { font-size: 14px; font-weight: 700; margin: 18px 0 6px; letter-spacing: .01em; }
+
+  p { margin: 10px 0; }
+  a { color: var(--navy); }
+
+  /* Rota kodu — belgede her sayfanın "belge numarası" */
+  .route { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3);
+           background: var(--paper-2); border: 1px solid var(--rule); border-radius: 4px;
+           padding: 1px 7px; white-space: nowrap; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--paper-2);
+         border: 1px solid var(--rule); border-radius: 4px; padding: 1px 5px; }
+
+  ol, ul { margin: 8px 0 8px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  ol { counter-reset: adim; list-style: none; padding-left: 0; }
+  ol > li { counter-increment: adim; padding-left: 30px; position: relative; }
+  ol > li::before { content: counter(adim); position: absolute; left: 0; top: 1px;
+                    font-family: var(--mono); font-size: 11px; font-weight: 700;
+                    color: var(--amber); background: var(--paper-2);
+                    border: 1px solid var(--rule); border-radius: 50%;
+                    width: 19px; height: 19px; display: grid; place-items: center; }
+
+  /* ── Uyarı kutuları ────────────────────────────────────── */
+  .note { border-left: 3px solid var(--amber); background: var(--paper-2);
+          padding: 12px 16px; margin: 14px 0; font-size: 14.5px; border-radius: 0 6px 6px 0; }
+  .note.stop { border-left-color: var(--stop); }
+  .note.ok { border-left-color: var(--ok); }
+  .note .label { display: block; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase;
+                 font-weight: 700; color: var(--amber); margin-bottom: 3px; }
+  .note.stop .label { color: var(--stop); }
+  .note.ok .label { color: var(--ok); }
+
+  /* ── Tablolar ──────────────────────────────────────────── */
+  .tablewrap { overflow-x: auto; margin: 16px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--rule);
+           vertical-align: top; }
+  th { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3);
+       border-bottom: 1.5px solid var(--rule); font-weight: 700; white-space: nowrap; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tbody tr:hover { background: var(--paper-2); }
+
+  .lead { font-size: 17px; color: var(--ink-2); }
+  hr { border: 0; border-top: 1px solid var(--rule); margin: 28px 0; }
+
+  footer { border-top: 1px solid var(--rule); margin-top: 64px; padding: 24px 0 64px;
+           font-size: 13px; color: var(--ink-3); max-width: var(--maxw); }
+
+  @media (max-width: 900px) {
+    .wrap { grid-template-columns: 1fr; gap: 0; }
+    nav.toc { position: static; max-height: none; border-bottom: 1px solid var(--rule);
+              margin-bottom: 8px; }
+  }
+
+  /* ── Baskı / PDF ────────────────────────────────────────────
+     Ekranda yapışkan kenar çubuğu doğru; kâğıtta anlamsız. Basılı
+     sürümde içindekiler normal bir akış bloğu olur, her bölüm yeni
+     sayfada başlar ve uyarı kutuları ikiye bölünmez. */
+  @page {
+    size: A4;
+    margin: 18mm 16mm 20mm;
+  }
+
+  @media print {
+    :root {
+      --ink: #101a24; --ink-2: #3d4b5a; --ink-3: #6b7885;
+      --paper: #ffffff; --paper-2: #f5f6f8; --rule: #d8dce1;
+      --amber: #a85f12; --navy: #1b3a5c; --stop: #8c1032; --ok: #0d5a3e;
+    }
+
+    body { font-size: 10.5pt; line-height: 1.5; background: #fff; }
+
+    .wrap { display: block; max-width: none; padding: 0; }
+    main { padding: 0; }
+    section { max-width: none; }
+
+    .cover { padding: 0 0 16pt; border-bottom: 2px solid var(--ink);
+             break-after: page; }
+    .cover-inner { padding: 0; }
+    .cover h1 { font-size: 30pt; }
+
+    nav.toc {
+      position: static; max-height: none; overflow: visible;
+      padding: 0; columns: 2; column-gap: 28pt;
+      break-after: page;
+    }
+    nav.toc::before {
+      content: "İçindekiler"; column-span: all; display: block;
+      font-size: 16pt; font-weight: 800; margin-bottom: 10pt;
+    }
+    nav.toc strong { break-after: avoid; }
+    nav.toc a { color: var(--ink-2); border-left: 0; padding-left: 0; margin-left: 0; }
+
+    /* Her bölüm yeni sayfada; ekran başlığı sayfanın son satırında kalmasın. */
+    .chapter { break-before: page; break-after: avoid; border-top-width: 1.5pt; }
+    .chapter:first-of-type { break-before: avoid; }
+    h3 { break-after: avoid; }
+    h4 { break-after: avoid; }
+
+    .note, tr, .tablewrap { break-inside: avoid; }
+    table { font-size: 9.5pt; }
+
+    a { color: var(--ink); text-decoration: none; }
+    .route { background: #fff; }
+
+    footer { break-before: avoid; }
+  }
+</style>
+
+<div class="cover">
+  <div class="cover-inner">
+    <div class="eyebrow">Lojistik Operasyon Sistemi</div>
+    <h1>Rota Kullanıcı Kılavuzu</h1>
+    <p class="lead">
+      Sipariş almaktan faturayı kesmeye, sürücü belgesini takip etmekten yıl sonu
+      kapanışına kadar her ekranın ne işe yaradığı, nasıl kullanıldığı ve nerede
+      dikkatli olmanız gerektiği. Uygulamayı ilk kez açan biri için baştan sona.
+    </p>
+    <div class="cover-meta">
+      <span><b>8</b> bölüm</span>
+      <span><b>62</b> ekran</span>
+      <span><b>13</b> departman rolü</span>
+      <span>Sürüm <b>v1.01</b></span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+<nav class="toc">
+  <strong>Başlarken</strong>
+  <a href="#giris">Rota nedir</a>
+  <a href="#ekran">Ekranın anatomisi</a>
+  <a href="#ilk-30">İlk 30 dakika</a>
+  <a href="#kavramlar">Bilmeniz gereken 7 kavram</a>
+
+  <strong>1 · Operasyon</strong>
+  <a href="#dashboard">Kontrol Paneli</a>
+  <a href="#orders">Siparişler</a>
+  <a href="#board">Sipariş Panosu</a>
+  <a href="#livemap">Canlı Harita</a>
+  <a href="#manifests">Sefer Planları</a>
+  <a href="#loadplan">Yük Planlama</a>
+  <a href="#dispatch">Dispatch</a>
+  <a href="#delays">Gecikmeler</a>
+  <a href="#alerts">Uyarılar</a>
+  <a href="#orderconfigs">Sipariş Akışları</a>
+
+  <strong>2 · Yönetim</strong>
+  <a href="#drivers">Sürücüler ve Sohbet</a>
+  <a href="#vehicles">Araçlar</a>
+  <a href="#compliance">Belge ve Uygunluk</a>
+  <a href="#uetds">U-ETDS Bildirimi</a>
+  <a href="#aetr">Çalışma-Dinlenme</a>
+  <a href="#contracts">Sözleşmeler</a>
+  <a href="#quotations">Fiyat Teklifleri</a>
+  <a href="#hr">Personel ve İzin</a>
+  <a href="#payroll">Bordro</a>
+  <a href="#inventory">Depo ve Stok</a>
+  <a href="#purchasing">Satın Alma</a>
+  <a href="#master">Kişiler, adresler, filolar</a>
+  <a href="#files">Dosyalar</a>
+
+  <strong>3 · Mağaza</strong>
+  <a href="#storefront">Mağaza modülü</a>
+
+  <strong>4 · Fiyat & Bakım</strong>
+  <a href="#rates">Tarifeler</a>
+  <a href="#freight">Navlun Matrisi</a>
+  <a href="#charges">Ek Hizmet & Yakıt Farkı</a>
+  <a href="#fuel">Yakıt · Arıza · Bakım</a>
+  <a href="#exceptions">Sevkiyat İstisnaları</a>
+  <a href="#reports-ops">Operasyon Dökümü</a>
+
+  <strong>5 · Finans</strong>
+  <a href="#banking">Banka Ekstresi</a>
+  <a href="#current">Cari Hesaplar</a>
+  <a href="#credit">Cari Risk</a>
+  <a href="#instruments">Çek ve Senet</a>
+  <a href="#reconciliation">Mutabakat ve Malım&Hizmet Alım/Satış</a>
+  <a href="#fx">Döviz ve Kur Farkı</a>
+  <a href="#settlements">Taşıyıcı Hakedişleri</a>
+
+  <strong>6 · Muhasebe</strong>
+  <a href="#invoices">Faturalar</a>
+  <a href="#despatch">İrsaliyeler</a>
+  <a href="#expenses">Masraf Fişi ve Avans</a>
+  <a href="#assets">Sabit Kıymet</a>
+  <a href="#accounts">Hesap Planı</a>
+  <a href="#periods">Dönem ve Kapanış</a>
+  <a href="#tax">KDV ve Şüpheli Alacak</a>
+  <a href="#fin-reports">Mali Raporlar</a>
+  <a href="#profit">Sefer Kârlılığı</a>
+
+  <strong>7 · Yönetici</strong>
+  <a href="#users">Kullanıcılar</a>
+  <a href="#roles">Roller ve İzinler</a>
+  <a href="#audit">Denetim İzi</a>
+  <a href="#notifications">Bildirim Merkezi</a>
+  <a href="#devtools">API ve Webhook</a>
+
+  <strong>Ekler</strong>
+  <a href="#ek-roller">A · Rol yetki tablosu</a>
+  <a href="#ek-sozluk">B · Sözlük</a>
+  <a href="#ek-dikkat">C · Sık yapılan hatalar</a>
+</nav>
+
+<main>
+
+<!-- ══════════════ BAŞLARKEN ══════════════ -->
+
+<section id="giris">
+  <div class="chapter">
+    <div class="num">BÖLÜM 0</div>
+    <h2>Başlarken</h2>
+    <p>Rota, bir nakliye firmasının tamamını tek yerde çalıştırmak için kurulmuş bir
+    sistemdir: siparişi alır, sefere bağlar, aracı ve sürücüyü izler, evrakı üretir,
+    faturayı keser ve defteri tutar.</p>
+  </div>
+
+  <h3>Rota nedir, kimin için</h3>
+  <p>Klasik bir "araç takip" yazılımı değil. Üç ayrı programda yaptığınız işi tek yerde
+  toplar:</p>
+  <ul>
+    <li><b>Operasyon</b> — sipariş, sefer, sürücü, araç, canlı takip, yük planı</li>
+    <li><b>Mevzuat</b> — U-ETDS, e-İrsaliye, e-Fatura, AETR çalışma süresi, araç belgeleri</li>
+    <li><b>Mali işler</b> — Tekdüzen Hesap Planı üzerine kurulu çift taraflı muhasebe,
+    cari hesap, çek-senet, bordro, KDV</li>
+  </ul>
+  <p>Bu üçünün aynı veritabanında olması şu anlama gelir: bir seferi tamamladığınızda
+  faturası, hakedişi ve kârlılığı ayrı ayrı girilmez — aynı kayıttan türer.</p>
+
+  <div class="note">
+    <span class="label">İlk kural</span>
+    Rota <b>çift taraflı muhasebe</b> tutar. Her para hareketinin bir borç bir alacak
+    tarafı vardır. Bu yüzden bazı ekranlar "neden bu kadar soru soruyor" diye
+    düşündürebilir: sorduğu şey, kaydın deftere doğru düşmesi için gerekendir.
+  </div>
+</section>
+
+<section id="ekran">
+  <h3>Ekranın anatomisi</h3>
+  <p>Üstte tek bir menü şeridi var. Sekiz başlık, işin yapıldığı yere göre ayrılmış:</p>
+
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Menü</th><th>Ne bulunur</th><th>Kim kullanır</th></tr></thead>
+    <tbody>
+      <tr><td><b>Operasyon</b></td><td>Sipariş, sefer, harita, dispatch</td><td>Trafik / sevkiyat</td></tr>
+      <tr><td><b>Yönetim</b></td><td>Sürücü, araç, belge, personel, stok, sözleşme, teklif</td><td>Filo, İK, satış</td></tr>
+      <tr><td><b>Mağaza</b></td><td>E-ticaret vitrini, ürün, kupon, ödeme</td><td>Satış</td></tr>
+      <tr><td><b>Fiyatlandırma &amp; Bakım</b></td><td>Tarife, navlun, ek ücret, yakıt, arıza, bakım</td><td>Fiyatlama, teknik</td></tr>
+      <tr><td><b>Finans</b></td><td>Banka, cari, çek, mutabakat, döviz, hakediş</td><td>Finans</td></tr>
+      <tr><td><b>Muhasebe</b></td><td>Fatura, irsaliye, defter, KDV, dönem, mali rapor</td><td>Muhasebe</td></tr>
+      <tr><td><b>Yönetici &amp; Geliştirici</b></td><td>Kullanıcı, rol, denetim izi, API</td><td>Yönetici</td></tr>
+      <tr><td><b>Yardım</b></td><td>İlk adımlar, sözlük, geri bildirim</td><td>Herkes</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Sağ üstte bildirim zili, tema düğmesi ve hesabınız var. Sağ altta duran mavi düğme
+  <b>yapay zekâ asistanı</b>: doğal dille soru sorabilir ("bu ay hangi güzergâh zarar
+  etti") ya da işlem yaptırabilirsiniz.</p>
+
+  <div class="note">
+    <span class="label">Görmediğiniz menü</span>
+    Menüde bazı başlıkları göremiyorsanız hata değil, <b>yetki</b>dir. Rolünüz o alana
+    kapalıysa menü de görünmez. Yöneticinizden rol değişikliği isteyin — bkz.
+    <a href="#roles">Roller ve İzinler</a>.
+  </div>
+</section>
+
+<section id="ilk-30">
+  <h3>İlk 30 dakika: kurulum sırası</h3>
+  <p>Boş bir sistemde şu sırayı izleyin. Sıra önemli — her adım bir öncekine dayanıyor.</p>
+
+  <ol>
+    <li><b>Kullanıcıları ve rolleri kurun.</b> <span class="route">/iam/users</span> —
+    ekibinizi departman rolleriyle davet edin. Herkesi "yönetici" yapmayın; muhasebecinin
+    sefer planlamasına, çağrı merkezinin bordroya erişmesi için sebep yok.</li>
+
+    <li><b>Kişileri ve adresleri girin.</b> <span class="route">/contacts</span> ve
+    <span class="route">/places</span> — müşteriler ve sık kullanılan yükleme/boşaltma
+    noktaları. Sipariş açarken bunlar hazır olmalı.</li>
+
+    <li><b>Araç ve sürücüleri tanımlayın.</b> <span class="route">/vehicles</span>,
+    <span class="route">/drivers</span> — plaka, çekici/dorse ayrımı, sürücü bilgileri.</li>
+
+    <li><b>Belgeleri yükleyin.</b> <span class="route">/fleet/compliance</span> — muayene,
+    sigorta, SRC. Süresi dolan belge seferi durdurur; baştan girmek sonradan sürprizi
+    önler.</li>
+
+    <li><b>Fiyatı kurun.</b> <span class="route">/freight-tariffs</span> veya
+    <span class="route">/service-rates</span> — şehir çifti bazlı navlun ya da hizmet
+    tarifesi.</li>
+
+    <li><b>Muhasebe parametrelerini ayarlayın.</b> <span class="route">/ledger/accounts</span>
+    ile hesap planını gözden geçirin, <span class="route">/hr/payroll</span> içinde yılın
+    bordro parametrelerini (asgari ücret, SGK oranları, vergi dilimleri) girin.</li>
+
+    <li><b>İlk siparişi açın.</b> <span class="route">/orders</span> → sefere bağlayın →
+    teslim edin → faturasını kesin. Zincirin tamamını bir kez baştan sona geçmek,
+    onlarca ekranı okumaktan hızlı öğretir.</li>
+  </ol>
+
+  <div class="note ok">
+    <span class="label">Kısayol</span>
+    Menüdeki <b>Yardım → İlk Adımlar</b> sayfası bu sırayı adım adım ekranda takip eder
+    ve nerede kaldığınızı gösterir.
+  </div>
+</section>
+
+<section id="kavramlar">
+  <h3>Bilmeniz gereken 7 kavram</h3>
+  <p>Bu yedi ayrım anlaşılmadan sistem karışık görünür; anlaşıldığında her ekran yerine
+  oturur.</p>
+
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Kavram</th><th>Ne demek</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>Sipariş ≠ Sefer</b></td>
+        <td><b>Sipariş</b> müşterinin talebidir. <b>Sefer</b> (manifest) aracın yaptığı
+        yolculuktur. Bir sefer birden çok siparişi taşıyabilir — parsiyel taşımanın özü
+        budur. İkisi ayrı tutulur ki tek seferin kârı, içindeki her siparişe
+        dağıtılabilsin.</td>
+      </tr>
+      <tr>
+        <td><b>Yük (Payload)</b></td>
+        <td>Siparişin fiziksel içeriği: koliler, ağırlık, hacim. Yük planlama ve barkod
+        okutma bunun üzerinden çalışır.</td>
+      </tr>
+      <tr>
+        <td><b>Çekici ve dorse ayrı</b></td>
+        <td>İkisi ayrı araç kaydıdır ve birbirine <i>bağlanır</i>. Dorse değiştirmek
+        çekiciyi değiştirmez; frigo dorsenin sıcaklık kaydı dorsenin üstündedir.</td>
+      </tr>
+      <tr>
+        <td><b>Tutarlar kuruş</b></td>
+        <td>Sistem içinde para <b>kuruş</b> olarak tutulur (1.250,00 ₺ = 125000). Ekranda
+        her zaman lira görürsünüz; API kullanacaksanız bunu bilin.</td>
+      </tr>
+      <tr>
+        <td><b>Dönem kilidi</b></td>
+        <td>Beyanname verildikten sonra o ay <b>kilitlenir</b>; geriye kayıt atılamaz.
+        Düzeltme, cari döneme ters kayıtla yapılır. Bu bir kısıtlama değil, beyanla
+        defterin çelişmemesinin tek yoludur.</td>
+      </tr>
+      <tr>
+        <td><b>Belge numarası geri gitmez</b></td>
+        <td>Fatura, irsaliye, yevmiye numarası sayaçtan verilir. Bir belge silinse bile
+        numarası boşta kalır, yeniden kullanılmaz. Atlanan numara zararsızdır;
+        tekrarlanan numara denetimde ciddi bir bulgudur.</td>
+      </tr>
+      <tr>
+        <td><b>Şirket kapsamı</b></td>
+        <td>Gördüğünüz her kayıt aktif şirketinize aittir. Aynı sistemde başka şirketler
+        olsa da verileri birbirine karışmaz.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ══════════════ 1 · OPERASYON ══════════════ -->
+
+<section id="dashboard">
+  <div class="chapter">
+    <div class="num">BÖLÜM 1</div>
+    <h2>Operasyon</h2>
+    <p>Günlük işin döndüğü yer. Sabah bu menüyle açılır, akşam buradan kapatılır.</p>
+  </div>
+
+  <h3>Kontrol Paneli <span class="route">/dashboard</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Günün özeti: açık sipariş sayısı, yoldaki sefer, çevrimiçi sürücü, geciken teslimat.
+  Sorunu aramaya değil, sorunun size gelmesine yarayan ekran.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Kartlardaki sayılara tıklayın; ilgili listeye süzgeç uygulanmış hâlde gider.</li>
+    <li>Kırmızı sayılar müdahale bekleyen işleri gösterir.</li>
+  </ol>
+</section>
+
+<section id="orders">
+  <h3>Siparişler <span class="route">/orders</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Müşteri taleplerinin ana listesi. Her sipariş bir alım, bir teslim ve taşınacak yük
+  içerir.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li><b>Yeni sipariş</b> ile açın: müşteri, alım adresi, teslim adresi, yük bilgisi.</li>
+    <li>Yük satırlarını girin — koli adedi, ağırlık, hacim. Yük planlama ve barkod
+    okutma bu bilgiye dayanır.</li>
+    <li>Randevu penceresi varsa yazın; gecikme sorumluluğu buradan hesaplanır.</li>
+    <li>Kaydettikten sonra sipariş <b>Dispatch</b> ya da <b>Sefer Planları</b> üzerinden
+    bir araca bağlanır.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Müşterinin kredi limiti aşılmışsa sipariş <b>bloke</b> olur. Bu bir hata değil, cari
+    risk korumasıdır — <a href="#credit">Cari Risk</a> ekranından limiti gözden geçirin
+    ya da tahsilat bekleyin.
+  </div>
+</section>
+
+<section id="board">
+  <h3>Sipariş Panosu <span class="route">/orders/board</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Siparişleri durum sütunlarında gösteren kanban görünümü. Listeden farkı: iş yükünün
+  nerede biriktiğini bir bakışta gösterir.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Kartı sürükleyerek durumunu ilerletin.</li>
+    <li>Bir sütunda yığılma varsa darboğaz oradadır — genelde "atanmayı bekleyen".</li>
+  </ol>
+</section>
+
+<section id="livemap">
+  <h3>Canlı Harita <span class="route">/live-map</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Sürücülerin gerçek zamanlı konumu, rotası ve teslimat durumu. Müşteri "nerede"
+  diye aradığında bakılacak ekran.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Haritadaki araca tıklayın; sürücü, sefer ve kalan duraklar açılır.</li>
+    <li>Bölge katmanını açarak hizmet alanı dışına çıkan aracı görün.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Konum, sürücü uygulamasından ya da telematik cihazından gelir. Nokta güncellenmiyorsa
+    aracın durduğu değil, <b>verinin gelmediği</b> anlamına gelebilir.
+  </div>
+</section>
+
+<section id="manifests">
+  <h3>Sefer Planları <span class="route">/manifests</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Bir aracın bir yolculukta yapacağı işin tamamı: duraklar, sıraları, taşınan
+  siparişler, sürücü ve araç.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sefer oluşturun, araç ve sürücü atayın.</li>
+    <li>Siparişleri sefere ekleyin — birden çok sipariş aynı sefere girebilir
+    (konsolidasyon).</li>
+    <li>Durakları sıralayın; mesafe ve süre otomatik hesaplanır.</li>
+    <li>Seferi <b>başlatın</b>; sürücü uygulamasına düşer ve canlı takip başlar.</li>
+  </ol>
+  <div class="note ok">
+    <span class="label">Neden önemli</span>
+    Sefer kârlılığı, taşıyıcı hakedişi ve U-ETDS bildirimi hep bu kayda bağlıdır. Sefer
+    doğru kurulmazsa sonraki hiçbir hesap doğru çıkmaz.
+  </div>
+</section>
+
+<section id="loadplan">
+  <h3>Yük Planlama <span class="route">/load-planning</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Kolilerin araç kasasına üç boyutlu yerleştirilmesi. Doluluk oranını ve aks
+  dengesini gösterir.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Aracı ve yüklenecek siparişleri seçin.</li>
+    <li>Planı üretin; 3B görünümde yerleşimi döndürerek inceleyin.</li>
+    <li>Doluluk düşükse sefere sipariş eklemeyi düşünün.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Aks dengesi uyarısı verirse yükleme sırasını değiştirin. Dengesiz yük hem ceza hem
+    güvenlik sorunudur.
+  </div>
+</section>
+
+<section id="dispatch">
+  <h3>Dispatch <span class="route">/dispatch</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Atanmamış siparişleri uygun araç ve sürücülere dağıtan ekran. Elle atayabilir ya da
+  otomatik optimizasyon çalıştırabilirsiniz.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Atanmamış siparişleri ve müsait sürücüleri seçin.</li>
+    <li><b>Optimize et</b> ile öneri alın: sistem mesafeye göre gruplar.</li>
+    <li>Öneriyi inceleyin, gerekirse elle düzeltin, sonra <b>uygula</b>.</li>
+  </ol>
+</section>
+
+<section id="delays">
+  <h3>Gecikmeler <span class="route">/delays</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Randevu penceresi kaçırılan teslimatlar ve gecikmenin <b>kimden kaynaklandığı</b>.
+  Sorumluluk kaydı, demuraj faturasının dayanağıdır.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Gecikmiş kaydı açın.</li>
+    <li>Sorumluyu işaretleyin: müşteri, taşıyıcı ya da mücbir sebep.</li>
+    <li>Müşteri kaynaklıysa bekleme ücreti <a href="#charges">Ek Hizmet</a> üzerinden
+    faturaya yansıtılabilir.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Sık yapılan hata</span>
+    Sorumluluk işaretlenmezse gecikme "bizim hatamız" olarak kalır ve ücretsiz bekleme
+    süresi boşa harcanır. Gecikmeyi kaydetmek yetmez, <b>nedenini</b> yazmak gerekir.
+  </div>
+</section>
+
+<section id="alerts">
+  <h3>Uyarılar <span class="route">/alerts</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Belirlediğiniz koşullar gerçekleştiğinde haber veren kural motoru: belge süresi
+  doluyor, sürücü mola vermedi, sıcaklık eşiği aşıldı gibi.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Kural oluşturun: hangi olay, hangi eşik, kime bildirilecek.</li>
+    <li>Kanal seçin (uygulama içi, e-posta, SMS).</li>
+    <li>Tetiklenen uyarıları aynı ekrandan takip edin.</li>
+  </ol>
+</section>
+
+<section id="orderconfigs">
+  <h3>Sipariş Akışları <span class="route">/order-configs</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Farklı iş tiplerinin farklı adımları olur. Burada kendi akışınızı tanımlarsınız:
+  hangi durumlar, hangi sırayla, hangi zorunlu alanlarla.</p>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Kullanımdaki bir akışı değiştirmek, o akıştaki açık siparişleri etkiler. Yeni akış
+    oluşturup yeni siparişlerde kullanmak daha güvenli.
+  </div>
+</section>
+
+<!-- ══════════════ 2 · YÖNETİM ══════════════ -->
+
+<section id="drivers">
+  <div class="chapter">
+    <div class="num">BÖLÜM 2</div>
+    <h2>Yönetim</h2>
+    <p>Filonun, personelin, stoğun ve ticari kayıtların tutulduğu bölüm. Operasyonun
+    dayandığı temel veri buradadır.</p>
+  </div>
+
+  <h3>Sürücüler ve Sürücü Sohbeti <span class="route">/drivers</span> <span class="route">/driver-chat</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Sürücü kartları, çevrimiçi durumları ve operasyonla yazışma. Telefonda konuşulan işin
+  aksine, buradaki yazışma <b>iz bırakır</b>.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sürücü ekleyin: ad, telefon, ehliyet ve SRC bilgileri.</li>
+    <li>Personel kaydıyla ilişkilendirin — bordro ve kıdem oradan yürür.</li>
+    <li>Sohbet ekranından sürücüye talimat yazın; kayıt sefere bağlı kalır.</li>
+  </ol>
+</section>
+
+<section id="vehicles">
+  <h3>Araçlar <span class="route">/vehicles</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Filodaki her aracın kartı: plaka, tip, kapasite, ekipman özellikleri.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Aracı ekleyin ve <b>tipini</b> doğru seçin: çekici, dorse, kamyon, kamyonet.</li>
+    <li>Çekici–dorse eşlemesini kurun. Dorse değiştiğinde eşlemeyi güncelleyin.</li>
+    <li>Frigo dorse ise sıcaklık aralığını tanımlayın; soğuk zincir takibi buradan çalışır.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Dorseyi ayrı bir araç olarak kaydetmek zahmetli görünür ama zorunludur: dorsenin
+    muayenesi, sigortası ve sıcaklık kaydı çekiciden bağımsızdır.
+  </div>
+</section>
+
+<section id="compliance">
+  <h3>Belge ve Uygunluk <span class="route">/fleet/compliance</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Araç ve sürücü belgelerinin geçerlilik takibi: muayene, zorunlu trafik sigortası,
+  kasko, SRC, psikoteknik, ADR, takograf kalibrasyonu.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sahibi (araç ya da sürücü) seçin, belge türünü ve geçerlilik tarihini girin.</li>
+    <li><b>Tara</b> düğmesiyle belgenin taramasını yükleyin.</li>
+    <li>Süresi yaklaşan belgeler listenin başında uyarıyla görünür.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Sefer durdurur</span>
+    "Zorunlu" işaretli bir belgenin süresi dolduysa o araç/sürücü sefere çıkarılamaz.
+    Sistem bunu engeller — denetimde kesilecek cezadan ucuzdur.
+  </div>
+</section>
+
+<section id="uetds">
+  <h3>U-ETDS Bildirimi <span class="route">/fleet/uetds</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Ulaştırma Bakanlığı'na yapılması zorunlu eşya taşıma bildirimi. Sefer açılışı, eşya
+  listesi ve sefer sonlandırma bildirimlerini kuyruklar ve gönderir.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sefer başlatıldığında bildirim otomatik kuyruğa girer.</li>
+    <li>Bu ekrandan kuyruğu izleyin; <b>Kuyruğu işle</b> ile gönderimi tetikleyin.</li>
+    <li>Başarısız bildirimleri nedeniyle birlikte görün ve yeniden kuyruğa alın.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Gönderim varsayılan olarak <b>kapalıdır</b>. Bakanlık hesabınız tanımlanana kadar
+    bildirim hazırlanır ve doğrulanır ama dışarı çıkmaz. Canlıya geçmeden önce
+    yapılandırmayı tamamlayın.
+  </div>
+</section>
+
+<section id="aetr">
+  <h3>Çalışma-Dinlenme (AETR) <span class="route">/fleet/driving-hours</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Sürücünün direksiyon başındaki süresi, molaları ve günlük/haftalık sınırlar. İhlal
+  hem ceza hem kaza riskidir.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sürücüyü seçin; dönem içindeki sürüş, mola ve dinlenme blokları listelenir.</li>
+    <li>Kırmızı işaretli satırlar sınır aşımıdır.</li>
+    <li>Sefer planlarken sürücünün kalan süresine bakın — plan yaparken bakmak, ihlalden
+    sonra açıklama yazmaktan kolaydır.</li>
+  </ol>
+</section>
+
+<section id="contracts">
+  <h3>Sözleşmeler <span class="route">/contracts</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Müşteri ve taşıyıcı sözleşmeleri; ödeme vadesi, demuraj ücreti, ücretsiz bekleme,
+  gecikme cezası, hasar sorumluluğu gibi şartlar burada yaşar.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sözleşmeyi oluşturun: karşı taraf, süre, para birimi, bağlı fiyat tarifesi.</li>
+    <li>Maddeleri girin — ödeme vadesi (gün), demuraj saat ücreti, fesih bildirim süresi.</li>
+    <li><b>İmzalı nüshayı</b> yükleyin; PDF ikonundan sistemin ürettiği nüshayı indirin.</li>
+    <li>Yürürlüğe alın. Süresi yaklaşanlar üstteki uyarı şeridinde görünür.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">En sık gelir kaybı</span>
+    Süresi dolmuş sözleşmenin fiyatıyla taşımaya devam etmek. Ücretsiz bekleme süresi
+    bilinmediği için demuraj hiç faturalanmaz. Yenileme uyarısını ciddiye alın.
+  </div>
+</section>
+
+<section id="quotations">
+  <h3>Fiyat Teklifleri <span class="route">/quotations</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Kurumsal satışın zinciri: talep → teklif → pazarlık → kabul → sipariş. İki soruyu
+  cevaplar: tekliflerin kaçta kaçını kazanıyoruz, kaybettiklerimizi neden kaybettik.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Teklif oluşturun: müşteri, konu, güzergâh satırları, birim fiyat ve KDV.</li>
+    <li><b>Gönder</b> ile müşteriye iletin — durum "Gönderildi" olur.</li>
+    <li>Pazarlıkta fiyatın üzerine yazmayın; <b>revizyon</b> çıkarın. Eski sürüm
+    "Revize edildi" olarak kalır ve iskonto disiplininin kaydı olur.</li>
+    <li>Sonuçlandırın: <b>Kabul</b> ya da <b>Ret</b>. Rette kayıp nedeni zorunludur.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Kazanma oranı nasıl okunur</span>
+    Oran yalnız <b>cevaplanan</b> teklifler üzerinden hesaplanır. Taslak ve revize
+    edilenler paydada olsaydı oran hep düşük çıkar, satış performansı yanlış okunurdu.
+  </div>
+</section>
+
+<section id="hr">
+  <h3>Personel ve İzin <span class="route">/hr</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Personel kartları, kıdem hesabı, yıllık izin hakkı ve bakiyesi, izin onay akışı.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Personel ekleyin: işe giriş tarihi, brüt ücret, departman, T.C. kimlik no.</li>
+    <li>İzin talebini girin ya da onaylayın; bakiye otomatik düşer.</li>
+    <li>Sürücüyse sürücü kaydıyla eşleştirin.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    İşe giriş tarihi kıdem tazminatının ve yıllık izin hakkının tabanıdır. Yanlış girilen
+    bir tarih yıllar sonra hesaplamayı bozar.
+  </div>
+</section>
+
+<section id="payroll">
+  <h3>Bordro <span class="route">/hr/payroll</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Aylık bordro üretimi: SGK, işsizlik, gelir vergisi (kümülatif matrahla), damga
+  vergisi, net ödenecek ve işverene maliyet.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Önce <b>yıl parametrelerini</b> girin: asgari ücret, SGK ve işsizlik oranları,
+    gelir vergisi dilimleri. Bunlar her yıl değişir.</li>
+    <li>Dönemi seçin ve <b>Önizle</b> — kimin ne alacağını muhasebeye yazmadan görün.</li>
+    <li>Doğruysa <b>Üret</b>. Bordro deftere işlenir: 770/740 gider, 335 net ödenecek,
+    360 vergi, 361 SGK.</li>
+    <li>Her satırdaki PDF ikonundan personelin <b>ücret pusulasını</b> indirin.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Geri alınamaz</span>
+    Bordro üretimi muhasebe kaydı doğurur. Üretmeden önce mutlaka önizleyin. Yanlışsa
+    düzeltme, ters kayıtla yapılır.
+  </div>
+  <div class="note">
+    <span class="label">740 mı 770 mi</span>
+    Sürücü ve operasyon personelinin maliyeti <b>740 Hizmet Üretim Maliyeti</b>'ne,
+    idari personel <b>770 Genel Yönetim Gideri</b>'ne yazılır. Departman seçimi bu ayrımı
+    belirler; hepsini 770'e yazmak sefer maliyetini olduğundan düşük gösterir.
+  </div>
+</section>
+
+<section id="inventory">
+  <h3>Depo ve Stok <span class="route">/inventory</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Yedek parça, lastik, sarf malzemesi stoğu; giriş-çıkış, depolar arası transfer ve
+  sayım.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Depo ve stok kartlarını tanımlayın.</li>
+    <li>Hareket girin: giriş, çıkış, transfer.</li>
+    <li>Sayım yapın; fark otomatik olarak stok fazlası/eksiği kaydına dönüşür.</li>
+  </ol>
+</section>
+
+<section id="purchasing">
+  <h3>Satın Alma <span class="route">/purchasing</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Tedarikçi siparişi, mal kabul ve üçlü eşleştirme (sipariş – irsaliye – fatura).</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sipariş oluşturun: tedarikçi, depo, kalemler ve birim fiyat.</li>
+    <li>Onaylayın.</li>
+    <li>Mal geldiğinde <b>mal kabul</b> yapın; stok artar, 320 Satıcılar hesabı çalışır.</li>
+    <li>Eksik/hatalı geldiyse kabulü <b>ters çevirin</b>.</li>
+  </ol>
+  <div class="note ok">
+    <span class="label">Güvence</span>
+    Mal kabul tek işlemdir: stok, sipariş durumu ve muhasebe kaydı ya birlikte oluşur ya
+    hiç oluşmaz. Yarım kalmış mal kabul diye bir şey yoktur.
+  </div>
+</section>
+
+<section id="master">
+  <h3>Kişiler, tedarikçiler, adresler, filolar, bölgeler</h3>
+  <p class="lead">Operasyonun dayandığı ana veri. Bir kez düzgün girilir, her yerde
+  kullanılır.</p>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Ekran</th><th>Ne tutar</th><th>Dikkat</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="route">/contacts</span><br><b>Kişiler &amp; Müşteriler</b></td>
+        <td>Müşteri firmalar ve iletişim kişileri; VKN/TCKN, adres, e-posta</td>
+        <td>VKN doğru girilmezse e-Fatura kesilemez</td>
+      </tr>
+      <tr>
+        <td><span class="route">/vendors</span><br><b>Tedarikçiler</b></td>
+        <td>Taşeron taşıyıcılar ve mal tedarikçileri</td>
+        <td>Hakediş ve satın alma buna bağlanır</td>
+      </tr>
+      <tr>
+        <td><span class="route">/places</span><br><b>Adresler</b></td>
+        <td>Sık kullanılan alım/teslim noktaları, koordinatlarıyla</td>
+        <td>Koordinat yoksa rota ve mesafe hesaplanamaz</td>
+      </tr>
+      <tr>
+        <td><span class="route">/fleets</span><br><b>Filolar</b></td>
+        <td>Araç ve sürücü grupları (şube, bölge, iş tipi)</td>
+        <td>Raporları gruplamak için kullanılır</td>
+      </tr>
+      <tr>
+        <td><span class="route">/service-areas</span><br><b>Hizmet Bölgeleri</b></td>
+        <td>Teslimat alanları ve geofence sınırları</td>
+        <td>Bölge dışına çıkış uyarısı buna dayanır</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="files">
+  <h3>Dosyalar <span class="route">/files</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Teslimat kanıtları, taranmış evraklar ve yüklenen tüm belgelerin merkezi listesi.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li><b>Dosya Yükle</b> ile ekleyin; tür etiketi seçin (evrak, teslimat kanıtı, fatura…).</li>
+    <li>Süzgeç çubuğundan türe göre filtreleyin.</li>
+    <li>İndirme ikonu dosyayı verir; çöp kutusu kalıcı olarak siler.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Nerede saklanıyor</span>
+    Dosya içeriği <b>veritabanında</b> tutulur — yedeğinizi aldığınızda belgeler de
+    yedeklenmiş olur. Tek dosya üst sınırı <b>25 MB</b>; kabul edilen türler PDF, resim,
+    Office belgeleri ve zip. Bu liste dışındaki uzantılar güvenlik gereği reddedilir.
+  </div>
+  <div class="note ok">
+    <span class="label">Gizlilik</span>
+    Dosyalar herkese açık bir adresten sunulmaz. Her indirme kimlik doğrulamasından
+    geçer; sağlık raporu ve psikoteknik gibi özel nitelikli belgelerde <b>kimin ne zaman
+    indirdiği</b> denetim izine yazılır.
+  </div>
+</section>
+
+<!-- ══════════════ 3 · MAĞAZA ══════════════ -->
+
+<section id="storefront">
+  <div class="chapter">
+    <div class="num">BÖLÜM 3</div>
+    <h2>Mağaza</h2>
+    <p>Son müşteriye dönük e-ticaret vitrini. Kurumsal taşımacılık yapıyorsanız bu bölümü
+    hiç kullanmayabilirsiniz; kapıdan kapıya kargo/kurye işi yapıyorsanız satış kanalınız
+    burasıdır.</p>
+  </div>
+
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Ekran</th><th>Ne işe yarar</th><th>Dikkat</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="route">/storefront/stores</span><br><b>Mağazalar</b></td>
+        <td>Vitrin tanımı ve mağaza API anahtarı</td>
+        <td>Anahtar sızarsa sipariş açma yetkisi de sızar; şüphede yenileyin</td>
+      </tr>
+      <tr>
+        <td><span class="route">/storefront/products</span><br><b>Ürünler</b></td>
+        <td>Katalog, fiyat, stok durumu</td>
+        <td>Fiyat KDV dahil mi hariç mi — bir kez karar verin, tutarlı gidin</td>
+      </tr>
+      <tr>
+        <td><span class="route">/storefront/discounts</span><br><b>Kuponlar</b></td>
+        <td>İndirim kodu, geçerlilik aralığı, kullanım limiti</td>
+        <td>Süresiz ve limitsiz kupon, unutulduğunda sessizce marj yer</td>
+      </tr>
+      <tr>
+        <td><span class="route">/storefront/gateways</span><br><b>Ödeme Yöntemleri</b></td>
+        <td>Kapıda ödeme, iyzico, PayTR yapılandırması</td>
+        <td>Test anahtarıyla canlıya çıkmayın</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ══════════════ 4 · FİYATLANDIRMA & BAKIM ══════════════ -->
+
+<section id="rates">
+  <div class="chapter">
+    <div class="num">BÖLÜM 4</div>
+    <h2>Fiyatlandırma ve Bakım</h2>
+    <p>Ne kadar alacağınız ve aracın size ne kadara mal olduğu. İkisi aynı bölümde,
+    çünkü kâr ikisinin farkıdır.</p>
+  </div>
+
+  <h3>Tarifeler <span class="route">/service-rates</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Hizmet bazlı fiyatlandırma: mesafeye, ağırlığa, koli adedine göre ücret kuralları.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Tarife oluşturun ve hesaplama tipini seçin (sabit, mesafe, ağırlık, kademe).</li>
+    <li>Ek ücret kalemlerini ekleyin.</li>
+    <li>Hizmet bölgesine bağlayın; sipariş açılırken otomatik uygulanır.</li>
+  </ol>
+</section>
+
+<section id="freight">
+  <h3>Navlun Matrisi <span class="route">/freight-tariffs</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Karayolu taşımacılığının klasik fiyat tablosu: <b>şehir çifti × tonaj kademesi</b>.
+  "İstanbul–Ankara 10 tona kadar şu kadar" mantığı.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Kalkış ve varış şehrini seçin.</li>
+    <li>Tonaj kademelerini ve her kademenin ücretini girin.</li>
+    <li>Asgari ücreti belirleyin — kademe altındaki yükler buna düşer.</li>
+    <li>Teklif ve sipariş açarken tarife otomatik önerilir.</li>
+  </ol>
+</section>
+
+<section id="charges">
+  <h3>Ek Hizmet ve Yakıt Farkı <span class="route">/charges</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Navlunun dışında kalan ve çoğu firmada faturalanmayı unutulan kalemler: bekleme
+  (demuraj), hamaliye, ekstra durak, gece teslimi. Bir de motorin fiyatına endeksli
+  <b>yakıt farkı zammı</b>.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Ek hizmet kalemlerini tanımlayın ve birim ücretlerini girin.</li>
+    <li>Sefere ya da siparişe ek ücret ekleyin; faturaya satır olarak yansır.</li>
+    <li>Yakıt farkı için baz fiyat ve eşik oranı girin; motorin eşiği aşınca zam
+    hesaplanır.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Para buradan kaçar</span>
+    Bekleme süresi ölçülmediği veya faturalanmadığı için birçok firma yılda ciddi bir
+    tutarı bağışlar. Sözleşmedeki ücretsiz bekleme süresini girin ve
+    <a href="#delays">Gecikmeler</a> ekranıyla birlikte kullanın.
+  </div>
+</section>
+
+<section id="fuel">
+  <h3>Yakıt, Arıza ve Bakım</h3>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Ekran</th><th>Ne işe yarar</th><th>Nasıl kullanılır</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="route">/fuel-reports</span><br><b>Yakıt Raporları</b></td>
+        <td>Araç bazlı yakıt alımları ve tüketim</td>
+        <td>Alımı girin; litre/100 km sapması olan aracı yakalayın</td>
+      </tr>
+      <tr>
+        <td><span class="route">/issues</span><br><b>Arızalar</b></td>
+        <td>Sürücünün bildirdiği araç sorunları</td>
+        <td>Bildirimi bakıma dönüştürün; tekrar eden arıza kalıbı gösterir</td>
+      </tr>
+      <tr>
+        <td><span class="route">/maintenances</span><br><b>Bakım</b></td>
+        <td>Planlı bakım, onarım ve maliyeti</td>
+        <td>Kilometre bazlı plan kurun; süre değil <b>km</b> tetikler</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Bakım planını yalnız takvime bağlamak, çok çalışan aracı geç bakıma sokar. Km bazlı
+    eşik, filoyu gerçek kullanıma göre yönetir.
+  </div>
+</section>
+
+<section id="exceptions">
+  <h3>Sevkiyat İstisnaları <span class="route">/shipment-exceptions</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Hasar, eksik teslim, ret, kayıp. Tazminat talebi ve tahsilatının kaydı.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>İstisnayı bildirin: tür, açıklama, etkilenen miktar.</li>
+    <li>Sorumlu tarafı işaretleyin.</li>
+    <li><b>Kanıt ekleyin</b> — hasar fotoğrafı olmadan tazminat talebi karşı tarafta
+    dayanaksız kalır.</li>
+    <li>Tazminat tutarını girin ve sonuçlandırın.</li>
+  </ol>
+</section>
+
+<section id="reports-ops">
+  <h3>Operasyon Dökümü <span class="route">/reports</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Sefer, sipariş ve araç listelerini Excel veya PDF olarak dışa aktarır. Mali raporlarla
+  karıştırmayın — burası operasyon dökümüdür, mizan değil.</p>
+</section>
+
+<!-- ══════════════ 5 · FİNANS ══════════════ -->
+
+<section id="banking">
+  <div class="chapter">
+    <div class="num">BÖLÜM 5</div>
+    <h2>Finans</h2>
+    <p>Paranın hareket ettiği yer: banka, cari hesap, çek, tahsilat, döviz, taşerona
+    ödeme.</p>
+  </div>
+
+  <h3>Banka Ekstresi <span class="route">/ledger/banking</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Banka hesaplarınız ve ekstre içe aktarımı. Gelen para hangi faturayı kapatıyor,
+  giden para hangi hakedişi ödüyor — eşleştirme burada yapılır.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Banka hesabını tanımlayın (IBAN, para birimi, bağlı defter hesabı).</li>
+    <li>Bankadan aldığınız CSV ekstreyi yükleyin.</li>
+    <li>Sistem otomatik eşleştirmeyi dener: fatura numarası ve tutar tutuyorsa eşler.</li>
+    <li>Emin olunmayanları <b>öneri</b> olarak bırakır; siz onaylarsınız.</li>
+  </ol>
+  <div class="note ok">
+    <span class="label">Güvence</span>
+    İçe aktarım ve eşleştirme tek işlemdir. Ortada bir hata olursa ekstrenin tamamı geri
+    alınır — yarım kalmış içe aktarım diye bir şey yoktur. Bir satır muhasebeleşemezse
+    (örneğin dövizli hareketin kuru yoksa) yalnız o satır öneriye iner ve nedeni
+    raporlanır.
+  </div>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Aynı ekstreyi iki kez yüklerseniz satırlar çoğalmaz — parmak izi koruması mükerrer
+    satırları eler. Bu yüzden "hiçbir şey aktarılmadı" mesajı çoğu zaman hata değil,
+    korumadır.
+  </div>
+</section>
+
+<section id="current">
+  <h3>Cari Hesaplar <span class="route">/ledger/current-accounts</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Her müşteri ve tedarikçinin borç/alacak ekstresi, yürüyen bakiyesiyle. "Bu firma bize
+  ne kadar borçlu" sorusunun tek cevabı.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Cariyi seçin ve tarih aralığını verin.</li>
+    <li>Ekstreyi inceleyin; her satır bir faturaya, tahsilata ya da mahsuba işaret eder.</li>
+    <li>PDF çıktısını alıp müşteriye gönderin.</li>
+  </ol>
+</section>
+
+<section id="credit">
+  <h3>Cari Risk <span class="route">/credit</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Müşteri bazlı kredi limiti ve risk durumu. Limit aşıldığında yeni sipariş otomatik
+  bloke olur.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Müşteriye kredi limiti ve vade tanımlayın.</li>
+    <li>Risk göstergesini izleyin: kullanılan limit, vadesi geçmiş alacak.</li>
+    <li>Bloke kalkması için tahsilat girin ya da limiti bilinçli olarak yükseltin.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Limiti yükseltmeden önce</span>
+    Blokajı kaldırmak kolaydır, tahsil etmek zor. Limit yükseltme kararını satışla değil,
+    finansla birlikte verin.
+  </div>
+</section>
+
+<section id="instruments">
+  <h3>Çek ve Senet <span class="route">/ledger/instruments</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Portföydeki çek ve senetler; vade takibi, tahsil, ciro ve karşılıksız kaydı.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Çeki girin: keşideci, tutar, vade, banka.</li>
+    <li>Vadesi gelenleri tahsile verin; tahsil olunca işaretleyin.</li>
+    <li>Karşılıksız çıkarsa kaydı öyle işaretleyin — şüpheli alacak süreci buradan başlar.</li>
+  </ol>
+</section>
+
+<section id="reconciliation">
+  <h3>Mutabakat ve Ba/Bs <span class="route">/ledger/reconciliation</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Cari mutabakat: karşı tarafa "bizim kayıtlarımızda şu kadar görünüyor, sizde de öyle
+  mi" diye sorma. Bir de dönem Ba/Bs bildirimi.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Dönemi ve cariyi seçip mutabakat talebi oluşturun.</li>
+    <li><b>Gönder</b> ile karşı tarafa jetonlu bir bağlantı iletin — oturum açmadan
+    yanıtlayabilir.</li>
+    <li>PDF ikonundan <b>mutabakat mektubunu</b> indirip e-postayla da gönderebilirsiniz.</li>
+    <li>Ba/Bs sekmesinden dönemin bildirim listesini üretin.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Neden mektupta jeton yok</span>
+    Yanıt bağlantısındaki jeton, karşı tarafın kimliği yerine geçer. PDF e-postalarda
+    dolaşacağı için jeton belgeye gömülmez; bağlantı ayrı gönderilir.
+  </div>
+</section>
+
+<section id="fx">
+  <h3>Döviz ve Kur Farkı <span class="route">/ledger/fx</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>TCMB kurlarının çekilmesi, dövizli kayıtların değerlemesi ve dönem sonu kur farkı
+  hesaplaması.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li><b>TCMB'den çek</b> ile günün bültenini alın (hafta sonu/tatilde son bültene düşer).</li>
+    <li>Dönem sonunda değerleme önizlemesi alın.</li>
+    <li>Doğruysa kur farkı kaydını deftere <b>işleyin</b>.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Kur yoksa kayıt durur</span>
+    Dövizli bir kayıt için o günün kuru bulunamazsa sistem işlemi durdurur. Bu bilinçli:
+    uydurma kurla yazılan kayıt sessizce yanlış bir mizan üretir ve hatası aylar sonra
+    ortaya çıkar.
+  </div>
+</section>
+
+<section id="settlements">
+  <h3>Taşıyıcı Hakedişleri <span class="route">/carrier-settlements</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Taşerona yaptırdığınız seferlerin hakedişi: ne kadar ödenecek, onay ve ödeme takibi.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Dönemi ve taşıyıcıyı seçin; sistem seferleri toplar.</li>
+    <li>Hakediş satırlarını kontrol edin, kesintileri girin.</li>
+    <li>Onaylayın ve ödemeyi işleyin.</li>
+  </ol>
+</section>
+
+<!-- ══════════════ 6 · MUHASEBE ══════════════ -->
+
+<section id="invoices">
+  <div class="chapter">
+    <div class="num">BÖLÜM 6</div>
+    <h2>Muhasebe</h2>
+    <p>Tekdüzen Hesap Planı üzerine kurulu çift taraflı defter. Buradaki her kayıt mizana,
+    bilançoya ve beyannameye gider.</p>
+  </div>
+
+  <h3>Faturalar <span class="route">/ledger/invoices</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Satış faturaları, tahsilat takibi ve e-Fatura/e-Arşiv gönderimi.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Fatura oluşturun: müşteri, tarih, vade, kalemler ve KDV oranı.</li>
+    <li>Tevkifat varsa oranını seçin (2/10, 5/10 gibi) — KDV beyanını doğrudan etkiler.</li>
+    <li>Kesin; belge numarası GİB biçiminde otomatik verilir.</li>
+    <li>e-Fatura mükellefi bir alıcıysa gönderin; değilse e-Arşiv olarak düzenlenir.</li>
+    <li>Tahsilat geldiğinde <a href="#banking">Banka Ekstresi</a> üzerinden eşleştirin.</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Tevkifat sonradan değişmez</span>
+    Deftere işlenmiş faturada tevkifat oranı değiştirilemez. Verilmiş beyanla defteri
+    çelişkiye düşürür.
+  </div>
+</section>
+
+<section id="despatch">
+  <h3>İrsaliyeler <span class="route">/despatch-advices</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>e-İrsaliye düzenleme ve GİB'e gönderme. Malın yolculuğunun resmî belgesi.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Sefer ya da siparişten irsaliye oluşturun.</li>
+    <li>Araç plakası ve sürücü bilgilerini kontrol edin — çekici ve dorse ayrı aşama
+    olarak yazılır.</li>
+    <li>Gönderin ve durumunu izleyin.</li>
+  </ol>
+</section>
+
+<section id="expenses">
+  <h3>Masraf Fişi ve Avans <span class="route">/expenses</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Sefer dışı giderler, onay akışı ve sürücüye verilen yol avansının mahsubu.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Fiş oluşturun ve kalemleri girin (kategori, tutar, KDV, belge no).</li>
+    <li>Satırı genişletip her kalemin <b>fişini</b> yükleyin.</li>
+    <li>Onaya gönderin; onaylandığında muhasebeleşir.</li>
+    <li>Avans verdiyseniz mahsubunu yapın; harcanmayan kısım nakden geri alınır.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Neden kalem düzeyinde fiş</span>
+    Bir masraf fişinde hem yakıt hem köprü olabilir; her birinin kendi belgesi vardır.
+    Fişi kalem düzeyinde tutmak, indirilecek KDV'nin dayanağını da kalem düzeyinde tutar.
+  </div>
+</section>
+
+<section id="assets">
+  <h3>Sabit Kıymet <span class="route">/ledger/assets</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Demirbaş defteri, amortisman tahakkuku ve elden çıkarma.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Kıymeti kaydedin: alış tarihi, tutar, faydalı ömür, amortisman yöntemi.</li>
+    <li>Dönem sonunda amortismanı <b>önizleyin</b>, sonra <b>işleyin</b>.</li>
+    <li>Satış ya da hurdaya ayırma varsa elden çıkarma kaydı girin.</li>
+  </ol>
+</section>
+
+<section id="accounts">
+  <h3>Hesap Planı <span class="route">/ledger/accounts</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Tekdüzen Hesap Planı ve yevmiye defteri. Her kaydın nereye düştüğünü buradan
+  görürsünüz.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Hesap listesini gözden geçirin; eksik alt hesap varsa ekleyin.</li>
+    <li>Yevmiye sekmesinden kayıtları tarih ve hesaba göre süzün.</li>
+    <li>Bir kaydın kaynağına (fatura, bordro, ekstre) oradan ulaşın.</li>
+  </ol>
+</section>
+
+<section id="periods">
+  <h3>Dönem ve Kapanış <span class="route">/ledger/periods</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Ay ve yıl kapanışı. Beyanname verildikten sonra dönemi kilitler; yıl sonunda
+  gelir-gider hesaplarını kapatır.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Ayı kapatmadan önce mizanı kontrol edin.</li>
+    <li>Dönemi <b>kilitleyin</b>; artık o aya kayıt atılamaz.</li>
+    <li>Yıl sonunda kapanış fişlerini <b>önizleyin</b>, sonra işleyin (690/691/692).</li>
+  </ol>
+  <div class="note stop">
+    <span class="label">Kilitten sonra</span>
+    Kilitli döneme kayıt atılamaz. Düzeltmeyi <b>cari döneme ters kayıtla</b> yapın.
+    Dönemi yeniden açmak mümkündür ama beyanla defteri ayırma riski taşır.
+  </div>
+</section>
+
+<section id="tax">
+  <h3>KDV ve Şüpheli Alacak <span class="route">/ledger/tax</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Ay sonu KDV mahsuplaştırması (191 indirilecek ↔ 391 hesaplanan), devreden KDV ve
+  şüpheli alacak karşılığı.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Dönemi seçip KDV mahsubunu <b>önizleyin</b>: ödenecek mi, devreden mi.</li>
+    <li>Doğruysa mahsubu işleyin.</li>
+    <li>Tahsil edilemeyen alacaklar için şüpheli alacak karşılığı ayırın (128/129).</li>
+  </ol>
+</section>
+
+<section id="fin-reports">
+  <h3>Mali Raporlar <span class="route">/ledger/reports</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Mizan, bilanço, gelir tablosu ve alacak yaşlandırma.</p>
+  <div class="note">
+    <span class="label">Dövizli kayıtlar</span>
+    Raporlar her zaman <b>yerel para</b> üzerinden toplanır. Dövizli bir fatura, kaydın
+    günündeki kurla TL'ye çevrilmiş hâliyle mizana girer — döviz tutarını TL ile toplamak
+    mizanı anlamsız kılardı.
+  </div>
+</section>
+
+<section id="profit">
+  <h3>Sefer Kârlılığı <span class="route">/profitability</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Güzergâh bazlı kâr/zarar, standart maliyetle karşılaştırma ve sefer masrafları.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li><b>Dönem özeti</b> sekmesinde güzergâhları marja göre sıralı görün — en düşük
+    marj başta.</li>
+    <li><b>Standart maliyet</b> sekmesinde bir seferin ne kadar tutması gerektiğini
+    tanımlayın; gerçekleşenle farkı "bu sefer neden pahalıya patladı" sorusunu cevaplar.</li>
+    <li><b>Sefer masrafları</b> sekmesinde seferi seçip köprü, harcırah, otopark
+    kalemlerini görün ve her birinin <b>fişini</b> ekleyin.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    Fişi sisteme girilmeyen masraf hiçbir sefere yazılamaz. Sefer kârlı görünür, kasa
+    açık verir.
+  </div>
+</section>
+
+<!-- ══════════════ 7 · YÖNETİCİ ══════════════ -->
+
+<section id="users">
+  <div class="chapter">
+    <div class="num">BÖLÜM 7</div>
+    <h2>Yönetici ve Geliştirici</h2>
+    <p>Kimin neye erişebildiği, kimin ne yaptığı ve dış sistemlerle bağlantı.</p>
+  </div>
+
+  <h3>Kullanıcılar <span class="route">/iam/users</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Şirketinizdeki kişiler, rolleri ve erişim durumları.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li><b>Kullanıcı davet et</b> → e-posta ve departman rolü.</li>
+    <li>Davet edilen kişi bağlantıdan girip <b>kendi parolasını</b> belirler.</li>
+    <li>Rolü satır içindeki açılır listeden değiştirin — anında geçerli olur.</li>
+    <li>İşten ayrılanı <b>pasife alın</b> ya da şirketten <b>çıkarın</b>.</li>
+  </ol>
+  <div class="note ok">
+    <span class="label">Parola güvenliği</span>
+    Yönetici hiçbir aşamada parola belirlemez ve göremez. Bu bilinçli: parolayı bilen tek
+    kişi sahibi olmalıdır.
+  </div>
+  <div class="note">
+    <span class="label">Koruma</span>
+    Kendinizi şirketten çıkaramaz ve pasife alamazsınız; şirketteki <b>son sahip</b>
+    rolden düşürülemez. İkisi de sistemin kilitlenmesini önler.
+  </div>
+  <div class="note">
+    <span class="label">Çıkarmak silmek değildir</span>
+    Kullanıcıyı çıkarmak hesabı silmez, yalnız bu şirketteki üyeliğini kaldırır. Geçmiş
+    kayıtlardaki "kim yaptı" izi korunur.
+  </div>
+</section>
+
+<section id="roles">
+  <h3>Roller ve İzinler <span class="route">/iam/roles</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Departman rolleri ve her rolün izin kümesi. Hazır 13 rol lojistik firmalarının
+  olağan departmanlarına göre kurulmuştur.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Rolü açın, <b>İzinleri düzenle</b> deyin.</li>
+    <li>İzinler servise göre gruplanmıştır (fleet-ops, ledger, hr…). Arama kutusuyla
+    filtreleyin, grup başlığındaki <b>Tümünü seç</b> ile toplu işaretleyin.</li>
+    <li>Kaydedin. Değişiklik o roldeki herkese uygulanır.</li>
+    <li>Kendi rolünüzü kurmak isterseniz <b>Rol oluştur</b> — kod adı, görünen ad, izinler.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Hazır roller de düzenlenebilir</span>
+    Her firmanın departman sınırı farklıdır; hazır kümeler yalnızca başlangıç noktasıdır.
+    Tek istisna <b>Sahip</b> rolüdür: tüm yetkileri taşımak zorundadır, çünkü sistemin
+    kurtarma yoludur. Daraltılmış yetki için yeni bir rol oluşturun.
+  </div>
+  <div class="note stop">
+    <span class="label">Silme kuralı</span>
+    Kullanıcıya atanmış bir rol silinemez — önce o kişilerin rolünü değiştirin. Hazır
+    roller de silinemez.
+  </div>
+</section>
+
+<section id="audit">
+  <h3>Denetim İzi <span class="route">/iam/audit</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Kim, ne zaman, neyi değiştirdi. Eski ve yeni değerleriyle.</p>
+  <h4>Nasıl kullanılır</h4>
+  <ol>
+    <li>Kullanıcı, tarih ya da kayıt türüne göre süzün.</li>
+    <li>Satırı açıp değişen alanları görün.</li>
+  </ol>
+  <div class="note">
+    <span class="label">Ne zaman bakılır</span>
+    "Bu fatura neden değişmiş", "bu limiti kim yükseltmiş" sorularının tek güvenilir
+    cevabı buradadır. Özel nitelikli belge indirmeleri de bu ize yazılır.
+  </div>
+</section>
+
+<section id="notifications">
+  <h3>Bildirim Merkezi <span class="route">/notifications</span></h3>
+  <h4>Ne işe yarar</h4>
+  <p>Gönderilen SMS ve e-postaların geçmişi, mesaj şablonları ve kanal tercihleri.</p>
+  <div class="note">
+    <span class="label">Dikkat</span>
+    SMS gönderimi varsayılan olarak <b>kapalıdır</b>. Sağlayıcı bilgileri girilene kadar
+    mesaj hazırlanır ama gönderilmez — geliştirmede SMS kredisi harcanmaz.
+  </div>
+</section>
+
+<section id="devtools">
+  <h3>API Anahtarları ve Webhook'lar</h3>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Ekran</th><th>Ne işe yarar</th><th>Dikkat</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><span class="route">/developer/api-keys</span><br><b>API Anahtarları</b></td>
+        <td>Dış sistemlerin (ERP, müşteri portalı) erişimi için makine anahtarı</td>
+        <td>Anahtar bir kez gösterilir; kaybederseniz yenisini üretin. Sızan anahtarı
+        hemen iptal edin.</td>
+      </tr>
+      <tr>
+        <td><span class="route">/developer/webhooks</span><br><b>Webhook'lar</b></td>
+        <td>Olay olduğunda sizin sisteminize imzalı bildirim gönderir</td>
+        <td>Uç noktanız imzayı doğrulamalı; doğrulamayan uç, sahte bildirime açıktır.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<!-- ══════════════ EKLER ══════════════ -->
+
+<section id="ek-roller">
+  <div class="chapter">
+    <div class="num">EK A</div>
+    <h2>Rol yetki tablosu</h2>
+    <p>Hazır 13 rolün kapsamı. İzin kümeleri <a href="#roles">Roller ve İzinler</a>
+    ekranından değiştirilebilir.</p>
+  </div>
+
+  <div class="tablewrap">
+  <table>
+    <thead>
+      <tr><th>Rol</th><th>Kapsam</th><th class="num">İzin</th><th>Erişemediği</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>Sahip</b></td><td>Her şey</td><td class="num">tümü</td><td>—</td></tr>
+      <tr><td><b>Yönetici</b></td><td>Operasyon, mali işler, kullanıcı ve rol yönetimi</td><td class="num">33</td><td>Faturalandırma/abonelik</td></tr>
+      <tr><td><b>Sevkiyat (Trafik)</b></td><td>Sipariş, sefer, araç, sürücü, dispatch, gecikme</td><td class="num">61</td><td>Defter, bordro, kullanıcı yönetimi</td></tr>
+      <tr><td><b>Muhasebe</b></td><td>Defter, fatura, tahsilat, bordro, mali rapor</td><td class="num">19</td><td>Sefer planlama ve dispatch</td></tr>
+      <tr><td><b>Satış</b></td><td>Teklif, tarife, navlun matrisi, müşteri</td><td class="num">18</td><td>Defter kaydı, bordro</td></tr>
+      <tr><td><b>Çağrı Merkezi</b></td><td>Sipariş kaydı, takip, müşteri bildirimi</td><td class="num">24</td><td>Defter, bordro, maliyet, kullanıcı</td></tr>
+      <tr><td><b>Depo</b></td><td>Stok, mal kabul, sayım, koli okutma</td><td class="num">11</td><td>Defter, fiyat</td></tr>
+      <tr><td><b>Satın Alma</b></td><td>Tedarikçi, satın alma siparişi, mal kabul</td><td class="num">13</td><td>Satış tarafı, bordro</td></tr>
+      <tr><td><b>İnsan Kaynakları</b></td><td>Personel, izin, bordro</td><td class="num">9</td><td>Operasyon, defter</td></tr>
+      <tr><td><b>Filo ve Bakım</b></td><td>Araç, bakım planı, telematik, araç belgesi</td><td class="num">16</td><td>Defter, bordro, müşteri</td></tr>
+      <tr><td><b>Mevzuat ve Uyum</b></td><td>U-ETDS, AETR, belge takibi, e-İrsaliye</td><td class="num">14</td><td>Defter, bordro</td></tr>
+      <tr><td><b>Sürücü</b></td><td>Kendi görevleri, koli okutma, istisna bildirimi</td><td class="num">9</td><td>Defter, bordro, müşteri listesi</td></tr>
+      <tr><td><b>Üye</b></td><td>Temel görüntüleme</td><td class="num">4</td><td>Hemen her şey</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="ek-sozluk">
+  <div class="chapter">
+    <div class="num">EK B</div>
+    <h2>Sözlük</h2>
+    <p>Uygulamada geçen ve ilk kez görüldüğünde takılabilecek terimler.</p>
+  </div>
+
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Terim</th><th>Anlamı</th></tr></thead>
+    <tbody>
+      <tr><td><b>Manifest / Sefer</b></td><td>Bir aracın bir yolculukta yapacağı işin tamamı</td></tr>
+      <tr><td><b>Payload / Yük</b></td><td>Siparişin fiziksel içeriği — koli, ağırlık, hacim</td></tr>
+      <tr><td><b>POD</b></td><td>Proof of Delivery — teslim kanıtı (imza, fotoğraf)</td></tr>
+      <tr><td><b>Demuraj</b></td><td>Ücretsiz bekleme süresi aşıldığında alınan bekleme ücreti</td></tr>
+      <tr><td><b>Parsiyel</b></td><td>Birden çok müşterinin yükünün aynı araçta taşınması</td></tr>
+      <tr><td><b>Konsolidasyon</b></td><td>Farklı siparişlerin tek sefere birleştirilmesi</td></tr>
+      <tr><td><b>U-ETDS</b></td><td>Ulaştırma Elektronik Takip ve Denetim Sistemi — zorunlu bakanlık bildirimi</td></tr>
+      <tr><td><b>AETR</b></td><td>Sürücü çalışma ve dinlenme sürelerini düzenleyen uluslararası anlaşma</td></tr>
+      <tr><td><b>SRC</b></td><td>Sürücü mesleki yeterlilik belgesi</td></tr>
+      <tr><td><b>ADR</b></td><td>Tehlikeli madde taşımacılığı uygunluk belgesi</td></tr>
+      <tr><td><b>Takograf</b></td><td>Sürücü sürelerini kaydeden cihaz; kalibrasyonu süreli belgedir</td></tr>
+      <tr><td><b>Tevkifat</b></td><td>KDV'nin bir kısmının alıcı tarafından sorumlu sıfatıyla beyan edilmesi</td></tr>
+      <tr><td><b>Mizan</b></td><td>Tüm hesapların borç/alacak toplamını gösteren kontrol listesi</td></tr>
+      <tr><td><b>Yevmiye</b></td><td>Kayıtların tarih sırasıyla tutulduğu ana defter</td></tr>
+      <tr><td><b>Ba/Bs</b></td><td>Belirli tutarın üzerindeki alım-satımların aylık bildirimi</td></tr>
+      <tr><td><b>Şüpheli alacak</b></td><td>Tahsili şüpheye düşen alacak için ayrılan karşılık (128/129)</td></tr>
+      <tr><td><b>Devreden KDV</b></td><td>İndirilecek KDV'nin hesaplanandan fazla olduğu durumda sonraki aya aktarılan tutar</td></tr>
+      <tr><td><b>Hakediş</b></td><td>Taşerona yaptırılan iş karşılığı ödenecek tutar</td></tr>
+      <tr><td><b>Geofence</b></td><td>Harita üzerinde çizilen sanal sınır; giriş/çıkış olay üretir</td></tr>
+      <tr><td><b>Kümülatif matrah</b></td><td>Yıl başından itibaren biriken gelir vergisi matrahı; vergi dilimini belirler</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="ek-dikkat">
+  <div class="chapter">
+    <div class="num">EK C</div>
+    <h2>Sık yapılan hatalar</h2>
+    <p>Yeni kullanıcıların en çok takıldığı ve en pahalıya patlayan noktalar.</p>
+  </div>
+
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Hata</th><th>Sonucu</th><th>Doğrusu</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Herkesi "Yönetici" yapmak</td>
+        <td>Çağrı merkezi bordroyu, depo defteri görür</td>
+        <td>Departman rolü atayın</td>
+      </tr>
+      <tr>
+        <td>Gecikmeyi kaydedip <b>sorumlusunu</b> yazmamak</td>
+        <td>Demuraj faturalanamaz</td>
+        <td>Sorumlu tarafı her zaman işaretleyin</td>
+      </tr>
+      <tr>
+        <td>Süresi dolmuş sözleşmeyle taşımaya devam</td>
+        <td>Eski fiyat, faturalanmayan bekleme</td>
+        <td>Yenileme uyarısını takip edin</td>
+      </tr>
+      <tr>
+        <td>Bordroyu önizlemeden üretmek</td>
+        <td>Geri alınamayan muhasebe kaydı</td>
+        <td>Önce <b>Önizle</b>, sonra <b>Üret</b></td>
+      </tr>
+      <tr>
+        <td>Dorseyi ayrı araç olarak tanımlamamak</td>
+        <td>Dorse muayenesi ve sıcaklık kaydı takip edilemez</td>
+        <td>Çekici ve dorse ayrı kayıt, eşlemeyle bağlanır</td>
+      </tr>
+      <tr>
+        <td>Masraf fişini sisteme girmemek</td>
+        <td>Sefer kârlı görünür, kasa açık verir</td>
+        <td>Kalem düzeyinde fiş yükleyin</td>
+      </tr>
+      <tr>
+        <td>Kredi limitini tahsilat beklemeden yükseltmek</td>
+        <td>Riskin büyümesi</td>
+        <td>Kararı finansla birlikte verin</td>
+      </tr>
+      <tr>
+        <td>Dönem kilidini keyfî açmak</td>
+        <td>Beyanla defter çelişir</td>
+        <td>Düzeltmeyi cari döneme ters kayıtla yapın</td>
+      </tr>
+      <tr>
+        <td>Belge taramalarını yüklememek</td>
+        <td>Denetimde ibraz edilecek şey yok</td>
+        <td>Belgeyi girerken taramasını da yükleyin</td>
+      </tr>
+      <tr>
+        <td>Hasar fotoğrafı olmadan tazminat talebi</td>
+        <td>Talep karşı tarafta dayanaksız kalır</td>
+        <td>İstisnaya kanıt ekleyin</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<footer>
+  Rota Kullanıcı Kılavuzu · v1.01 · Bu belge uygulamadaki menü yapısına birebir uyacak
+  şekilde hazırlanmıştır. Ekranlarda göremediğiniz bir bölüm varsa nedeni büyük olasılıkla
+  rol yetkinizdir.
+</footer>
+
+</main>
+</div>
+
+</body>
+</html>

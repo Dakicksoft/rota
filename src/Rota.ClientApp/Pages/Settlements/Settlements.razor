@@ -1,0 +1,276 @@
+@page "/carrier-settlements"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject CarrierSettlementService SettlementApi
+@inject VendorService Vendors
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Taşıyıcı Hakedişleri</PageTitle>
+
+<PageShell Title="Taşıyıcı Hakedişleri" Description="Taşerona dönem sonunda ödenecek tutar — sefer navlunu, ek hizmetler ve kesintiler">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PostAdd"
+        OnClick="@(() => _showDraft = !_showDraft)">Taslak Üret</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showDraft">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+                Dönemde tamamlanan seferlerin navlunu ve taşıyıcıya ait ek hizmet kalemleri
+                otomatik satır olur. Daha önce hakedişe girmiş kayıtlar atlanır.
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="Guid?" @bind-Value="_vendorId" Label="Taşıyıcı" Dense="true" Required="true">
+                        @foreach (var vendor in _vendors)
+                        {
+                            <MudSelectItem T="Guid?" Value="@vendor.Id">@vendor.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_from" Label="Dönem başı" /></MudItem>
+                <MudItem xs="6" sm="3"><MudDatePicker @bind-Date="_to" Label="Dönem sonu" /></MudItem>
+                <MudItem xs="12" sm="2" Class="d-flex align-end">
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" FullWidth="true"
+                               OnClick="BuildDraftAsync" Disabled="_busy">Üret</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudChipSet T="string" SelectedValue="@_statusFilter" SelectedValueChanged="FilterAsync"
+                SelectionMode="SelectionMode.SingleSelection" Class="mb-3">
+        <MudChip T="string" Value="@("")" Text="Tümü" />
+        @foreach (var (value, label, _) in Statuses)
+        {
+            <MudChip T="string" Value="@value" Text="@label" />
+        }
+    </MudChipSet>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">Bu filtrede hakediş yok.</MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Numara</MudTh><MudTh>Taşıyıcı</MudTh><MudTh>Dönem</MudTh>
+                <MudTh Style="text-align:right">Brüt</MudTh>
+                <MudTh Style="text-align:right">Kesinti</MudTh>
+                <MudTh Style="text-align:right">Net</MudTh>
+                <MudTh Style="text-align:right">Kalan</MudTh>
+                <MudTh>Durum</MudTh><MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Numara">
+                    <MudLink OnClick="@(() => ShowDetailAsync(context))"
+                             Class="app-mono">@context.Number</MudLink>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.LineCount satır
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Taşıyıcı">@context.VendorName</MudTd>
+                <MudTd DataLabel="Dönem">
+                    @context.PeriodStart.ToString("dd.MM") – @context.PeriodEnd.ToString("dd.MM.yyyy")
+                    @if (context.DueDate is { } due)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            vade @due.ToString("dd.MM.yyyy")
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Brüt" Style="text-align:right">@Money(context.Subtotal)</MudTd>
+                <MudTd DataLabel="Kesinti" Style="text-align:right">
+                    @(context.DeductionTotal > 0 ? "−" + Money(context.DeductionTotal) : "—")
+                </MudTd>
+                <MudTd DataLabel="Net" Style="text-align:right"><b>@Money(context.Total)</b></MudTd>
+                <MudTd DataLabel="Kalan" Style="text-align:right">
+                    @(context.Outstanding > 0 ? Money(context.Outstanding) : "—")
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">
+                        @StatusLabel(context.Status)
+                    </MudChip>
+                </MudTd>
+                <MudTd>
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <MudMenuItem Icon="@Icons.Material.Filled.Visibility"
+                                     OnClick="@(() => ShowDetailAsync(context))">Detay</MudMenuItem>
+
+                        @if (context.Status == "Draft")
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.CheckCircle"
+                                         OnClick="@(() => ApproveAsync(context))">Onayla</MudMenuItem>
+                        }
+                        @if (context.Status is "Approved" or "PartiallyPaid")
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Payments"
+                                         OnClick="@(() => PayAsync(context))">Ödeme işle</MudMenuItem>
+                        }
+                        @if (context.AmountPaid == 0 && context.Status != "Cancelled")
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Cancel"
+                                         OnClick="@(() => CancelAsync(context))">İptal et</MudMenuItem>
+                        }
+                    </MudMenu>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-3">
+            <MudStack Row Justify="Justify.SpaceBetween">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@_items.Count hakediş</MudText>
+                <MudText Typo="Typo.body2">
+                    Ödenmemiş toplam: <b>@Money(_items.Sum(s => s.Outstanding))</b>
+                </MudText>
+            </MudStack>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label, Color Color)[] Statuses =
+    [
+        ("Draft", "Taslak", Color.Default),
+        ("Approved", "Onaylandı", Color.Info),
+        ("PartiallyPaid", "Kısmi ödendi", Color.Warning),
+        ("Paid", "Ödendi", Color.Success),
+        ("Cancelled", "İptal", Color.Default),
+    ];
+
+    private List<SettlementDto> _items = new();
+    private List<VendorDto> _vendors = new();
+    private bool _loading = true, _busy, _showDraft;
+    private string _statusFilter = "";
+    private Guid? _vendorId;
+    private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
+    private DateTime? _to = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddDays(-1);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _vendors = (await Vendors.GetVendorsAsync())?.Items ?? new();
+        await LoadAsync();
+    }
+
+    private async Task FilterAsync(string status)
+    {
+        _statusFilter = status ?? "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = (await SettlementApi.GetSettlementsAsync(
+                status: string.IsNullOrEmpty(_statusFilter) ? null : _statusFilter))?.Items ?? new();
+        }
+        catch { Snackbar.Add("Hakedişler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task BuildDraftAsync()
+    {
+        if (_vendorId is null) { Snackbar.Add("Taşıyıcı seçin.", Severity.Warning); return; }
+        if (_from is null || _to is null) { Snackbar.Add("Dönem seçin.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            var (ok, error, _) = await SettlementApi.BuildDraftAsync(
+                _vendorId.Value, DateOnly.FromDateTime(_from.Value), DateOnly.FromDateTime(_to.Value));
+
+            if (ok)
+            {
+                Snackbar.Add("Hakediş taslağı üretildi.", Severity.Success);
+                _showDraft = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add(error!, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ShowDetailAsync(SettlementDto settlement)
+    {
+        var parameters = new DialogParameters<SettlementDetailDialog>
+        {
+            { x => x.SettlementId, settlement.Id },
+        };
+
+        await DialogService.ShowAsync<SettlementDetailDialog>(
+            $"{settlement.Number} — {settlement.VendorName}", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+
+        await LoadAsync();
+    }
+
+    private async Task ApproveAsync(SettlementDto settlement)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Hakedişi onayla",
+            $"{settlement.Number} onaylanacak: {Money(settlement.Total)} gider tahakkuk edecek "
+            + "(740 Hizmet Maliyeti borç / 320 Satıcılar alacak). Satırlar kilitlenir.",
+            yesText: "Onayla", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var (ok, error) = await SettlementApi.ApproveAsync(settlement.Id);
+        if (ok) { Snackbar.Add("Hakediş onaylandı, gider tahakkuk etti.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    private async Task PayAsync(SettlementDto settlement)
+    {
+        var parameters = new DialogParameters<SettlementPaymentDialog>
+        {
+            { x => x.Outstanding, settlement.Outstanding },
+        };
+
+        var dialog = await DialogService.ShowAsync<SettlementPaymentDialog>(
+            $"{settlement.Number} — ödeme", parameters);
+
+        if (await dialog.Result is not { Canceled: false, Data: SettlementPaymentDialog.Result r }) return;
+
+        var (ok, error) = await SettlementApi.PayAsync(
+            settlement.Id, (long)Math.Round(r.Amount * 100), r.FromBank, r.Reference);
+
+        if (ok) { Snackbar.Add("Ödeme işlendi.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    private async Task CancelAsync(SettlementDto settlement)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Hakedişi iptal et",
+            settlement.Status == "Draft"
+                ? $"{settlement.Number} iptal edilecek."
+                : $"{settlement.Number} iptal edilecek ve tahakkuk eden gider ters kayıtla nötrlenecek.",
+            yesText: "İptal et", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var (ok, error) = await SettlementApi.CancelAsync(settlement.Id);
+        if (ok) { Snackbar.Add("Hakediş iptal edildi.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string StatusLabel(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status).Label ?? status;
+
+    private static Color StatusColor(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status) is { Label: not null } m ? m.Color : Color.Default;
+}

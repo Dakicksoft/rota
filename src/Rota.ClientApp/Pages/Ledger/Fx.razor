@@ -1,0 +1,354 @@
+@page "/ledger/fx"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject FxClientService FxApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Döviz ve Kur Farkı</PageTitle>
+
+<PageShell Title="Döviz ve Kur Farkı" Description="Döviz faturası kesildiği kurla deftere girer; tahsil edildiği gün kur başkadır. Aradaki fark uydurma bir düzeltme değil, ayrı bir gelir ya da giderdir — 646 Kambiyo Kârları veya 656 Kambiyo Zararları.">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Kur tablosu">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy"
+                           StartIcon="@Icons.Material.Filled.CloudDownload" OnClick="SyncAsync">
+                    TCMB'den çek
+                </MudButton>
+                <MudSelect T="string" Value="_currencyFilter" ValueChanged="OnCurrencyChangedAsync"
+                           Label="Para birimi" Dense="true" Variant="Variant.Outlined"
+                           Style="max-width:180px">
+                    <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+                    @foreach (var iso in Common)
+                    {
+                        <MudSelectItem T="string" Value="@iso">@iso</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSpacer />
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Edit"
+                           OnClick="@(() => _showRateForm = !_showRateForm)">
+                    Elle kur gir
+                </MudButton>
+            </MudStack>
+
+            @if (_showRateForm)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Sözleşmede sabitlenmiş kur da buraya girilir; TCMB çekimi elle girilen
+                        kuru ezmez, farklı kaynak olarak işaretlenir.
+                    </MudText>
+                    <MudGrid Class="mt-1">
+                        <MudItem xs="6" md="2">
+                            <MudTextField @bind-Value="_newCurrency" Label="Para birimi" Dense="true"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <MudDatePicker @bind-Date="_newDate" Label="Tarih" Variant="Variant.Outlined"
+                                           Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="2">
+                            <MudNumericField @bind-Value="_newBuying" Label="Döviz alış" Dense="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" Format="F4" />
+                        </MudItem>
+                        <MudItem xs="6" md="2">
+                            <MudNumericField @bind-Value="_newSelling" Label="Döviz satış" Dense="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" Format="F4" />
+                        </MudItem>
+                        <MudItem xs="6" md="1">
+                            <MudNumericField @bind-Value="_newUnit" Label="Birim" Dense="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="2" Class="d-flex align-center">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
+                                       OnClick="SaveRateAsync">
+                                Kaydet
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            }
+
+            @if (_rates is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_rates.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Kur tablosu boş. "TCMB'den çek" ile günlük bülteni indirin — döviz faturası
+                    kur olmadan deftere işlenmez.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_rates" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh>Para birimi</MudTh>
+                        <MudTh Style="text-align:right">Döviz alış</MudTh>
+                        <MudTh Style="text-align:right">Döviz satış</MudTh>
+                        <MudTh Style="text-align:right">Efektif alış</MudTh>
+                        <MudTh>Kaynak</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Tarih">@context.RateDate.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd DataLabel="Para birimi">
+                            @context.Currency
+                            @if (context.Unit != 1)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @context.Unit birim
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:right">@Rate(context.ForexBuying)</MudTd>
+                        <MudTd Style="text-align:right">@Rate(context.ForexSelling)</MudTd>
+                        <MudTd Style="text-align:right">@Rate(context.BanknoteBuying)</MudTd>
+                        <MudTd DataLabel="Kaynak">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@(context.Source == "tcmb" ? Color.Default : Color.Info)">
+                                @(context.Source == "tcmb" ? $"TCMB {context.BulletinNo}" : "Elle")
+                            </MudChip>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Dönem sonu değerleme">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Açık döviz alacak ve borçları seçilen günün TCMB döviz alış kuruyla yeniden
+                değerler (VUK 280). Önce hesaplanır, muhasebeleştirme ayrı bir adımdır.
+            </MudText>
+
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudDatePicker @bind-Date="_asOf" Label="Değerleme tarihi" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Style="max-width:220px" />
+                <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="PreviewAsync">
+                    Hesapla
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(_busy || _revaluation is null || _revaluation.Lines.Count == 0)"
+                           OnClick="PostAsync">
+                    Muhasebeleştir
+                </MudButton>
+            </MudStack>
+
+            @if (_revaluation is { } revaluation)
+            {
+                <MudGrid Class="mb-3">
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="Kambiyo kârı (646)" Value="@Money(revaluation.TotalGain)" ValueColor="Color.Success" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="Kambiyo zararı (656)" Value="@Money(revaluation.TotalLoss)" ValueColor="Color.Error" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="Net etki" Value="@Money(revaluation.Net)" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <StatCard Value="@revaluation.Lines.Count">
+                            <LabelContent>
+                                Açık belge@(revaluation.Posted > 0 ? $" · {revaluation.Posted} yazıldı" : "")
+                            </LabelContent>
+                        </StatCard>
+                    </MudItem>
+                </MudGrid>
+
+                @if (revaluation.Skipped.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                        Kuru olmadığı için atlanan belgeler:
+                        <div class="mt-1">@string.Join(" ", revaluation.Skipped)</div>
+                    </MudAlert>
+                }
+
+                @if (revaluation.Lines.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Bu tarihte değerlenecek açık döviz belgesi yok.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudTable Breakpoint="Breakpoint.Md" Items="revaluation.Lines" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                        <HeaderContent>
+                            <MudTh>Belge</MudTh>
+                            <MudTh>Cari</MudTh>
+                            <MudTh Style="text-align:right">Açık tutar</MudTh>
+                            <MudTh Style="text-align:right">Kayıt kuru</MudTh>
+                            <MudTh Style="text-align:right">Değerleme kuru</MudTh>
+                            <MudTh Style="text-align:right">Fark</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Belge">
+                                @context.DocumentNo
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    @(context.DocumentType == "invoice" ? "Alacak" : "Borç")
+                                </MudText>
+                            </MudTd>
+                            <MudTd DataLabel="Cari">@context.PartyName</MudTd>
+                            <MudTd Style="text-align:right">
+                                @((context.OpenAmount / 100m).ToString("N2")) @context.Currency
+                            </MudTd>
+                            <MudTd Style="text-align:right">@context.BookedRate.ToString("N4")</MudTd>
+                            <MudTd Style="text-align:right">@context.ValuationRate.ToString("N4")</MudTd>
+                            <MudTd Style="text-align:right">
+                                <MudText Color="@(context.IsGain ? Color.Success : Color.Error)">
+                                    @(context.IsGain ? "+" : "−")@Money(context.DifferenceBase)
+                                </MudText>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly string[] Common = ["USD", "EUR", "GBP", "CHF"];
+
+    private List<ExchangeRateDto>? _rates;
+    private RevaluationDto? _revaluation;
+
+    private string _currencyFilter = "";
+    private bool _busy;
+
+    private bool _showRateForm;
+    private string _newCurrency = "USD";
+    private DateTime? _newDate = DateTime.Today;
+    private decimal _newBuying;
+    private decimal? _newSelling;
+    private int _newUnit = 1;
+
+    private DateTime? _asOf = DateTime.Today;
+
+    protected override async Task OnInitializedAsync() => await LoadRatesAsync();
+
+    private async Task LoadRatesAsync()
+    {
+        _rates = null;
+        _rates = await FxApi.GetRatesAsync(
+            currency: string.IsNullOrWhiteSpace(_currencyFilter) ? null : _currencyFilter) ?? [];
+    }
+
+    private async Task OnCurrencyChangedAsync(string value)
+    {
+        _currencyFilter = value;
+        await LoadRatesAsync();
+    }
+
+    private async Task SyncAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await FxApi.SyncAsync();
+
+            if (result is null || !result.Success)
+            {
+                Snackbar.Add(result?.Error ?? "TCMB bülteni alınamadı.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(
+                $"{result.RateDate:dd.MM.yyyy} bülteni: {result.Imported} yeni, {result.Updated} güncel kur.",
+                Severity.Success);
+
+            await LoadRatesAsync();
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SaveRateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newCurrency) || _newDate is null || _newBuying <= 0)
+        {
+            Snackbar.Add("Para birimi, tarih ve döviz alış kuru zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var date = DateOnly.FromDateTime(_newDate.Value);
+
+        if (!await FxApi.UpsertRateAsync(_newCurrency, date, _newBuying, _newSelling, _newUnit))
+        {
+            Snackbar.Add("Kur kaydedilemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Kur kaydedildi.", Severity.Success);
+        _showRateForm = false;
+        await LoadRatesAsync();
+    }
+
+    private async Task PreviewAsync()
+    {
+        _busy = true;
+        try
+        {
+            _revaluation = await FxApi.PreviewRevaluationAsync(AsOfDate());
+
+            if (_revaluation is null) Snackbar.Add("Değerleme hesaplanamadı.", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PostAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Dönem sonu değerleme",
+            Message = "Kur farkları 646/656 hesaplarına yazılacak. Kayıt geri alınmaz, "
+                      + "düzeltme ters kayıtla yapılır. Devam edilsin mi?",
+            YesText = "Muhasebeleştir",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var result = await FxApi.PostRevaluationAsync(AsOfDate());
+
+            if (result is null)
+            {
+                Snackbar.Add("Değerleme yazılamadı.", Severity.Error);
+                return;
+            }
+
+            _revaluation = result;
+            Snackbar.Add($"{result.Posted} belge değerlendi.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private DateOnly? AsOfDate() => _asOf is { } value ? DateOnly.FromDateTime(value) : null;
+
+    private static string Rate(decimal? value) => value is { } rate ? rate.ToString("N4") : "—";
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

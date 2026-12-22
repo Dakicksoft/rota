@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Giriş ekranı. Koyu lacivert zemin: uygulamanın açılış ekranıyla aynı renk, yani
+    açılıştan girişe geçiş bir kesme değil devam gibi görünüyor.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Rota.Mobile.Controls"
+             x:Class="Rota.Mobile.Pages.LoginPage"
+             Shell.NavBarIsVisible="False"
+             BackgroundColor="{StaticResource PrimaryDark}"
+             Title="Giriş">
+
+    <ScrollView>
+        <!-- FormColumn: iPad'de yatay dolgusu kod arkasından büyütülüyor (WideScreen), böylece
+             form ekranın tamamına yayılmak yerine ortada bir sütunda kalıyor. Tam genişlikte bir
+             giriş formu, tablete uyarlanmış bir uygulamadan çok gerilmiş bir telefon gibi duruyor. -->
+        <Grid x:Name="FormColumn" RowDefinitions="*,Auto,*" Padding="24,40">
+
+            <VerticalStackLayout Grid.Row="1" Spacing="28">
+
+                <!-- ── Marka ──────────────────────────────────────────── -->
+                <VerticalStackLayout Spacing="16" HorizontalOptions="Center">
+                    <!-- Rota çizgisi çizilip varış noktası beliriyor; markanın webdeki
+                         hareketli işaretinin birebir karşılığı. -->
+                    <controls:RouteMark HeightRequest="84" WidthRequest="84"
+                                        StrokeColor="{StaticResource Accent}"
+                                        DotColor="#EAF2FB"
+                                        HorizontalOptions="Center"
+                                        SemanticProperties.Description="Rota" />
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Rota Sürücü"
+                               FontFamily="GeistSemibold" FontSize="30"
+                               TextColor="{StaticResource White}"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="Günün işleri, tek ekranda."
+                               FontSize="15" TextColor="{StaticResource SecondaryLight}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+                <!-- ── Hata ───────────────────────────────────────────── -->
+                <!-- Hata formun içinde ve kalıcı: kullanıcı yeniden yazarken de görmeli. -->
+                <Border x:Name="ErrorPanel" IsVisible="False"
+                        BackgroundColor="{StaticResource Error}"
+                        Stroke="Transparent" Padding="14"
+                        StrokeShape="RoundRectangle 12">
+                    <Label x:Name="ErrorLabel" TextColor="{StaticResource White}" FontSize="14" />
+                </Border>
+
+                <!-- ── Form ───────────────────────────────────────────── -->
+                <!--
+                    Alanlar iOS'un dolgulu form alanı kalıbında: kenarlık yok, yalnızca
+                    zeminden bir ton açık dolgu ve yuvarlatılmış köşe. Etiket alanın
+                    üstünde ayrı bir satır değil, alanın içinde ipucu olarak duruyor —
+                    ekran okuyucular için anlamsal açıklama ayrıca veriliyor.
+
+                    Odaklanınca amber kenarlık beliriyor: güneş altında, araç içinde
+                    hangi alanda olunduğu yalnızca imleçten anlaşılmıyor.
+                -->
+                <VerticalStackLayout Spacing="14">
+
+                    <Border x:Name="EmailField" Style="{StaticResource NativeField}">
+                        <Entry x:Name="EmailEntry"
+                               Placeholder="E-posta"
+                               Keyboard="Email"
+                               ReturnType="Next"
+                               ClearButtonVisibility="WhileEditing"
+                               TextColor="{StaticResource White}"
+                               PlaceholderColor="#8FA6C2"
+                               SemanticProperties.Description="E-posta adresiniz"
+                               Focused="OnFieldFocused"
+                               Unfocused="OnFieldUnfocused"
+                               Completed="OnEmailCompleted" />
+                    </Border>
+
+                    <Border x:Name="PasswordField" Style="{StaticResource NativeField}">
+                        <Entry x:Name="PasswordEntry"
+                               Placeholder="Parola"
+                               IsPassword="True"
+                               ReturnType="Go"
+                               ClearButtonVisibility="WhileEditing"
+                               TextColor="{StaticResource White}"
+                               PlaceholderColor="#8FA6C2"
+                               SemanticProperties.Description="Parolanız"
+                               Focused="OnFieldFocused"
+                               Unfocused="OnFieldUnfocused"
+                               Completed="OnSignInClicked" />
+                    </Border>
+
+                    <Button x:Name="SignInButton" Text="Giriş yap"
+                            Style="{StaticResource PrimaryAction}"
+                            Margin="0,6,0,0"
+                            Clicked="OnSignInClicked" />
+
+                    <ActivityIndicator x:Name="Busy" IsVisible="False" IsRunning="False"
+                                       Color="{StaticResource Accent}" />
+                </VerticalStackLayout>
+
+                <Label Text="Hesabınız yöneticiniz tarafından açılır. Giriş bilgilerinizi bilmiyorsanız onunla görüşün."
+                       Style="{StaticResource Caption}"
+                       TextColor="{StaticResource SecondaryLight}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Grid>
+    </ScrollView>
+</ContentPage>

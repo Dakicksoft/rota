@@ -1,0 +1,217 @@
+@page "/files"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject FileClientService FileApi
+@inject ApiLinkService Links
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Dosyalar</PageTitle>
+
+<PageShell Title="Dosyalar" Description="Teslimat kanıtları, evraklar ve yüklenen belgeler.">
+    <Actions>
+        @* Düğme MudFileUpload'ın şablonu içinde kalmak zorunda: dosya seçiciyi açan
+           OpenFilePickerAsync o bağlamdan geliyor. *@
+        <MudFileUpload T="IBrowserFile" FilesChanged="UploadAsync"
+                       Accept="@AcceptedTypes" MaximumFileCount="1">
+            <CustomContent Context="upload">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.CloudUpload" Disabled="_busy"
+                           OnClick="@upload.OpenFilePickerAsync">
+                    Dosya Yükle
+                </MudButton>
+            </CustomContent>
+        </MudFileUpload>
+    </Actions>
+    <ChildContent>
+
+    @if (_busy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+    }
+
+    <MudChipSet T="string" SelectedValue="@_typeFilter" SelectedValueChanged="FilterAsync"
+                SelectionMode="SelectionMode.SingleSelection" Class="mb-3">
+        <MudChip T="string" Value="@("")" Text="Tümü" />
+        @foreach (var (value, label) in KnownTypes)
+        {
+            <MudChip T="string" Value="@value" Text="@label" />
+        }
+    </MudChipSet>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.FolderOpen" Title="Bu filtrede dosya yok" Description="Teslimat kanıtı ve evraklar buraya yüklenir; kayıtlara da bağlanabilir." />
+    }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh Style="width:1%"></MudTh>
+                <MudTh>Dosya</MudTh><MudTh>Tür</MudTh>
+                <MudTh Style="text-align:right">Boyut</MudTh>
+                <MudTh>Yüklenme</MudTh><MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd><MudIcon Icon="@IconFor(context.ContentType)" Color="Color.Primary" Size="Size.Small" /></MudTd>
+                <MudTd DataLabel="Dosya">
+                    <MudLink Href="@FileLink(context)" Target="_blank">@context.OriginalName</MudLink>
+                    @if (!string.IsNullOrWhiteSpace(context.Caption))
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@context.Caption</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Tür">
+                    <MudChip T="string" Size="Size.Small" Color="Color.Default">@TypeLabel(context.Type)</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Boyut" Style="text-align:right">@FormatSize(context.Size)</MudTd>
+                <MudTd DataLabel="Yüklenme">@(context.Created?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—")</MudTd>
+                <MudTd>
+                    <MudStack Row Spacing="0">
+                        <MudIconButton aria-label="İndir" Icon="@Icons.Material.Filled.Download" Size="Size.Small"
+                                       Href="@Links.FileDownload(context.Id)" Target="_blank" />
+                        <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                       OnClick="@(() => DeleteAsync(context))" />
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-3">
+            <MudStack Row Justify="Justify.SpaceBetween">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@_items.Count dosya</MudText>
+                <MudText Typo="Typo.body2">Toplam: <b>@FormatSize(_items.Sum(f => f.Size))</b></MudText>
+            </MudStack>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    /// <summary>Sunucu tarafında da sınır var; burada seçici kutuyu daraltıyoruz.</summary>
+    private const string AcceptedTypes = ".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.xls,.csv,.docx,.zip";
+
+    /// <summary>Tek dosya için üst sınır — tarayıcıyı ve sunucuyu boşuna yormamak için.</summary>
+    private const long MaxUploadBytes = 25 * 1024 * 1024;
+
+    private static readonly (string Value, string Label)[] KnownTypes =
+    [
+        ("proof", "Teslimat kanıtı"), ("document", "Evrak"),
+        ("invoice", "Fatura"), ("photo", "Fotoğraf"), ("other", "Diğer"),
+    ];
+
+    private List<StoredFileDto> _items = new();
+    private bool _loading = true, _busy;
+    private string _typeFilter = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task FilterAsync(string type)
+    {
+        _typeFilter = type ?? "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = await FileApi.GetFilesAsync(string.IsNullOrEmpty(_typeFilter) ? null : _typeFilter) ?? new();
+        }
+        catch { Snackbar.Add("Dosyalar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task UploadAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+
+        if (file.Size > MaxUploadBytes)
+        {
+            Snackbar.Add($"Dosya çok büyük (en fazla {MaxUploadBytes / 1024 / 1024} MB).", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxUploadBytes);
+            var type = string.IsNullOrEmpty(_typeFilter) ? "document" : _typeFilter;
+
+            var (uploaded, error) = await FileApi.UploadAsync(stream, file.Name, type);
+
+            if (uploaded is not null)
+            {
+                Snackbar.Add($"{file.Name} yüklendi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add(error, Severity.Error);
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("Dosya okunamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(StoredFileDto file)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Dosyayı sil", $"{file.OriginalName} kalıcı olarak silinecek.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await FileApi.DeleteAsync(file.Id))
+        {
+            Snackbar.Add("Dosya silindi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    /// <summary>
+    /// Dosya adının bağlantısı.
+    ///
+    /// <para>Sunucu <c>Url</c> alanına, depo kısa ömürlü imzalı adres üretebiliyorsa onu,
+    /// üretemiyorsa indirme ucunun <b>göreli</b> yolunu koyuyor. Göreli hâli tarayıcıda
+    /// uygulamanın kendi alan adına çözülüp 404 veriyordu; o durumda API tabanıyla kurulmuş
+    /// mutlak adres kullanılıyor. İmzalı adres varsa dokunulmuyor — o doğrudan depoya
+    /// gittiği için API'yi meşgul etmez.</para>
+    /// </summary>
+    private string FileLink(StoredFileDto file) =>
+        Uri.IsWellFormedUriString(file.Url, UriKind.Absolute)
+            ? file.Url
+            : Links.FileDownload(file.Id);
+
+    private static string TypeLabel(string type) =>
+        KnownTypes.FirstOrDefault(t => t.Value == type).Label ?? type;
+
+    private static string IconFor(string contentType) => contentType switch
+    {
+        var t when t.StartsWith("image/") => Icons.Material.Filled.Image,
+        "application/pdf" => Icons.Material.Filled.PictureAsPdf,
+        var t when t.Contains("spreadsheet") || t.Contains("excel") || t == "text/csv"
+            => Icons.Material.Filled.TableChart,
+        var t when t.Contains("word") || t.Contains("document") => Icons.Material.Filled.Description,
+        var t when t.Contains("zip") || t.Contains("compressed") => Icons.Material.Filled.FolderZip,
+        _ => Icons.Material.Filled.InsertDriveFile,
+    };
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:N1} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:N1} MB",
+        _ => $"{bytes / 1024.0 / 1024 / 1024:N2} GB",
+    };
+}

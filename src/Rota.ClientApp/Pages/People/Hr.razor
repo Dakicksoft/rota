@@ -1,0 +1,331 @@
+@page "/hr"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject HrClientService HrApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Personel ve İzin</PageTitle>
+
+<PageShell Title="Personel ve İzin" Description="Yıllık izin hakkı kıdemle artar: 1–5 yıl 14 gün, 5 yıldan fazlası 20 gün, 15 yıl ve üzeri 26 gün. Bakiye saklanmaz, her seferinde kıdemden hesaplanır — ayrılış tarihi ya da iptal edilen bir izin geriye dönük olarak kendiliğinden yansır.">
+    <ChildContent>
+    @if (_overview is { } overview)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Aktif personel" Value="@overview.ActiveCount" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Onay bekleyen izin" Value="@overview.PendingLeaveCount" ValueColor="@(overview.PendingLeaveCount > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Bugün izinli" Value="@overview.OnLeaveToday" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Aylık brüt kadro" Value="@Money(overview.MonthlyPayrollCost)" />
+            </MudItem>
+        </MudGrid>
+    }
+
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="İzin bakiyeleri">
+            @if (_overview is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_overview.Balances.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Kayıtlı personel yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_overview.Balances" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Personel</MudTh>
+                        <MudTh Style="text-align:right">Kıdem</MudTh>
+                        <MudTh Style="text-align:right">Yıllık hak</MudTh>
+                        <MudTh Style="text-align:right">Birikmiş</MudTh>
+                        <MudTh Style="text-align:right">Kullanılan</MudTh>
+                        <MudTh Style="text-align:right">Bekleyen</MudTh>
+                        <MudTh Style="text-align:right">Kalan</MudTh>
+                        <MudTh>Sonraki hak</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Personel">@context.FullName</MudTd>
+                        <MudTd Style="text-align:right">@context.ServiceYears yıl</MudTd>
+                        <MudTd Style="text-align:right">@context.AnnualDays gün</MudTd>
+                        <MudTd Style="text-align:right">@context.Accrued</MudTd>
+                        <MudTd Style="text-align:right">@context.Used</MudTd>
+                        <MudTd Style="text-align:right">
+                            @(context.Pending > 0 ? context.Pending.ToString() : "—")
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            <MudText Color="@(context.Available > 30 ? Color.Warning : Color.Default)">
+                                <b>@context.Available</b>
+                            </MudText>
+                        </MudTd>
+                        <MudTd>@context.NextAccrualOn.ToString("dd.MM.yyyy")</MudTd>
+                    </RowTemplate>
+                </MudTable>
+
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                    Kullandırılmayan izin işverenin yükümlülüğüdür; bakiyesi yüksek olanlar başta
+                    listelenir.
+                </MudText>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="İzin talepleri">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudSelect T="string" Value="_leaveFilter" ValueChanged="OnLeaveFilterChangedAsync"
+                           Label="Durum" Dense="true" Variant="Variant.Outlined" Style="max-width:200px">
+                    <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Pending")">Onay bekliyor</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Approved")">Onaylandı</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Rejected")">Reddedildi</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Cancelled")">İptal edildi</MudSelectItem>
+                </MudSelect>
+                <MudSpacer />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => _showLeaveForm = !_showLeaveForm)">
+                    İzin gir
+                </MudButton>
+            </MudStack>
+
+            @if (_showLeaveForm)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                    <MudGrid>
+                        <MudItem xs="12" md="4">
+                            <MudSelect T="Guid?" @bind-Value="_leaveEmployeeId" Label="Personel"
+                                       Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                @foreach (var balance in _overview?.Balances ?? [])
+                                {
+                                    <MudSelectItem T="Guid?" Value="@balance.EmployeeId">
+                                        @balance.FullName (@balance.Available gün)
+                                    </MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" md="3">
+                            <MudSelect T="string" @bind-Value="_leaveType" Label="Tür" Dense="true"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <MudSelectItem T="string" Value="@("Annual")">Yıllık ücretli izin</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("Excuse")">Mazeret izni</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("Sick")">Raporlu</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("Unpaid")">Ücretsiz izin</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="6" md="2">
+                            <MudDatePicker @bind-Date="_leaveStart" Label="Başlangıç"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="2">
+                            <MudDatePicker @bind-Date="_leaveEnd" Label="Bitiş"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" md="1" Class="d-flex align-center">
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                       OnClick="RequestLeaveAsync">
+                                Gir
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-1">
+                        Gün sayısı hafta içi günlerden hesaplanır; resmî tatiller ayrıca düşülmez.
+                    </MudText>
+                </MudPaper>
+            }
+
+            @if (_leaves is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_leaves.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu süzgeçte izin talebi yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_leaves" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Personel</MudTh>
+                        <MudTh>Tür</MudTh>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh Style="text-align:right">Gün</MudTh>
+                        <MudTh>Durum</MudTh>
+                        <MudTh />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Personel">@context.EmployeeName</MudTd>
+                        <MudTd DataLabel="Tür">@context.TypeLabel</MudTd>
+                        <MudTd DataLabel="Tarih">
+                            @context.StartsOn.ToString("dd.MM.yyyy") – @context.EndsOn.ToString("dd.MM.yyyy")
+                        </MudTd>
+                        <MudTd Style="text-align:right">@context.Days</MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@StatusColor(context.Status)">
+                                @context.StatusLabel
+                            </MudChip>
+                            @if (context.DecisionNote is { } note)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@note</MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @if (context.Status == "Pending")
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                           OnClick='() => ActAsync(context, "approve")'>
+                                    Onayla
+                                </MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                           OnClick='() => ActAsync(context, "reject")'>
+                                    Reddet
+                                </MudButton>
+                            }
+                            else if (context.Status == "Approved")
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text"
+                                           OnClick='() => ActAsync(context, "cancel")'>
+                                    İptal
+                                </MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Personel">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudSwitch @bind-Value="_activeOnly" Color="Color.Primary" Label="Yalnızca aktifler" />
+                <MudButton Size="Size.Small" OnClick="LoadEmployeesAsync">Yenile</MudButton>
+            </MudStack>
+
+            @if (_employees is { Count: > 0 } employees)
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="employees" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Personel</MudTh>
+                        <MudTh>Görev</MudTh>
+                        <MudTh>İşe giriş</MudTh>
+                        <MudTh Style="text-align:right">Kıdem</MudTh>
+                        <MudTh Style="text-align:right">Brüt ücret</MudTh>
+                        <MudTh>Durum</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Personel">
+                            @context.FullName
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                @context.Number
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Görev">
+                            @context.DepartmentLabel
+                            @if (context.Position is { } position)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    @position
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="İşe giriş">@context.HiredOn.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd Style="text-align:right">@context.ServiceYears yıl</MudTd>
+                        <MudTd Style="text-align:right">@Money(context.GrossSalary)</MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@(context.IsActive ? Color.Success : Color.Default)">
+                                @(context.IsActive ? "Çalışıyor" : $"Ayrıldı {context.TerminatedOn:dd.MM.yyyy}")
+                            </MudChip>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Kayıtlı personel yok.</MudAlert>
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private HrOverviewDto? _overview;
+    private List<LeaveRequestDto>? _leaves;
+    private List<EmployeeDto>? _employees;
+
+    private string _leaveFilter = "";
+    private bool _activeOnly = true;
+
+    private bool _showLeaveForm;
+    private Guid? _leaveEmployeeId;
+    private string _leaveType = "Annual";
+    private DateTime? _leaveStart = DateTime.Today.AddDays(7);
+    private DateTime? _leaveEnd = DateTime.Today.AddDays(11);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        await LoadEmployeesAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _overview = await HrApi.GetOverviewAsync();
+        _leaves = await HrApi.GetLeavesAsync(
+            string.IsNullOrWhiteSpace(_leaveFilter) ? null : _leaveFilter) ?? [];
+    }
+
+    private async Task LoadEmployeesAsync() =>
+        _employees = await HrApi.GetEmployeesAsync(_activeOnly) ?? [];
+
+    private async Task OnLeaveFilterChangedAsync(string value)
+    {
+        _leaveFilter = value;
+        await LoadAsync();
+    }
+
+    private async Task RequestLeaveAsync()
+    {
+        if (_leaveEmployeeId is not { } employeeId || _leaveStart is null || _leaveEnd is null)
+        {
+            Snackbar.Add("Personel ve tarih aralığı zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var error = await HrApi.RequestLeaveAsync(
+            employeeId, _leaveType, DateOnly.FromDateTime(_leaveStart.Value),
+            DateOnly.FromDateTime(_leaveEnd.Value), null);
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("İzin talebi oluşturuldu.", Severity.Success);
+        _showLeaveForm = false;
+
+        await LoadAsync();
+    }
+
+    private async Task ActAsync(LeaveRequestDto request, string action)
+    {
+        var note = action == "reject" ? "Panelden reddedildi" : null;
+        var error = await HrApi.ActOnLeaveAsync(request.Id, action, note);
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Approved" => Color.Success,
+        "Pending" => Color.Warning,
+        "Rejected" => Color.Error,
+        _ => Color.Default,
+    };
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

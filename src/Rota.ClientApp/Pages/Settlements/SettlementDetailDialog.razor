@@ -1,0 +1,144 @@
+@* Hakediş satırları. Taslakken kesinti eklenebilir; onaylandıktan sonra salt okunur. *@
+@using Rota.ClientApp.Services.FleetOps
+@inject CarrierSettlementService Settlements
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        @if (_detail is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else
+        {
+            var s = _detail.Settlement;
+
+            <MudGrid Class="mb-3">
+                <MudItem xs="6" md="3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Brüt</MudText>
+                    <MudText Typo="Typo.h6">@Money(s.Subtotal)</MudText>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Kesinti</MudText>
+                    <MudText Typo="Typo.h6">@(s.DeductionTotal > 0 ? "−" + Money(s.DeductionTotal) : "—")</MudText>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Net ödenecek</MudText>
+                    <MudText Typo="Typo.h6" Color="Color.Primary">@Money(s.Total)</MudText>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Kalan</MudText>
+                    <MudText Typo="Typo.h6">@Money(s.Outstanding)</MudText>
+                </MudItem>
+            </MudGrid>
+
+            <MudTable Breakpoint="Breakpoint.Md" Items="_detail.Lines" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                <HeaderContent>
+                    <MudTh Style="width:1%">#</MudTh>
+                    <MudTh>Tür</MudTh><MudTh>Açıklama</MudTh>
+                    <MudTh Style="text-align:right">Tutar</MudTh>
+                    <MudTh Style="width:1%"></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.Sequence</MudTd>
+                    <MudTd DataLabel="Tür">
+                        <MudChip T="string" Size="Size.Small"
+                                 Color="@(context.IsDeduction ? Color.Warning : Color.Default)">
+                            @TypeLabel(context.Type)
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Açıklama">@context.Description</MudTd>
+                    <MudTd DataLabel="Tutar" Style="text-align:right">
+                        @(context.IsDeduction ? "−" : "")@Money(context.Amount)
+                    </MudTd>
+                    <MudTd>
+                        @if (_detail.Settlement.Status == "Draft")
+                        {
+                            <MudIconButton aria-label="Kapat" Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                           OnClick="@(() => RemoveLineAsync(context))" />
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            @if (s.Status == "Draft")
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-3">
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">Satır ekle</MudText>
+                    <MudGrid>
+                        <MudItem xs="12" sm="3">
+                            <MudSelect T="string" @bind-Value="_type" Label="Tür" Dense="true">
+                                @foreach (var (value, label) in Types)
+                                {
+                                    <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" sm="5">
+                            <MudTextField @bind-Value="_description" Label="Açıklama" />
+                        </MudItem>
+                        <MudItem xs="8" sm="2">
+                            <MudNumericField @bind-Value="_amount" Label="Tutar (TL)" Min="0" Format="N2" />
+                        </MudItem>
+                        <MudItem xs="4" sm="2" Class="d-flex align-end">
+                            <MudButton Color="Color.Primary" FullWidth="true" OnClick="AddLineAsync">Ekle</MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Close())">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly (string Value, string Label)[] Types =
+    [
+        ("Deduction", "Kesinti"), ("AdvanceOffset", "Avans mahsubu"),
+        ("Linehaul", "Sefer navlunu"), ("Accessorial", "Ek hizmet"),
+        ("FuelSurcharge", "Yakıt farkı"), ("Other", "Diğer"),
+    ];
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Guid SettlementId { get; set; }
+
+    private SettlementDetailDto? _detail;
+    private string _type = "Deduction", _description = "";
+    private decimal _amount;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _detail = await Settlements.GetSettlementAsync(SettlementId);
+
+    private async Task AddLineAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_description) || _amount <= 0)
+        {
+            Snackbar.Add("Açıklama ve tutar gerekli.", Severity.Warning);
+            return;
+        }
+
+        if (await Settlements.AddLineAsync(
+                SettlementId, _type, _description, (long)Math.Round(_amount * 100)))
+        {
+            Snackbar.Add("Satır eklendi.", Severity.Success);
+            _description = ""; _amount = 0;
+            await LoadAsync();
+        }
+        else Snackbar.Add("Eklenemedi.", Severity.Error);
+    }
+
+    private async Task RemoveLineAsync(SettlementLineDto line)
+    {
+        if (await Settlements.RemoveLineAsync(line.Id)) await LoadAsync();
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string TypeLabel(string type) =>
+        Types.FirstOrDefault(t => t.Value == type).Label ?? type;
+}

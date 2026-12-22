@@ -1,0 +1,108 @@
+@page "/login"
+@page "/{StoreSlug}/login"
+@inject StoreAuthStateProvider Auth
+@inject NavigationManager Navigation
+@inject StoreOptions Store
+
+<PageTitle>Giriş</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="pb-10">
+    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-6 mt-4">
+        <MudStack Spacing="4">
+            <div>
+                <MudText Typo="Typo.h5">Giriş yap</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Siparişlerinizi görmek için hesabınıza girin.
+                </MudText>
+            </div>
+
+            @* Hata formun içinde ve kalıcı: sunucu kilitlenme süresi gibi bilgileri
+               burada söylüyor ve kullanıcı yeniden yazarken görmeli. *@
+            @if (_error is { } error)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true"
+                          ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+                    @error
+                </MudAlert>
+            }
+
+            @* Enter'la gönderim: giriş formunda fareye uzanmak zorunda kalmak
+               en çok şikâyet edilen ayrıntı. *@
+            <EditForm Model="@this" OnValidSubmit="SubmitAsync">
+                <MudStack Spacing="4">
+                    <MudTextField @bind-Value="_email" Label="E-posta" InputType="InputType.Email"
+                                  Required="true" RequiredError="E-posta zorunlu."
+                                  UserAttributes="@(new() { ["autocomplete"] = "email" })" />
+
+                    <MudTextField @bind-Value="_password" Label="Parola" InputType="InputType.Password"
+                                  Required="true" RequiredError="Parola zorunlu."
+                                  UserAttributes="@(new() { ["autocomplete"] = "current-password" })" />
+
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled"
+                               Color="Color.Primary" Size="Size.Large" FullWidth="true"
+                               Disabled="_busy">
+                        @if (_busy)
+                        {
+                            <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                            <span>Giriş yapılıyor…</span>
+                        }
+                        else
+                        {
+                            <span>Giriş yap</span>
+                        }
+                    </MudButton>
+                </MudStack>
+            </EditForm>
+
+            <MudDivider />
+
+            <MudStack Row Justify="Justify.Center" Spacing="1" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Hesabınız yok mu?</MudText>
+                <MudLink Href="@RegisterLink" Typo="Typo.body2">Hesap oluşturun</MudLink>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    private string _email = "";
+    private string _password = "";
+    private bool _busy;
+    private string? _error;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    // Gidilmek istenen adres kayıt ekranına da taşınıyor: yeni hesap açan kullanıcı
+    // da baştaki hedefine ulaşmalı.
+    private string RegisterLink =>
+        string.IsNullOrWhiteSpace(ReturnUrl)
+            ? Store.Url("register")
+            : $"{Store.Url("register")}?returnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+    private async Task SubmitAsync()
+    {
+        if (_busy) return;
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await Auth.LoginAsync(_email.Trim(), _password);
+
+            if (!result.Ok)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Navigation.NavigateTo(string.IsNullOrWhiteSpace(ReturnUrl) ? "/orders" : ReturnUrl!, replace: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories: ["/src/*", "/src/Migrators/*", "/tests/*"]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      dotnet:
+        patterns: ["Microsoft.*", "System.*", "Aspire.*"]
+        update-types: [minor, patch]
+      nuget-minor:
+        patterns: ["*"]
+        exclude-patterns: ["Microsoft.*", "System.*", "Aspire.*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: ["/src/Rota.Api", "/src/Rota.ClientApp", "/src/Rota.PortalApp", "/src/Rota.StoreApp"]
+    schedule: { interval: weekly }

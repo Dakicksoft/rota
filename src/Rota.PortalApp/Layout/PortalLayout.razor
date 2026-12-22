@@ -1,0 +1,87 @@
+@inherits LayoutComponentBase
+@inject PortalAuthStateProvider Auth
+@inject NavigationManager Navigation
+
+@*
+    Portal yerleşimi. Konsoldan kasten sade: müşteri burada gezinmeye değil, tek bir
+    soruya cevap aramaya geliyor — "yüküm nerede". Kenar çubuğu yok, üç bağlantı var.
+*@
+<MudLayout>
+    <MudAppBar Elevation="0" Fixed="false">
+        <MudIcon Icon="@Icons.Material.Filled.LocalShipping" Class="mr-2" />
+        <MudText Typo="Typo.h6">@_companyName</MudText>
+
+        <MudSpacer />
+
+        <AuthorizeView>
+            <Authorized>
+                <MudHidden Breakpoint="Breakpoint.SmAndDown">
+                    <MudText Typo="Typo.body2" Class="mr-3">@context.User.Identity?.Name</MudText>
+                </MudHidden>
+                <MudTooltip Text="Çıkış yap">
+                    <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit"
+                                   OnClick="LogoutAsync" aria-label="Çıkış yap" />
+                </MudTooltip>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    <MudMainContent Style="padding-top:1.5rem !important">
+        <AuthorizeView>
+            <Authorized>
+                <MudContainer MaxWidth="MaxWidth.Large" Class="pb-6">
+                    <MudTabs Elevation="0" Rounded="false" ApplyEffectsToContainer="true"
+                             Class="mb-4" ActivePanelIndexChanged="OnTabChanged"
+                             ActivePanelIndex="@ActiveTab">
+                        <MudTabPanel Text="Sevkiyatlarım" Icon="@Icons.Material.Filled.LocalShipping" />
+                        <MudTabPanel Text="Faturalarım" Icon="@Icons.Material.Filled.ReceiptLong" />
+                        <MudTabPanel Text="Talep Oluştur" Icon="@Icons.Material.Filled.AddCircleOutline" />
+                        <MudTabPanel Text="Hesabım" Icon="@Icons.Material.Filled.Person" />
+                    </MudTabs>
+                </MudContainer>
+            </Authorized>
+        </AuthorizeView>
+
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private string _companyName = "Müşteri Portalı";
+
+    /// <summary>Sekme, adrese göre seçiliyor — yenilemede seçim kaybolmasın.</summary>
+    private int ActiveTab => Navigation.Uri switch
+    {
+        var u when u.Contains("/invoices", StringComparison.OrdinalIgnoreCase) => 1,
+        var u when u.Contains("/request", StringComparison.OrdinalIgnoreCase) => 2,
+        var u when u.Contains("/account", StringComparison.OrdinalIgnoreCase) => 3,
+        _ => 0,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Şirket adı profil ucundan geliyor: müşteri hangi taşıyıcının portalında
+        // olduğunu görmeli, özellikle birden çok taşıyıcıyla çalışıyorsa.
+        var profile = await Auth.GetProfileAsync();
+
+        if (profile is { CompanyName.Length: > 0 })
+        {
+            _companyName = profile.CompanyName;
+            StateHasChanged();
+        }
+    }
+
+    private void OnTabChanged(int index) => Navigation.NavigateTo(index switch
+    {
+        1 => "/invoices",
+        2 => "/request",
+        3 => "/account",
+        _ => "/",
+    });
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Navigation.NavigateTo("/login", forceLoad: false);
+    }
+}

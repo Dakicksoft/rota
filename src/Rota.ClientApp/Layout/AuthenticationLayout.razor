@@ -1,0 +1,93 @@
+﻿@using Rota.ClientApp.Layout.Redirections
+
+@using Microsoft.AspNetCore.Components.Authorization
+
+@inherits LayoutComponentBase
+@layout MainLayout
+
+@*
+    Kimlik doğrulama düzeni: ekran dikey ikiye bölünür — solda marka paneli, sağda form.
+    Bölme masaüstünde 45/55; md altında tek sütuna iner (marka paneli üstte bant olur).
+
+    Formlar kendi logo/başlık bloklarını taşımaz; marka kimliği tek yerden, bu düzenden gelir.
+*@
+
+<MudLayout>
+    <AuthorizeView>
+        <Authorized>
+            <RedirectToHome />
+        </Authorized>
+        <NotAuthorized>
+            <div class="auth-split">
+                <aside class="auth-split-brand">
+                    <AuthBrandPanel />
+                </aside>
+
+                @* min-height + dvh: iOS Safari'de adres çubuğu sabit 100vh içeriği kesiyor. *@
+                <main class="auth-split-form">
+                    <div class="auth-split-form-inner">
+                        @Body
+                    </div>
+                </main>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+</MudLayout>
+
+<style>
+    .auth-split {
+        display: grid;
+        grid-template-columns: 45fr 55fr;
+        min-height: 100dvh;
+    }
+
+    .auth-split-form {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 3rem 2rem;
+        background: var(--mud-palette-background);
+    }
+
+    .auth-split-form-inner {
+        width: 100%;
+        max-width: 27.5rem;
+    }
+
+    /* ── Form gövdesi ─────────────────────────────────────────────────────── */
+    /* Sayfalar kendi kart sarmalayıcısını taşımaz; ortak boşluk ve tipografi burada. */
+    .auth-form {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .auth-form-title {
+        font-size: 1.75rem !important;
+        font-weight: 700;
+        letter-spacing: -.03em;
+        margin-bottom: .25rem;
+    }
+
+    .auth-form-version {
+        align-self: flex-end;
+        color: var(--mud-palette-text-disabled);
+        margin-top: .5rem;
+    }
+
+    @@media (max-width: 959.98px) {
+        .auth-split {
+            grid-template-columns: 1fr;
+            grid-template-rows: auto 1fr;
+        }
+
+        .auth-split-form {
+            padding: 2rem 1.25rem 3rem;
+            align-items: flex-start;
+        }
+    }
+</style>
+
+@code {
+
+}

@@ -1,0 +1,71 @@
+@using Rota.ClientApp.Services.FleetOps
+
+@* Aday seçimi. Motor sıralar, kararı kullanıcı verir: yanlış faturayı kapatmak cari
+   hesabı bozar ve elle düzeltilir. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.subtitle2">@Transaction.Description</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mb-3">
+            @Transaction.TransactionDate.ToString("dd.MM.yyyy") ·
+            @FormatMoney(Transaction.Amount)
+            @(Transaction.IsIncoming ? " gelen" : " giden")
+        </MudText>
+
+        <MudRadioGroup T="Guid?" @bind-Value="_selectedId">
+            @foreach (var suggestion in Suggestions)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-2 mb-2">
+                    <MudRadio T="Guid?" Value="@((Guid?)suggestion.TargetId)" Color="Color.Primary">
+                        <MudStack Spacing="0">
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                                <MudText Typo="Typo.body2"><b>@suggestion.DocumentNo</b></MudText>
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                         Color="@(suggestion.IsConfident ? Color.Success : Color.Warning)">
+                                    @suggestion.Score puan
+                                </MudChip>
+                            </MudStack>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @suggestion.PartyName · kalan @FormatMoney(suggestion.OutstandingAmount)
+                                @if (suggestion.DueDate is { } due)
+                                {
+                                    @($" · vade {due:dd.MM.yyyy}")
+                                }
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@suggestion.Reason</MudText>
+                        </MudStack>
+                    </MudRadio>
+                </MudPaper>
+            }
+        </MudRadioGroup>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_selectedId is null"
+                   OnClick="Confirm">
+            Eşleştir
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public BankTransactionDto Transaction { get; set; } = null!;
+    [Parameter, EditorRequired] public List<MatchSuggestionDto> Suggestions { get; set; } = [];
+
+    private Guid? _selectedId;
+
+    protected override void OnInitialized()
+    {
+        // En yüksek puanlı aday seçili gelir; kullanıcı değiştirebilir.
+        if (Suggestions.Count > 0) _selectedId = Suggestions[0].TargetId;
+    }
+
+    private void Confirm()
+    {
+        var choice = Suggestions.FirstOrDefault(s => s.TargetId == _selectedId);
+        if (choice is not null) MudDialog.Close(DialogResult.Ok(choice));
+    }
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

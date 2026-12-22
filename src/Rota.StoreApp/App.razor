@@ -1,0 +1,33 @@
+@*
+    Vitrinin kökü. Katalog ve sepet giriş gerektirmiyor — ziyaretçi alışverişe
+    başlayabilmeli; kimlik yalnızca ödeme ve sipariş geçmişinde gerekiyor.
+*@
+<CascadingAuthenticationState>
+    <MudThemeProvider Theme="@Theme.ApplicationTheme()" @bind-IsDarkMode="_isDarkMode" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(StoreLayout)">
+                <NotAuthorized>
+                    @* Giriş gereken sayfada boş ekran göstermek yerine giriş ekranına
+                       yönlendiriliyor; hedef adres korunuyor. *@
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+        <NotFound>
+            <LayoutView Layout="@typeof(StoreLayout)">
+                <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                            Title="Sayfa bulunamadı"
+                            Description="Aradığınız sayfa taşınmış ya da hiç var olmamış olabilir." />
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>
+
+@code {
+    private bool _isDarkMode;
+}

@@ -1,0 +1,63 @@
+
+<MudPaper Outlined="true" Elevation="0"
+          Class="@($"rounded-lg {Class}")"
+          Style="@($"overflow:hidden;{(Danger ? "border-color:var(--mud-palette-error);" : "")}")">
+
+    <div class="pa-6">
+        <MudStack Spacing="1" Class="@(ChildContent is null ? "" : "mb-4")">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                @if (!string.IsNullOrEmpty(Icon))
+                {
+                    <MudIcon Icon="@Icon" Size="Size.Small" Color="@(Danger ? Color.Error : Color.Primary)" />
+                }
+                <MudText Typo="Typo.subtitle1" Class="font-weight-bold">@Title</MudText>
+                @if (Badge is not null)
+                {
+                    @Badge
+                }
+            </MudStack>
+
+            @if (!string.IsNullOrEmpty(Description))
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="max-width:60ch;">
+                    @Description
+                </MudText>
+            }
+        </MudStack>
+
+        @ChildContent
+    </div>
+
+    @if (Actions is not null)
+    {
+        <MudDivider />
+        <div class="px-6 py-3" style="background:var(--mud-palette-background-grey);">
+            <MudStack Row Justify="Justify.FlexEnd" AlignItems="AlignItems.Center"
+                      Spacing="2" Wrap="Wrap.Wrap">
+                @Actions
+            </MudStack>
+        </div>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>Başlığın altındaki açıklama. Kullanıcı "bu ne işe yarar?" sorusunu sormadan cevabı görür.</summary>
+    [Parameter] public string? Description { get; set; }
+
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>Başlığın yanında gösterilecek durum rozeti (ör. "Açık", "Ücretsiz Plan").</summary>
+    [Parameter] public RenderFragment? Badge { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Alt şeritte sağa yaslı eylemler. Verilmezse şerit hiç çizilmez.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    /// <summary>Yıkıcı bölüm (hesap silme gibi) — kenarlık kırmızıya döner.</summary>
+    [Parameter] public bool Danger { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

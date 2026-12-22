@@ -1,0 +1,352 @@
+@page "/credit"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject CreditService CreditApi
+@inject ContactService ContactApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Cari Risk</PageTitle>
+
+<PageShell Title="Cari Risk ve Kredi Limiti" Description="Vadeli çalışan müşterinin ödenmemiş faturası birikirken sipariş almaya devam etmek tahsilat riskini sessizce büyütür. Limit dolduğunda ya da uzun süredir ödenmemiş borç varsa yeni sipariş onaya düşer; bloke caride hiç alınmaz.">
+    <ChildContent>
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Cari ayarla</MudText>
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="Guid?" @bind-Value="_selectedCustomerId" Label="Müşteri"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var customer in _customers)
+                        {
+                            <MudSelectItem T="Guid?" Value="@customer.Id">@customer.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField T="decimal?" @bind-Value="_limit" Label="Kredi limiti (TL)"
+                                     Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Clearable="true" HelperText="Boş = limitsiz" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField T="int?" @bind-Value="_termDays" Label="Vade (gün)"
+                                     Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Clearable="true" HelperText="Boş = peşin" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudSelect T="string" @bind-Value="_status" Label="Tahsilat durumu"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var (value, label, _) in Statuses)
+                        {
+                            <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudTextField T="string" @bind-Value="_holdReason" Label="Bloke gerekçesi"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Disabled="@(_status is not ("OnHold" or "Blacklisted"))" />
+                </MudItem>
+            </MudGrid>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-2"
+                       Disabled="_busy" OnClick="SaveAsync">Kaydet</MudButton>
+        </MudPaper>
+
+        @if (_rows.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true">
+                Limiti tanımlı ya da durumu izlemede olan cari yok.
+            </MudAlert>
+        }
+        else
+        {
+            <MudTable Breakpoint="Breakpoint.Md" Items="_rows" Hover="true" Dense="true" Elevation="0" Outlined="true"
+                      T="CustomerCreditDto" OnRowClick="@(e => LoadIntoForm(e.Item))"
+                      RowClass="cursor-pointer">
+                <HeaderContent>
+                    <MudTh>Müşteri</MudTh><MudTh>Karar</MudTh>
+                    <MudTh Style="text-align:right">Limit</MudTh>
+                    <MudTh Style="text-align:right">Risk</MudTh>
+                    <MudTh Style="text-align:right">Kalan</MudTh>
+                    <MudTh>Doluluk</MudTh>
+                    <MudTh Style="text-align:right">Vadesi geçen</MudTh>
+                    <MudTh>Gerekçe</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Müşteri">
+                        @context.Name
+                        @if (context.BillingStatus != "Current")
+                        {
+                            <MudChip T="string" Size="Size.Small" Class="ml-2"
+                                     Color="@StatusColor(context.BillingStatus)">
+                                @StatusLabel(context.BillingStatus)
+                            </MudChip>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Karar">
+                        <MudChip T="string" Size="Size.Small" Color="@DecisionColor(context.Decision)">
+                            @DecisionLabel(context.Decision)
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Limit" Style="text-align:right">
+                        @(context.CreditLimit is { } l ? FormatMoney(l) : "limitsiz")
+                    </MudTd>
+                    @* Riskin hangi faturalardan geldiği tıklamayla açılıyor. Yabancı para
+                       faturasında ekranda yalnızca çevrilmiş tutar var; operatör rakamı
+                       doğrulayabilmeli. *@
+                    <MudTd DataLabel="Risk" Style="text-align:right">
+                        <span @onclick="@(() => ToggleAsync(context.CustomerId))"
+                              @onclick:stopPropagation="true"
+                              style="cursor:pointer;text-decoration:underline dotted"
+                              title="Faturaları göster">
+                            @FormatMoney(context.Exposure)
+                        </span>
+                    </MudTd>
+                    <MudTd DataLabel="Kalan" Style="text-align:right">
+                        @if (context.Available is { } available)
+                        {
+                            <span style="@(available < 0 ? "color:var(--mud-palette-error)" : "")">
+                                @FormatMoney(available)
+                            </span>
+                        }
+                        else
+                        {
+                            <span>—</span>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Doluluk" Style="min-width:120px">
+                        @if (context.CreditLimit is not null)
+                        {
+                            <MudProgressLinear Color="@UtilizationColor(context.UtilizationPercent)"
+                                               Value="@Math.Min(100, context.UtilizationPercent)" Size="Size.Small" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                %@context.UtilizationPercent.ToString("0.#")
+                            </MudText>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Vadesi geçen" Style="text-align:right">
+                        @if (context.OverdueBalance > 0)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Error">
+                                @FormatMoney(context.OverdueBalance)
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @context.OverdueInvoiceCount fatura · @context.OldestOverdueDays gün
+                            </MudText>
+                        }
+                        else
+                        {
+                            <span>—</span>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Gerekçe">
+                        <MudText Typo="Typo.caption">@context.Reason</MudText>
+                    </MudTd>
+                </RowTemplate>
+                <ChildRowContent>
+                    @if (_expanded.Contains(context.CustomerId))
+                    {
+                        <MudTr>
+                            <td colspan="8" class="pa-3" style="background:var(--mud-palette-background-grey)">
+                                @if (_invoices.GetValueOrDefault(context.CustomerId) is not { } invoices)
+                                {
+                                    <MudText Typo="Typo.caption">Yükleniyor…</MudText>
+                                }
+                                else if (invoices.Count == 0)
+                                {
+                                    <MudText Typo="Typo.caption">Açık fatura yok.</MudText>
+                                }
+                                else
+                                {
+                                    <MudSimpleTable Dense="true" Elevation="0" Striped="false">
+                                        <thead>
+                                            <tr>
+                                                <th>Fatura</th><th>Vade</th>
+                                                <th style="text-align:right">Tutar</th>
+                                                <th style="text-align:right">TL karşılığı</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                        @foreach (var invoice in invoices)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <span class="app-mono">
+                                                        @invoice.Number
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    @(invoice.DueDate?.ToString("dd.MM.yyyy") ?? "—")
+                                                    @if (invoice.IsOverdue)
+                                                    {
+                                                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">
+                                                            @invoice.OverdueDays gün gecikti
+                                                        </MudText>
+                                                    }
+                                                </td>
+                                                <td style="text-align:right">
+                                                    @FormatMoney(invoice.Balance) @invoice.Currency
+                                                    @* Kur burada: limitle karşılaştırılan tutarın
+                                                       nereden geldiği görünür olmalı. *@
+                                                    @if (invoice.IsForeignCurrency)
+                                                    {
+                                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                                            kur @invoice.Rate.ToString("0.####")
+                                                        </MudText>
+                                                    }
+                                                </td>
+                                                <td style="text-align:right">
+                                                    <b>@FormatMoney(invoice.BaseAmount)</b>
+                                                </td>
+                                            </tr>
+                                        }
+                                        </tbody>
+                                    </MudSimpleTable>
+
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 d-block">
+                                        Toplam @FormatMoney(invoices.Sum(i => i.BaseAmount)) TL —
+                                        limitle karşılaştırılan tutar budur.
+                                    </MudText>
+                                }
+                            </td>
+                        </MudTr>
+                    }
+                </ChildRowContent>
+            </MudTable>
+        }
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label, Color Color)[] Statuses =
+    [
+        ("Current", "Cari", Color.Success),
+        ("Watch", "İzlemede", Color.Warning),
+        ("OnHold", "Bloke", Color.Error),
+        ("Blacklisted", "Kara liste", Color.Dark),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Decisions =
+    [
+        ("Allow", "Serbest", Color.Success),
+        ("Warn", "Uyarı", Color.Warning),
+        ("RequireApproval", "Onay gerekir", Color.Error),
+        ("Block", "Engelli", Color.Dark),
+    ];
+
+    private List<CustomerCreditDto> _rows = new();
+
+    /// <summary>Fatura kırılımı açık olan satırlar.</summary>
+    private readonly HashSet<Guid> _expanded = [];
+
+    private readonly Dictionary<Guid, List<CreditInvoiceDto>> _invoices = [];
+    private List<ContactDto> _customers = new();
+
+    private Guid? _selectedCustomerId;
+    private decimal? _limit;
+    private int? _termDays;
+    private string _status = "Current";
+    private string _holdReason = "";
+
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+
+        try
+        {
+            var contacts = await ContactApi.GetContactsAsync(1, 200);
+            _customers = contacts?.Items.Where(c => c.Type == "customer").ToList() ?? new();
+        }
+        catch { /* müşteri listesi gelmezse ayar formu boş kalır, tablo yine çalışır */ }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _rows = await CreditApi.GetWatchlistAsync() ?? new();
+        }
+        catch { Snackbar.Add("Risk tablosu yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private void LoadIntoForm(CustomerCreditDto row)
+    {
+        _selectedCustomerId = row.CustomerId;
+        _limit = row.CreditLimit is { } limit ? limit / 100m : null;
+        _termDays = row.PaymentTermDays;
+        _status = row.BillingStatus;
+        _holdReason = row.CreditHoldReason ?? "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_selectedCustomerId is not { } customerId)
+        {
+            Snackbar.Add("Önce müşteri seçin.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var limitKurus = _limit is { } lira
+                ? (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero)
+                : (long?)null;
+
+            if (await CreditApi.SetTermsAsync(
+                    customerId, limitKurus, _termDays, _status,
+                    string.IsNullOrWhiteSpace(_holdReason) ? null : _holdReason))
+            {
+                Snackbar.Add("Cari ayarları kaydedildi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Kaydedilemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// Fatura kırılımını açar/kapatır. Liste bir kez çekilip saklanıyor: aynı satırı
+    /// tekrar açmak sunucuya yeniden gitmemeli.
+    /// </summary>
+    private async Task ToggleAsync(Guid customerId)
+    {
+        if (!_expanded.Add(customerId))
+        {
+            _expanded.Remove(customerId);
+            return;
+        }
+
+        if (_invoices.ContainsKey(customerId)) return;
+
+        _invoices[customerId] = await CreditApi.GetInvoicesAsync(customerId) ?? [];
+    }
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static string StatusLabel(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value).Label ?? value;
+
+    private static Color StatusColor(string value) =>
+        Statuses.FirstOrDefault(s => s.Value == value) is { Label: not null } m ? m.Color : Color.Default;
+
+    private static string DecisionLabel(string value) =>
+        Decisions.FirstOrDefault(d => d.Value == value).Label ?? value;
+
+    private static Color DecisionColor(string value) =>
+        Decisions.FirstOrDefault(d => d.Value == value) is { Label: not null } m ? m.Color : Color.Default;
+
+    private static Color UtilizationColor(double percent) =>
+        percent >= 100 ? Color.Error : percent >= 85 ? Color.Warning : Color.Success;
+}

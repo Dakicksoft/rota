@@ -1,0 +1,120 @@
+@using Rota.ClientApp.Services.Navigation
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@*
+    Sol kenar çubuğu — 66 hedefin dikey gezinmesi.
+
+    Neden yatay mega menü bırakıldı: sekiz üst başlık 1400 px'te bile tek satıra
+    sığmıyor, "Fiyatlandırma & Bakım" ve "Yönetici & Geliştirici" alt satıra sarıyordu.
+    Dikeyde başlık sayısı ekran genişliğinden bağımsız ve her başlığın altındaki sayfalar
+    aynı anda görünebiliyor.
+
+    Aktif sayfanın grubu kendiliğinden açılıyor: kullanıcı bir sayfaya doğrudan
+    bağlantıyla geldiğinde nerede olduğunu görmeli, aramak zorunda kalmamalı.
+*@
+
+<MudNavMenu Class="app-sidebar py-2">
+    @*
+        OnClick bilinçli olarak yok: MudBlazor 9, OnClick verilen bağlantıyı <a href>
+        yerine tıklanabilir bir <div> olarak çiziyor. Sonuç: aktif sayfa hiç
+        işaretlenmiyordu (active sınıfı yalnızca bağlantıya veriliyor) ve menüden
+        sağ tık / Ctrl-tık ile yeni sekmede açılamıyordu. Mobil çekmeceyi kapatmak
+        için tıklamayı değil, sayfa değişimini dinliyoruz — OnLocationChanged.
+    *@
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">
+        Ana Sayfa
+    </MudNavLink>
+
+    @foreach (var group in NavbarMenu.Default)
+    {
+        <MudNavGroup Title="@group.Label" Icon="@group.StartIcon"
+                     Expanded="@IsGroupActive(group)">
+            @foreach (var item in Leaves(group))
+            {
+                <MudNavLink Href="@item.Href" Match="@MatchFor(item)"
+                            Disabled="@string.IsNullOrEmpty(item.Href)">
+                    @item.Label
+                    @if (item.Status == PageStatus.ComingSoon)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Class="ml-2">yakında</MudChip>
+                    }
+                </MudNavLink>
+            }
+        </MudNavGroup>
+    }
+</MudNavMenu>
+
+@code {
+    /// <summary>Mobil çekmecede bağlantıya tıklanınca çekmeceyi kapatmak için.</summary>
+    [Parameter] public EventCallback Navigated { get; set; }
+
+    protected override void OnInitialized() =>
+        Navigation.LocationChanged += OnLocationChanged;
+
+    /// <summary>
+    /// İkinci ve üçüncü kademeyi düzleştirir. Model üç kademeyi destekliyor ama bugün
+    /// kullanılmıyor; yok saymak ileride eklenen sayfaların menüde görünmemesi demekti.
+    /// </summary>
+    private static IEnumerable<MenuItem> Leaves(MenuItem group) =>
+        group.SubItems.SelectMany(i => i.IsParent ? i.SubItems : [i]);
+
+    /// <summary>
+    /// Bağlantının eşleşme kuralı. Yalnızca açık sayfaya en uzun önekle uyan öğe önek
+    /// eşleşmesi alır, ötekiler tam eşleşme. Herkes önekle eşleşseydi Pano
+    /// (<c>/orders/board</c>) açıkken Siparişler (<c>/orders</c>) de aktif görünürdü;
+    /// herkes tam eşleşseydi sipariş detayında (<c>/orders/{id}</c>) hiçbir öğe
+    /// aktif olmazdı.
+    /// </summary>
+    private NavLinkMatch MatchFor(MenuItem item) =>
+        string.Equals(item.Href, BestMatchHref(), StringComparison.OrdinalIgnoreCase)
+            ? NavLinkMatch.Prefix
+            : NavLinkMatch.All;
+
+    private string? BestMatchHref()
+    {
+        var path = CurrentPath();
+
+        return NavbarMenu.Default
+            .SelectMany(Leaves)
+            .Select(i => i.Href)
+            .Where(h => !string.IsNullOrEmpty(h)
+                        && (path.Equals(h, StringComparison.OrdinalIgnoreCase)
+                            || path.StartsWith(h + "/", StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(h => h!.Length)
+            .FirstOrDefault();
+    }
+
+    private string CurrentPath() =>
+        "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].TrimEnd('/');
+
+    /// <summary>
+    /// Grup, açık sayfayı içeriyor mu?
+    ///
+    /// <para>Karşılaştırma yol öneki üzerinden: <c>/orders/board</c> açıkken
+    /// <c>/orders</c> bağlantısını taşıyan grup da açık sayılmalı. Tam eşitlik arasaydı
+    /// alt sayfaya gelen kullanıcı kapalı bir menüyle karşılaşırdı.</para>
+    /// </summary>
+    private bool IsGroupActive(MenuItem group)
+    {
+        var path = CurrentPath();
+
+        return Leaves(group).Any(i =>
+            !string.IsNullOrEmpty(i.Href)
+            && (path.Equals(i.Href, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(i.Href + "/", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// Sayfa değişince açık grubu yeniler ve üst bileşene haber verir; mobilde
+    /// çekmece bununla kapanıyor.
+    /// </summary>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+        _ = InvokeAsync(async () =>
+        {
+            StateHasChanged();
+            await Navigated.InvokeAsync();
+        });
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

@@ -1,0 +1,94 @@
+@page "/reports"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.JsInterop
+@attribute [Authorize]
+@inject ReportService ReportApi
+@inject DownloadFileInterop Download
+@inject ISnackbar Snackbar
+
+<PageTitle>Raporlar</PageTitle>
+
+<PageShell Title="Rapor İndir" Description="Excel muhasebenin, PDF müşteriye gönderilecek belgenin biçimi; ikisi de aynı veriden üretilir. Tarih verilmezse son 30 gün alınır." Width="PageWidth.Narrow">
+    <ChildContent>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+        <MudGrid>
+            <MudItem xs="6" md="4">
+                <MudDatePicker @bind-Date="_from" Label="Başlangıç" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" md="4">
+                <MudDatePicker @bind-Date="_to" Label="Bitiş" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Clearable="true" />
+            </MudItem>
+            <MudItem xs="12" md="4" Class="d-flex align-center">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    @(_from is null && _to is null ? "Son 30 gün" : "Seçili aralık")
+                </MudText>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @if (_reports.Count == 0)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudGrid>
+            @foreach (var report in _reports)
+            {
+                <MudItem xs="12" md="6">
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-4" Style="height:100%">
+                        <MudText Typo="Typo.subtitle1">@report.Name</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                            @report.Description
+                        </MudText>
+                        <MudStack Row Spacing="2">
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.TableView"
+                                       OnClick="@(() => ExportAsync(report, "Excel"))">Excel</MudButton>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                                       OnClick="@(() => ExportAsync(report, "Pdf"))">PDF</MudButton>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<ReportDefinitionDto> _reports = new();
+    private DateTime? _from;
+    private DateTime? _to;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _reports = await ReportApi.GetCatalogAsync() ?? new();
+        }
+        catch { Snackbar.Add("Rapor listesi yüklenemedi.", Severity.Error); }
+    }
+
+    private async Task ExportAsync(ReportDefinitionDto report, string format)
+    {
+        _busy = true;
+        try
+        {
+            var file = await ReportApi.ExportAsync(report.Report, format, _from, _to);
+            if (file is null) { Snackbar.Add("Rapor üretilemedi.", Severity.Error); return; }
+
+            // Akış doğrudan tarayıcıya verilir; büyük rapor belleğe iki kez kopyalanmasın.
+            await using var stream = file.Content;
+            using var reference = new DotNetStreamReference(stream);
+            await Download.DownloadFileFromStream(file.FileName, reference);
+        }
+        catch { Snackbar.Add("İndirme başarısız.", Severity.Error); }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,225 @@
+@page "/help/onboarding"
+@using Rota.ClientApp.Services.FleetOps
+@inject AnalyticsService Analytics
+
+@*
+    İlk adımlar.
+
+    Eskiden sekiz adımlık bir okuma metniydi: hangisinin yapıldığını bilmiyordu ve
+    "1. Hesabınızı oluşturun" adımını zaten giriş yapmış birine anlatıyordu.
+
+    Şimdi iki bölüm var:
+    - Kurulum: sistemin ölçebildiği beş adım. Her biri gerçek veriden işaretleniyor
+      (araç var mı, sürücü var mı…); ilk yapılmamış adım açık geliyor.
+    - Günlük akış: kurulumdan sonra her gün tekrarlanan dört iş. Bunların "bitti"
+      durumu yok, yalnızca nasıl yapıldığını anlatıyorlar.
+*@
+
+<PageTitle>İlk adımlar</PageTitle>
+
+<PageShell Title="İlk adımlar"
+           Description="Kurulumdan ilk teslimatınıza kadar; tamamladığınız adımlar kendiliğinden işaretlenir.">
+    <ChildContent>
+        <section class="app-panel app-guide" aria-labelledby="setup-title">
+            <div class="app-guide-head">
+                <div>
+                    <h2 id="setup-title" class="app-panel-title">Kurulum</h2>
+                    <p class="app-guide-sub">
+                        @if (_status is null)
+                        {
+                            <span>Durum yükleniyor…</span>
+                        }
+                        else if (_status.IsComplete)
+                        {
+                            <span>Kurulum tamam. Artık sipariş alıp dağıtabilirsiniz.</span>
+                        }
+                        else
+                        {
+                            <span>@_status.CompletedSteps / @_status.TotalSteps adım tamamlandı</span>
+                        }
+                    </p>
+                </div>
+                @if (_status is not null)
+                {
+                    <MudProgressCircular Value="@Percent" Size="Size.Medium" StrokeWidth="4"
+                                         Color="@(_status.IsComplete ? Color.Success : Color.Primary)"
+                                         aria-label="@($"Kurulum yüzde {Percent:0}")" />
+                }
+            </div>
+
+            <ol class="app-steps">
+                @for (var i = 0; i < SetupSteps.Length; i++)
+                {
+                    var index = i;
+                    var step = SetupSteps[i];
+                    var done = _status is not null && step.IsDone(_status);
+                    var open = _open == index;
+
+                    <li class="@($"app-step {(done ? "is-done" : "")} {(open ? "is-open" : "")}")">
+                        <button type="button" class="app-step-head" aria-expanded="@(open ? "true" : "false")"
+                                @onclick="() => Toggle(index)">
+                            <span class="app-step-marker" aria-hidden="true">
+                                @if (done)
+                                {
+                                    <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" />
+                                }
+                                else
+                                {
+                                    @(index + 1)
+                                }
+                            </span>
+                            <span class="app-step-title">@step.Title</span>
+                            @if (done)
+                            {
+                                <span class="app-step-state">Tamam</span>
+                            }
+                            <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Size="Size.Small" Class="app-step-caret" />
+                        </button>
+
+                        @if (open)
+                        {
+                            <div class="app-step-body">
+                                <p>@step.Body</p>
+                                @if (step.Tip is not null)
+                                {
+                                    <p class="app-step-tip">@step.Tip</p>
+                                }
+                                <MudButton Href="@step.Href" Size="Size.Small"
+                                           Variant="@(done ? Variant.Outlined : Variant.Filled)"
+                                           Color="@(done ? Color.Default : Color.Primary)"
+                                           EndIcon="@Icons.Material.Filled.ArrowForward">
+                                    @(done ? step.DoneAction : step.Action)
+                                </MudButton>
+                            </div>
+                        }
+                    </li>
+                }
+            </ol>
+        </section>
+
+        <section class="app-panel app-guide" aria-labelledby="flow-title">
+            <div class="app-guide-head">
+                <div>
+                    <h2 id="flow-title" class="app-panel-title">Günlük akış</h2>
+                    <p class="app-guide-sub">Kurulumdan sonra her sipariş bu yoldan geçer.</p>
+                </div>
+            </div>
+
+            <ol class="app-flow">
+                @foreach (var step in FlowSteps)
+                {
+                    <li>
+                        <a class="app-flow-item" href="@step.Href">
+                            <span class="app-flow-icon"><MudIcon Icon="@step.Icon" Size="Size.Small" /></span>
+                            <span class="app-flow-text">
+                                <span class="app-flow-title">@step.Title</span>
+                                <span class="app-flow-body">@step.Body</span>
+                            </span>
+                            <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" Class="app-attention-chevron" />
+                        </a>
+                    </li>
+                }
+            </ol>
+        </section>
+
+        <section class="app-tips" aria-label="İpuçları">
+            <div>
+                <h3>Operasyon asistanı</h3>
+                <p>Sağ alttaki düğmeden açılır. "Bugün kaç aktif sipariş var?" diye sorabilir, atama önerisi
+                   isteyebilirsiniz; önerdiği işlemi siz onaylamadan uygulamaz.</p>
+            </div>
+            <div>
+                <h3>Mağaza</h3>
+                <p>Ürün satıyorsanız <a href="/storefront/stores">Mağazalar</a> bölümünden mağaza açın; ödeme
+                   tamamlandığında sipariş ve teslimat kendiliğinden oluşur.</p>
+            </div>
+            <div>
+                <h3>Ekip ve yetkiler</h3>
+                <p><a href="/iam/roles">Roller ve izinler</a> ekranından kimin neyi göreceğini belirleyin.
+                   Değişiklik kullanıcının sonraki girişinde geçerli olur.</p>
+            </div>
+        </section>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private SetupStatusDto? _status;
+    private int? _open;
+
+    private sealed record SetupStep(
+        string Title, string Body, string? Tip, string Href, string Action, string DoneAction,
+        Func<SetupStatusDto, bool> IsDone);
+
+    private sealed record FlowStep(string Title, string Body, string Href, string Icon);
+
+    /// <summary>
+    /// Sıra bağımlılığı izliyor: araç ve sürücü olmadan sipariş atanamıyor, adres olmadan
+    /// sipariş açılamıyor, tarife olmadan ücret hesaplanamıyor.
+    /// </summary>
+    private static readonly SetupStep[] SetupSteps =
+    [
+        new("Aracınızı ekleyin",
+            "Aracı plakasıyla kaydedin. Sipariş atamak için en az bir araç gerekir.",
+            "Yük planlaması yapacaksanız kasa ölçüsünü de girin; tır, kamyon ve konteyner için hazır ölçüler var.",
+            "/vehicles", "Araç ekle", "Araçları gör", s => s.HasVehicle),
+
+        new("Sürücünüzü tanımlayın",
+            "Sürücüyü ekleyip aracıyla eşleştirin. Sürücü mobil uygulamaya girip çevrimiçi olduğunda haritada görünür.",
+            null,
+            "/drivers", "Sürücü ekle", "Sürücüleri gör", s => s.HasDriver),
+
+        new("Adreslerinizi kaydedin",
+            "Sık kullandığınız alım ve teslim noktalarını kaydedin; sipariş açarken listeden seçersiniz.",
+            null,
+            "/places", "Adres ekle", "Adresleri gör", s => s.HasPlace),
+
+        new("Bir tarife tanımlayın",
+            "Sabit, kilometre başına ya da durak başına ücret belirleyin.",
+            "Tarife yoksa sipariş yine oluşur ama teslimat ücreti hesaplanamaz.",
+            "/service-rates", "Tarife tanımla", "Tarifeleri gör", s => s.HasServiceRate),
+
+        new("İlk siparişinizi oluşturun",
+            "Alım ve teslim adresini seçip kolileri girin. En, boy, yükseklik ve ağırlık yük planlaması için gerekli.",
+            null,
+            "/orders/new", "Sipariş oluştur", "Siparişleri gör", s => s.HasOrder),
+    ];
+
+    private static readonly FlowStep[] FlowSteps =
+    [
+        new("Sürücüye atayın",
+            "Siparişleri tek tek atayın ya da Sevkiyat ekranında hepsini müsait sürücülere dağıtın; durak sırası mesafeye göre kurulur.",
+            "/dispatch", Icons.Material.Outlined.AltRoute),
+
+        new("Yükü araca yerleştirin",
+            "Koliler kasaya üç boyutlu yerleşir: doluluk, aks dengesi, sığmayan parçalar ve yükleme sırası.",
+            "/load-planning", Icons.Material.Outlined.ViewInAr),
+
+        new("Canlı izleyin",
+            "Sürücüler haritada anlık görünür. Müşteri, takip numarasıyla giriş yapmadan izler; teslimatta imza ya da fotoğraf alınır.",
+            "/live-map", Icons.Material.Outlined.Map),
+
+        new("Faturalandırın",
+            "Siparişten fatura kesin, tahsilatı işleyin, e-Fatura/e-Arşiv gönderin. Kayıt hesap planına kendiliğinden işlenir.",
+            "/ledger/invoices", Icons.Material.Outlined.ReceiptLong),
+    ];
+
+    private double Percent => _status is null ? 0 : (double)_status.CompletedSteps / _status.TotalSteps * 100;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _status = await Analytics.GetSetupStatusAsync();
+        }
+        catch
+        {
+            // Durum gelmezse adımlar işaretsiz kalır; rehber yine okunabilir.
+        }
+
+        // İlk yapılmamış adım açık gelsin: kişinin sıradaki işi o.
+        var next = Array.FindIndex(SetupSteps, s => _status is null || !s.IsDone(_status));
+        _open = next >= 0 ? next : null;
+    }
+
+    private void Toggle(int index) => _open = _open == index ? null : index;
+}

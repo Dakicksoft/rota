@@ -1,0 +1,27 @@
+name: Hata bildirimi
+description: Beklendiği gibi çalışmayan bir şeyi bildirin
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Güvenlik açıklarını burada yazmayın; [özel bildirim](https://github.com/dakicksoft/rota/security/advisories/new) açın. Gerçek müşteri verisi, VKN veya anahtar paylaşmayın."
+  - type: textarea
+    id: description
+    attributes:
+      label: "Ne oldu, ne bekliyordunuz?"
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Yeniden üretme adımları"
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: "Sürüm veya commit"
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Günlük çıktısı"
+      render: "shell"

@@ -1,0 +1,275 @@
+@page "/despatch-advices"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Pages.Ledger
+@attribute [Authorize]
+@inject DespatchAdviceService Advices
+@inject OrderService Orders
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>İrsaliyeler</PageTitle>
+
+<PageShell Title="e-İrsaliye" Description="Sevk irsaliyeleri — malla birlikte yola çıkar, faturadan bağımsızdır">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PostAdd"
+        OnClick="@(() => _showCreate = !_showCreate)">Siparişten Üret</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Sevk irsaliyesi düzenle</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+                Kalemler siparişin kolilerinden, alıcı bilgisi müşteri kaydından, plaka ve şoför
+                atanmış araç ile sürücüden doldurulur.
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="8">
+                    <MudSelect T="Guid?" @bind-Value="_orderId" Label="Sipariş" Dense="true" Required="true">
+                        @foreach (var order in _orders)
+                        {
+                            <MudSelectItem T="Guid?" Value="@order.Id">
+                                @order.PublicId — @(order.Status)
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4" Class="d-flex align-end">
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" FullWidth="true"
+                               OnClick="CreateAsync" Disabled="_busy">Üret</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudChipSet T="string" SelectedValue="@_statusFilter" SelectedValueChanged="FilterAsync"
+                SelectionMode="SelectionMode.SingleSelection" Class="mb-3">
+        <MudChip T="string" Value="@("")" Text="Tümü" />
+        @foreach (var (value, label, _) in Statuses)
+        {
+            <MudChip T="string" Value="@value" Text="@label" />
+        }
+    </MudChipSet>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">
+            Bu filtrede irsaliye yok. Sevk edilen bir siparişten irsaliye üretebilirsiniz.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Numara</MudTh><MudTh>Alıcı</MudTh><MudTh>Sevk</MudTh>
+                <MudTh>Araç / Şoför</MudTh><MudTh>Kalem</MudTh><MudTh>Durum</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Numara">
+                    <span class="app-mono">@context.Number</span>
+                </MudTd>
+                <MudTd DataLabel="Alıcı">
+                    @context.CustomerTitle
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @(context.CustomerVkn is not null ? $"VKN {context.CustomerVkn}" : $"TCKN {context.CustomerTckn}")
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Sevk">@context.DespatchedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
+                <MudTd DataLabel="Araç / Şoför">
+                    @if (string.IsNullOrWhiteSpace(context.VehiclePlate))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning">plaka eksik</MudText>
+                    }
+                    else
+                    {
+                        <LicensePlate Value="@context.VehiclePlate" />
+                        @if (!string.IsNullOrWhiteSpace(context.TrailerPlate))
+                        {
+                            <span class="mud-text-secondary"> + </span><LicensePlate Value="@context.TrailerPlate" />
+                        }
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            @($"{context.DriverFirstName} {context.DriverLastName}".Trim())
+                            @if (string.IsNullOrWhiteSpace(context.DriverTckn))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Warning" Inline="true"> · TCKN eksik</MudText>
+                            }
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Kalem">@context.LineCount</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">
+                        @StatusLabel(context.Status)
+                    </MudChip>
+                    @if (!string.IsNullOrWhiteSpace(context.GibMessage))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@context.GibMessage</MudText>
+                    }
+                </MudTd>
+                <MudTd>
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <MudMenuItem Icon="@Icons.Material.Filled.Code"
+                                     OnClick="@(() => PreviewXmlAsync(context))">UBL-TR XML önizle</MudMenuItem>
+
+                        @if (CanEdit(context.Status))
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.LocalShipping"
+                                         OnClick="@(() => EditTransportAsync(context))">Araç / şoför düzenle</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Send"
+                                         OnClick="@(() => SendAsync(context))">GİB'e gönder</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Cancel"
+                                         OnClick="@(() => CancelAsync(context))">İptal et</MudMenuItem>
+                        }
+                    </MudMenu>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label, Color Color)[] Statuses =
+    [
+        ("Draft", "Taslak", Color.Default),
+        ("Prepared", "Hazır", Color.Info),
+        ("Sent", "Gönderildi", Color.Primary),
+        ("Accepted", "Kabul", Color.Success),
+        ("Rejected", "Ret", Color.Error),
+        ("Cancelled", "İptal", Color.Default),
+    ];
+
+    private List<DespatchAdviceDto> _items = new();
+    private List<OrderDto> _orders = new();
+    private bool _loading = true, _busy, _showCreate;
+    private string _statusFilter = "";
+    private Guid? _orderId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Yalnızca sevke hazır siparişler: taslak siparişten irsaliye kesilmez.
+        _orders = (await Orders.GetOrdersAsync(pageSize: 100))?.Items?
+            .Where(o => o.Status is "dispatched" or "started" or "completed")
+            .ToList() ?? new();
+
+        await LoadAsync();
+    }
+
+    private async Task FilterAsync(string status)
+    {
+        _statusFilter = status ?? "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = (await Advices.GetAdvicesAsync(
+                status: string.IsNullOrEmpty(_statusFilter) ? null : _statusFilter))?.Items ?? new();
+        }
+        catch { Snackbar.Add("İrsaliyeler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_orderId is null) { Snackbar.Add("Sipariş seçin.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            var (ok, error) = await Advices.CreateFromOrderAsync(_orderId.Value);
+            if (ok)
+            {
+                Snackbar.Add("İrsaliye üretildi.", Severity.Success);
+                _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add(error!, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PreviewXmlAsync(DespatchAdviceDto advice)
+    {
+        var xml = await Advices.GetXmlAsync(advice.Id);
+        if (xml is null) { Snackbar.Add("XML üretilemedi.", Severity.Error); return; }
+
+        var parameters = new DialogParameters<XmlPreviewDialog>
+        {
+            { x => x.Xml, xml },
+            { x => x.Title, advice.Number },
+        };
+
+        await DialogService.ShowAsync<XmlPreviewDialog>("UBL-TR 1.2 — e-İrsaliye", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+    }
+
+    private async Task EditTransportAsync(DespatchAdviceDto advice)
+    {
+        var parameters = new DialogParameters<TransportDialog>
+        {
+            { x => x.Plate, advice.VehiclePlate },
+            { x => x.TrailerPlate, advice.TrailerPlate },
+            { x => x.FirstName, advice.DriverFirstName },
+            { x => x.LastName, advice.DriverLastName },
+            { x => x.Tckn, advice.DriverTckn },
+        };
+
+        var dialog = await DialogService.ShowAsync<TransportDialog>(
+            $"{advice.Number} — araç ve şoför", parameters);
+
+        if (await dialog.Result is not { Canceled: false, Data: TransportDialog.Result r }) return;
+
+        var (ok, error) = await Advices.UpdateTransportAsync(
+            advice.Id, r.Plate, r.FirstName, r.LastName, r.Tckn, r.TrailerPlate);
+
+        if (ok) { Snackbar.Add("Taşıma bilgisi güncellendi.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    private async Task SendAsync(DespatchAdviceDto advice)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "GİB'e gönder",
+            $"{advice.Number} numaralı irsaliye GİB'e iletilecek. Gönderilen belge sistemden değiştirilemez.",
+            yesText: "Gönder", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var (ok, error) = await Advices.SendAsync(advice.Id);
+        if (ok) { Snackbar.Add("İrsaliye işleme alındı.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    private async Task CancelAsync(DespatchAdviceDto advice)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "İrsaliyeyi iptal et", $"{advice.Number} iptal edilecek.",
+            yesText: "İptal et", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var (ok, error) = await Advices.CancelAsync(advice.Id);
+        if (ok) { Snackbar.Add("İrsaliye iptal edildi.", Severity.Success); await LoadAsync(); }
+        else Snackbar.Add(error!, Severity.Error);
+    }
+
+    /// <summary>Gönderilmiş ve kabul edilmiş belge değiştirilemez — sunucu da reddeder.</summary>
+    private static bool CanEdit(string status) => status is "Draft" or "Prepared" or "Rejected";
+
+    private static string StatusLabel(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status).Label ?? status;
+
+    private static Color StatusColor(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status) is { Label: not null } m ? m.Color : Color.Default;
+}

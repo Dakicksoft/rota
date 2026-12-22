@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # E2E katmanı canlı API ve tarayıcı istediği için burada çalışmaz.
+        include:
+          - suite: unit
+            filter: FullyQualifiedName!~Rota.Tests.Database&FullyQualifiedName!~Rota.Tests.Api.&FullyQualifiedName!~Rota.Tests.E2e
+          - suite: database
+            filter: FullyQualifiedName~Rota.Tests.Database
+          - suite: api
+            filter: FullyQualifiedName~Rota.Tests.Api.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build tests/Rota.Tests/Rota.Tests.csproj -c Release
+      - name: Test
+        env:
+          FILTER: ${{ matrix.filter }}
+        run: dotnet test tests/Rota.Tests/Rota.Tests.csproj -c Release --no-build --filter "$FILTER" --logger trx --results-directory TestResults
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-results-${{ matrix.suite }}
+          path: TestResults
+
+  web:
+    name: Build portal and store
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build src/Rota.PortalApp/Rota.PortalApp.csproj -c Release
+      - run: dotnet build src/Rota.StoreApp/Rota.StoreApp.csproj -c Release

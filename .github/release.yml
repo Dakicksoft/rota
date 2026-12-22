@@ -1,0 +1,10 @@
+changelog:
+  categories:
+    - title: Yeni özellikler
+      labels: [enhancement]
+    - title: Hata düzeltmeleri
+      labels: [bug]
+    - title: Bağımlılıklar
+      labels: [dependencies]
+    - title: Diğer
+      labels: ["*"]

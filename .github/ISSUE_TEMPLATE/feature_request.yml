@@ -1,0 +1,14 @@
+name: Özellik önerisi
+description: Yeni bir yetenek ya da iyileştirme önerin
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Hangi sorunu çözüyor?"
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Öneriniz"
+    validations: { required: true }

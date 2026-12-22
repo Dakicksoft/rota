@@ -1,0 +1,147 @@
+@page "/cart"
+@page "/{StoreSlug}/cart"
+@inject CatalogService Api
+@inject StoreOptions Store
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Sepetim</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="pb-10">
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack"
+               OnClick="@(() => Navigation.NavigateTo(Store.Url("")))" Class="mb-3">
+        Alışverişe devam et
+    </MudButton>
+
+    @if (_loading)
+    {
+        <ContentLoader Variant="LoaderVariant.Table" Rows="3" />
+    }
+    else if (_cart is null || _cart.Items.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.ShoppingCart"
+                    Title="Sepetiniz boş"
+                    Description="Beğendiğiniz ürünleri sepete ekleyin.">
+            <Actions>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="@(() => Navigation.NavigateTo(Store.Url("")))">
+                    Ürünlere göz at
+                </MudButton>
+            </Actions>
+        </EmptyState>
+    }
+    else
+    {
+        <MudStack Spacing="4">
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg">
+                @foreach (var item in _cart.Items)
+                {
+                    <div class="px-4 py-3" style="border-bottom:1px solid var(--mud-palette-table-lines)">
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="3" Wrap="Wrap.Wrap">
+                            <MudStack Spacing="0" Style="min-width:0;flex:1">
+                                <MudText Typo="Typo.body2" Class="font-weight-medium">@item.Name</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    Birim: @Money(item.UnitPrice) @_cart.Currency
+                                </MudText>
+                            </MudStack>
+
+                            @* Adet doğrudan burada değişiyor: sepetten çıkıp ürüne dönmek
+                               en sık şikâyet edilen adım. *@
+                            <MudNumericField T="int" Value="item.Quantity" Min="1" Max="999"
+                                             ValueChanged="@(q => UpdateAsync(item, q))"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense"
+                                             Style="max-width:110px" HideSpinButtons="false" />
+
+                            <MudText Typo="Typo.body2" Class="font-weight-medium" Style="min-width:110px;text-align:right">
+                                @Money(item.Subtotal) @_cart.Currency
+                            </MudText>
+
+                            <MudTooltip Text="Kaldır">
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                               OnClick="@(() => RemoveAsync(item))"
+                                               aria-label="@($"{item.Name} ürününü sepetten kaldır")" />
+                            </MudTooltip>
+                        </MudStack>
+                    </div>
+                }
+            </MudPaper>
+
+            <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-4">
+                <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.subtitle1">Ara toplam (@_cart.TotalItems ürün)</MudText>
+                    <MudText Typo="Typo.h6">@Money(_cart.Subtotal) @_cart.Currency</MudText>
+                </MudStack>
+
+                @* Teslimat ücreti sepette gösterilmiyor: adres seçilmeden hesaplanamıyor
+                   ve tahmini bir rakam yazmak, ödemede değişince güven kaybettirir. *@
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Teslimat ücreti, adresinizi girdikten sonra hesaplanır.
+                </MudText>
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                           FullWidth="true" Class="mt-4"
+                           OnClick="@(() => Navigation.NavigateTo(Store.Url("checkout")))"
+                           EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Ödemeye geç
+                </MudButton>
+            </MudPaper>
+        </MudStack>
+    }
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    private CartDto? _cart;
+    private bool _loading = true;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _cart = await Api.GetOrCreateCartAsync();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task UpdateAsync(CartItemDto item, int quantity)
+    {
+        if (_cart is null || quantity == item.Quantity) return;
+
+        var updated = await Api.UpdateItemAsync(_cart.Id, item.Id, quantity);
+
+        if (updated is null)
+        {
+            Snackbar.Add("Adet güncellenemedi.", Severity.Error);
+            await LoadAsync();
+            return;
+        }
+
+        _cart = updated;
+    }
+
+    private async Task RemoveAsync(CartItemDto item)
+    {
+        if (_cart is null) return;
+
+        var updated = await Api.RemoveItemAsync(_cart.Id, item.Id);
+
+        if (updated is null)
+        {
+            Snackbar.Add("Ürün kaldırılamadı.", Severity.Error);
+            return;
+        }
+
+        _cart = updated;
+        Snackbar.Add($"{item.Name} sepetten kaldırıldı.", Severity.Success);
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2");
+}

@@ -1,0 +1,107 @@
+@*
+    Cari dekontu — faturaya bağlı olmayan düzeltme.
+
+    Karşı hesap zorunlu: dekont yevmiye de yazıyor ve yalnızca cariye yazılan bir düzeltme
+    yardımcı defteri büyük defterden ayırırdı. Hazır sebepler karşı hesabı da birlikte
+    getiriyor, böylece kullanıcı hesap planını ezberlemek zorunda kalmıyor.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            <b>@PartyName</b> için düzeltme. Ekstrede ayrı satır olarak görünür ve yevmiye
+            kaydı üretir.
+        </MudText>
+
+        <MudSelect @bind-Value="_reason" Label="Sebep" Class="mb-3">
+            @foreach (var reason in Reasons)
+            {
+                <MudSelectItem Value="@reason.Key">@reason.Label</MudSelectItem>
+            }
+        </MudSelect>
+
+        <MudNumericField @bind-Value="_amount" Label="Tutar" Format="0.00"
+                         Adornment="Adornment.End" AdornmentText="TRY" Class="mb-1" />
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+            Artı: taraf borçlanır. Eksi: borcu azalır. İade ve ıskonto eksi girilir.
+        </MudText>
+
+        <MudDatePicker @bind-Date="_date" Label="Tarih" Class="mb-3" />
+
+        <MudTextField @bind-Value="_description" Label="Açıklama" Lines="2" Class="mb-3"
+                      HelperText="Ekstrede bu metin görünür; neden düzeltildiği yazılı olmalı." />
+
+        <MudTextField @bind-Value="_account" Label="Karşı hesap" Class="mb-3"
+                      HelperText="Yevmiyenin diğer bacağı." />
+
+        <MudAlert Severity="@(Valid ? Severity.Info : Severity.Warning)" Dense="true">@Preview</MudAlert>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit"
+                   Disabled="@(!Valid)">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter] public string PartyName { get; set; } = "";
+
+    /// <summary>Diyaloğun döndürdüğü değer.</summary>
+    public sealed record Adjustment(
+        decimal Amount, DateOnly EntryDate, string Description, string CounterAccountCode);
+
+    /// <summary>
+    /// Hazır sebepler ve karşı hesapları. İşaret de buradan geliyor: iade ve ıskonto
+    /// bakiyeyi azaltır, bunu kullanıcıya her seferinde hatırlatmak yerine varsayılan
+    /// olarak eksi öneriliyor.
+    /// </summary>
+    private static readonly (string Key, string Label, string Account, int Sign)[] Reasons =
+    [
+        ("return",   "İade",                 "610", -1),
+        ("discount", "Iskonto",              "611", -1),
+        ("writeoff", "Şüpheli alacak silme", "654", -1),
+        ("rounding", "Yuvarlama farkı",      "679", -1),
+        ("charge",   "Ek borçlandırma",      "602", +1),
+        ("other",    "Diğer",                "679", +1),
+    ];
+
+    private string _reason = "return";
+    private decimal _amount;
+    private DateTime? _date = DateTime.Today;
+    private string _description = "";
+    private string _account = "610";
+
+    protected override void OnInitialized() => ApplyReason();
+
+    private void ApplyReason()
+    {
+        if (Reasons.FirstOrDefault(r => r.Key == _reason) is { Account: not null } reason)
+        {
+            _account = reason.Account;
+            _description = reason.Label;
+
+            // İşaret sebeple uyumlu hâle getiriliyor; kullanıcı isterse elle değiştirir.
+            if (_amount != 0) _amount = Math.Abs(_amount) * reason.Sign;
+        }
+    }
+
+    private bool Valid =>
+        _amount != 0 && !string.IsNullOrWhiteSpace(_description)
+        && !string.IsNullOrWhiteSpace(_account);
+
+    private string Preview => _amount switch
+    {
+        > 0 => $"{PartyName} {_amount:N2} TRY borçlanacak.",
+        < 0 => $"{PartyName}'ın borcu {Math.Abs(_amount):N2} TRY azalacak.",
+        _ => "Tutar sıfır olamaz.",
+    };
+
+    private void Submit() => Dialog.Close(DialogResult.Ok(new Adjustment(
+        _amount,
+        _date is { } d ? DateOnly.FromDateTime(d) : DateOnly.FromDateTime(DateTime.Today),
+        _description.Trim(),
+        _account.Trim())));
+}

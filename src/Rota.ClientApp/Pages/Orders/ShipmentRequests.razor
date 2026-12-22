@@ -1,0 +1,310 @@
+@page "/shipment-requests"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Components.Dialogs
+@attribute [Authorize]
+@inject ShipmentRequestService Api
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+@inject OrderService OrderApi
+
+<PageTitle>Müşteri Talepleri</PageTitle>
+
+<PageShell Title="Müşteri Talepleri"
+           Description="Kurumsal müşterilerin portaldan gönderdiği taşıma talepleri."
+           Icon="@Icons.Material.Outlined.MoveToInbox">
+    <Actions>
+        <MudSelect T="string" Value="_status" ValueChanged="OnStatusChanged" Dense="true"
+                   Variant="Variant.Outlined" Style="max-width:220px" Label="Durum">
+            <MudSelectItem T="string" Value="@("Pending")">Bekleyenler</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Converted")">Kabul edilenler</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Rejected")">Reddedilenler</MudSelectItem>
+            <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+        </MudSelect>
+    </Actions>
+    <ChildContent>
+        @if (_loading)
+        {
+            <ContentLoader Variant="LoaderVariant.Table" Rows="5" />
+        }
+        else if (_data is null)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                        Title="Talepler yüklenemedi"
+                        Description="Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                        Tekrar dene
+                    </MudButton>
+                </Actions>
+            </EmptyState>
+        }
+        else if (_data.Items.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.Inbox"
+                        Title="Bu durumda talep yok"
+                        Description="Müşterileriniz portaldan taşıma talebi gönderdiğinde burada görünür." />
+        }
+        else
+        {
+            <MudStack Spacing="3">
+                @foreach (var request in _data.Items)
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-4">
+                        <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start"
+                                  Spacing="4" Wrap="Wrap.Wrap">
+                            <MudStack Spacing="2" Style="min-width:0;flex:1">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">
+                                        @request.CustomerName
+                                    </MudText>
+                                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(request.Status)">
+                                        @request.StatusLabel
+                                    </MudChip>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @Format(request.Created)
+                                    </MudText>
+                                </MudStack>
+
+                                @* Adresler serbest metin geliyor; operatör bunları kendi
+                                   adres kayıtlarına eşleştirecek. *@
+                                <MudStack Spacing="1">
+                                    <MudText Typo="Typo.body2">
+                                        <b>Alım:</b> @request.PickupAddress
+                                        @if (!string.IsNullOrWhiteSpace(request.PickupContact))
+                                        {
+                                            <span class="mud-text-secondary"> — @request.PickupContact</span>
+                                        }
+                                    </MudText>
+                                    <MudText Typo="Typo.body2">
+                                        <b>Teslim:</b> @request.DropoffAddress
+                                        @if (!string.IsNullOrWhiteSpace(request.DropoffContact))
+                                        {
+                                            <span class="mud-text-secondary"> — @request.DropoffContact</span>
+                                        }
+                                    </MudText>
+                                </MudStack>
+
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    @request.CargoDescription
+                                    @if (request.WeightKg is { } w)
+                                    {
+                                        <text> · @w.ToString("0.##") kg</text>
+                                    }
+                                    @if (request.PieceCount is { } p)
+                                    {
+                                        <text> · @p parça</text>
+                                    }
+                                    @if (request.RequestedPickupAt is { } at)
+                                    {
+                                        <text> · istenen alım: @at.ToLocalTime().ToString("dd.MM.yyyy")</text>
+                                    }
+                                </MudText>
+
+                                @if (!string.IsNullOrWhiteSpace(request.Notes))
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        Not: @request.Notes
+                                    </MudText>
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(request.RejectionReason))
+                                {
+                                    <MudAlert Severity="Severity.Warning" Dense="true">
+                                        Ret gerekçesi: @request.RejectionReason
+                                    </MudAlert>
+                                }
+                            </MudStack>
+
+                            @if (request.Status == "Pending")
+                            {
+                                <MudStack Spacing="2" AlignItems="AlignItems.Stretch" Style="min-width:190px">
+                                    @* Talep tek tıkla siparişe dönmüyor: müşterinin serbest
+                                       metin adresinden adres kaydı üretmek, yanlış koordinatlı
+                                       bir noktayla rota ve teslimatı bozardı. Adresi operatör
+                                       seçiyor; talebin geri kalanı (müşteri, tarih, parça sayısı,
+                                       açıklama) forma taşınıyor ve sipariş açılınca talep bu
+                                       siparişe otomatik bağlanıyor. *@
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                               StartIcon="@Icons.Material.Filled.AddCircleOutline"
+                                               Href="@($"/orders/new?requestId={request.Id}")">
+                                        Sipariş oluştur
+                                    </MudButton>
+
+                                    <MudButton Variant="Variant.Outlined"
+                                               StartIcon="@Icons.Material.Filled.Link"
+                                               OnClick="@(() => LinkAsync(request))">
+                                        Siparişe bağla
+                                    </MudButton>
+
+                                    <MudButton Variant="Variant.Text" Color="Color.Error"
+                                               OnClick="@(() => RejectAsync(request))">
+                                        Reddet
+                                    </MudButton>
+                                </MudStack>
+                            }
+                            else if (request.OrderId is { } orderId)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.OpenInNew"
+                                           OnClick="@(() => Navigation.NavigateTo($"/orders/{orderId}"))">
+                                    Siparişi aç
+                                </MudButton>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                }
+            </MudStack>
+
+            @if (_data.TotalPages > 1)
+            {
+                <MudStack Row Justify="Justify.Center" Class="mt-4">
+                    <MudPagination Count="_data.TotalPages" Selected="_page"
+                                   SelectedChanged="GoToPageAsync" Color="Color.Primary" />
+                </MudStack>
+            }
+        }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private PagedRequests? _data;
+    private bool _loading = true;
+    private int _page = 1;
+    private string _status = "Pending";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _data = await Api.GetAsync(string.IsNullOrEmpty(_status) ? null : _status, _page);
+        }
+        catch
+        {
+            _data = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnStatusChanged(string status)
+    {
+        _status = status;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _page = page;
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Talebi mevcut bir siparişe bağlar.
+    ///
+    /// <para>Sipariş kimliği elle yazdırılıyordu: operatör siparişi açıp GUID'ini
+    /// kopyalamak zorundaydı ve yanlış yapıştırılan bir kimlik, talebi hiçbir yere
+    /// gitmeyen bir siparişe bağlıyordu. Artık listeden seçiliyor.</para>
+    ///
+    /// <para>Yalnızca <b>açık</b> siparişler geliyor: tamamlanmış ya da iptal edilmiş bir
+    /// siparişe talep bağlamak, müşteriye "kabul edildi" demek ama hiçbir şey
+    /// taşımamak olurdu.</para>
+    /// </summary>
+    private async Task LinkAsync(ShipmentRequestDto request)
+    {
+        // En yeni 100 sipariş getiriliyor (sunucu yeniden eskiye sıralıyor). Operatör
+        // talebi neredeyse her zaman az önce açtığı siparişe bağlıyor, o yüzden bu
+        // pencere pratikte yetiyor; daha eskisine bağlanması gerekirse sipariş
+        // ekranındaki "Talebe bağla" akışı kullanılmalı.
+        var page = await OrderApi.GetOrdersAsync(pageSize: 100);
+
+        var open = page?.Items?
+            .Where(o => o.Status is not ("completed" or "canceled"))
+            .OrderByDescending(o => o.Created)
+            .ToList() ?? [];
+
+        var parameters = new DialogParameters<PickerDialog<OrderDto>>
+        {
+            { x => x.Items, open },
+            { x => x.TitleFor, o => o.PublicId },
+            { x => x.SubtitleFor, o => $"{o.TypeLabel} · {o.StatusLabel} · "
+                                       + (o.Created?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—") },
+            { x => x.SearchTextFor, o => $"{o.PublicId} {o.TypeLabel} {o.StatusLabel}" },
+            { x => x.EmptyText, "Bağlanabilecek açık sipariş yok. Önce siparişi oluşturun." },
+            { x => x.SearchPlaceholder, "Sipariş no ara" },
+            { x => x.ConfirmText, "Bağla" },
+        };
+
+        var dialog = await DialogService.ShowAsync<PickerDialog<OrderDto>>(
+            $"{request.CustomerName} — siparişe bağla", parameters);
+
+        var result = await dialog.Result;
+        if (result is not { Canceled: false } || result.Data is not OrderDto order) return;
+
+        var error = await Api.LinkToOrderAsync(request.Id, order.Id);
+
+        if (error is null)
+        {
+            Snackbar.Add($"Talep {order.PublicId} siparişine bağlandı.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add(error, Severity.Error);
+        }
+    }
+
+    private async Task RejectAsync(ShipmentRequestDto request)
+    {
+        // Gerekçe zorunlu: müşteri nedenini bilmeden aynı talebi tekrar gönderir ve
+        // iki taraf da vakit kaybeder.
+        var reason = await PromptAsync($"{request.CustomerName} talebini neden reddediyorsunuz?");
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            Snackbar.Add("Reddetme gerekçesi zorunlu — müşteriye gösteriliyor.", Severity.Warning);
+            return;
+        }
+
+        var error = await Api.RejectAsync(request.Id, reason);
+
+        if (error is null)
+        {
+            Snackbar.Add("Talep reddedildi ve müşteriye bildirildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else
+        {
+            Snackbar.Add(error, Severity.Error);
+        }
+    }
+
+    private async Task<string?> PromptAsync(string label)
+    {
+        var parameters = new DialogParameters<TextPromptDialog> { { x => x.Label, label } };
+        var dialog = await DialogService.ShowAsync<TextPromptDialog>(label, parameters);
+        var result = await dialog.Result;
+
+        return result is { Canceled: false } ? result.Data as string : null;
+    }
+
+    private static string Format(DateTime? value) =>
+        value is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Converted" => Color.Success,
+        "Rejected" => Color.Error,
+        "Canceled" => Color.Default,
+        _ => Color.Info,
+    };
+}

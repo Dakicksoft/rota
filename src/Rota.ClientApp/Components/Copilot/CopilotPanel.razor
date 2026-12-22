@@ -1,0 +1,272 @@
+@* Yüzen operasyon asistanı. Her sayfadan erişilebilir; aksiyon önerileri kullanıcı onayı olmadan uygulanmaz. *@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Rota.ClientApp.Components.Reporting
+@using Rota.ClientApp.Services.FleetOps
+@inject CopilotClientService Copilot
+@inject ISnackbar Snackbar
+
+<AuthorizeView>
+    <Authorized>
+        @if (!_open)
+        {
+            <MudFab Color="Color.Primary" StartIcon="@Icons.Material.Filled.AutoAwesome"
+                    Style="position:fixed; bottom:24px; right:24px; z-index:1300"
+                    Title="Operasyon asistanı" OnClick="OpenAsync" />
+        }
+        else
+        {
+            <MudPaper Elevation="8" Class="d-flex flex-column"
+                      Style="position:fixed; bottom:24px; right:24px; width:min(420px, calc(100vw - 32px)); height:min(600px, calc(100vh - 48px)); z-index:1300; overflow:hidden">
+
+                <MudToolBar Dense="true" Class="mud-theme-primary">
+                    <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Class="mr-2" />
+                    <MudText Typo="Typo.subtitle2">Operasyon Asistanı</MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="Yeni sohbet">
+                        <MudIconButton aria-label="Yeni sohbet" Icon="@Icons.Material.Filled.Add" Size="Size.Small"
+                                       Color="Color.Inherit" OnClick="StartNewSessionAsync" />
+                    </MudTooltip>
+                    <MudIconButton aria-label="Kapat" Icon="@Icons.Material.Filled.Close" Size="Size.Small"
+                                   Color="Color.Inherit" OnClick="@(() => _open = false)" />
+                </MudToolBar>
+
+                <div class="flex-grow-1 pa-3" style="overflow-y:auto">
+                    @if (_tasks.Count == 0 && !_busy)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                            Operasyon hakkında soru sorun. Asistan yalnızca <b>sizin yetkiniz kadar</b> veri görür.
+                        </MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Örnekler:</MudText>
+                        <MudStack Spacing="1" Class="mt-2">
+                            @foreach (var sample in Samples)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" FullWidth="true"
+                                           Class="justify-start" OnClick="@(() => AskAsync(sample))">@sample</MudButton>
+                            }
+                        </MudStack>
+                    }
+
+                    @foreach (var task in _tasks)
+                    {
+                        <MudStack Row Justify="Justify.FlexEnd" Class="mb-2">
+                            <MudPaper Class="pa-2 mud-theme-primary" Style="max-width:85%; border-radius:12px 12px 2px 12px">
+                                <MudText Typo="Typo.body2">@task.Prompt</MudText>
+                            </MudPaper>
+                        </MudStack>
+
+                        @if (!string.IsNullOrWhiteSpace(task.Answer))
+                        {
+                            <MudPaper Outlined="true" Elevation="0" Class="pa-2 mb-2"
+                                      Style="max-width:85%; border-radius:12px 12px 12px 2px">
+                                <MudText Typo="Typo.body2" Style="white-space:pre-wrap">@task.Answer</MudText>
+                            </MudPaper>
+                        }
+
+                        @if (task.Status == "AwaitingApproval" && !string.IsNullOrWhiteSpace(task.ActionSummary))
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">
+                                <MudText Typo="Typo.body2" Class="mb-2">
+                                    <b>Onay bekleyen işlem</b><br />@task.ActionSummary
+                                </MudText>
+                                <MudStack Row Spacing="1">
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                               Disabled="_busy" OnClick="@(() => ApproveAsync(task.Id))">Onayla</MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                                               Disabled="_busy" OnClick="@(() => RejectAsync(task.Id))">Reddet</MudButton>
+                                </MudStack>
+                            </MudAlert>
+                        }
+                        else if (task.Status == "Applied")
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.Check"
+                                     Class="mb-2">İşlem uygulandı</MudChip>
+                        }
+                        else if (task.Status == "Rejected")
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Class="mb-2">Öneri reddedildi</MudChip>
+                        }
+                    }
+
+                    @* Rapor sonucu turdan bağımsız tutuluyor: turlar sunucudan tazeleniyor ve
+                       yapılandırılmış sonuç o yoldan geri gelmiyor. Panelde dar bir alan var,
+                       bu yüzden yalnız grafik gösterilip tablo tam ekrana bırakılıyor. *@
+                    @if (_report is { Success: true, } report)
+                    {
+                        <MudPaper Outlined="true" Elevation="0" Class="pa-2 mb-2">
+                            <ReportView Result="report" ShowTable="false" Height="180px" />
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.OpenInFull" FullWidth="true"
+                                       OnClick="OpenInReports">Tam ekranda aç</MudButton>
+                        </MudPaper>
+                    }
+
+                    @if (_busy)
+                    {
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="my-2">
+                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Asistan düşünüyor…</MudText>
+                        </MudStack>
+                    }
+
+                    @if (_usedCapabilities.Count > 0)
+                    {
+                        <MudStack Row Wrap="Wrap.Wrap" Spacing="1" Class="mt-1">
+                            @foreach (var capability in _usedCapabilities)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                         Icon="@Icons.Material.Filled.Storage">@capability</MudChip>
+                            }
+                        </MudStack>
+                    }
+                </div>
+
+                <MudDivider />
+                <div class="pa-2">
+                    <MudTextField @bind-Value="_prompt" Placeholder="Bir şey sorun…" Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" Immediate="true" Disabled="_busy"
+                                  OnKeyDown="OnKeyDown" Adornment="Adornment.End"
+                                  AdornmentIcon="@Icons.Material.Filled.Send"
+                                  OnAdornmentClick="@(() => AskAsync(_prompt))" />
+                </div>
+            </MudPaper>
+        }
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private static readonly string[] Samples =
+    [
+        "Bugün kaç aktif sipariş var?",
+        "Müsait sürücüleri listele",
+        "Atanmamış siparişleri müsait bir sürücüye ata",
+    ];
+
+    private readonly List<AiTaskDto> _tasks = new();
+    private List<string> _usedCapabilities = new();
+
+    /// <summary>Son turda çalışan rapor — yeni soruda temizlenir.</summary>
+    private ReportResultDto? _report;
+    private string? _reportQuestion;
+    private Guid? _sessionId;
+    private string _prompt = string.Empty;
+    private bool _open, _busy;
+
+    private async Task OpenAsync()
+    {
+        _open = true;
+        if (_sessionId is null) await EnsureSessionAsync();
+    }
+
+    /// <summary>Var olan son sohbeti sürdürür; yoksa yeni açar.</summary>
+    private async Task EnsureSessionAsync()
+    {
+        try
+        {
+            var sessions = await Copilot.GetSessionsAsync();
+            var latest = sessions?.FirstOrDefault();
+
+            if (latest is not null)
+            {
+                _sessionId = latest.Id;
+                var tasks = await Copilot.GetTasksAsync(latest.Id);
+                _tasks.Clear();
+                if (tasks is not null) _tasks.AddRange(tasks);
+            }
+            else
+            {
+                _sessionId = (await Copilot.CreateSessionAsync())?.Id;
+            }
+        }
+        catch { Snackbar.Add("Asistan başlatılamadı.", Severity.Error); }
+    }
+
+    private async Task StartNewSessionAsync()
+    {
+        _tasks.Clear();
+        _usedCapabilities.Clear();
+        _report = null;
+        _sessionId = (await Copilot.CreateSessionAsync())?.Id;
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !args.ShiftKey && !_busy) await AskAsync(_prompt);
+    }
+
+    private async Task AskAsync(string prompt)
+    {
+        if (string.IsNullOrWhiteSpace(prompt) || _busy) return;
+        if (_sessionId is null) await EnsureSessionAsync();
+        if (_sessionId is not { } sessionId) return;
+
+        _busy = true;
+        _prompt = string.Empty;
+        _usedCapabilities = new();
+        _report = null;
+
+        try
+        {
+            var answer = await Copilot.AskAsync(sessionId, prompt);
+
+            if (answer is null || !answer.Success)
+            {
+                Snackbar.Add(answer?.ErrorMessage ?? "Asistan yanıt veremedi.", Severity.Error);
+                return;
+            }
+
+            _usedCapabilities = answer.UsedCapabilities?.ToList() ?? new();
+            _report = answer.Report;
+            _reportQuestion = prompt;
+
+            // Turları sunucudan tazeler — durum (onay bekliyor / uygulandı) tek kaynaktan gelsin.
+            await ReloadTasksAsync(sessionId);
+        }
+        catch { Snackbar.Add("Asistan yanıt veremedi.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// Raporu tam ekranda açar. Tarif değil soru taşınıyor: sayfa soruyu yeniden çalıştırıyor
+    /// ve orada kaydetme, süzgeç ve dışa aktarma seçenekleri de hazır oluyor.
+    /// </summary>
+    private void OpenInReports()
+    {
+        var question = Uri.EscapeDataString(_reportQuestion ?? string.Empty);
+        Navigation.NavigateTo($"/reports/ai?q={question}");
+        _open = false;
+    }
+
+    private async Task ApproveAsync(Guid taskId)
+    {
+        _busy = true;
+        try
+        {
+            var result = await Copilot.ApproveAsync(taskId);
+            if (result?.Success == true)
+            {
+                Snackbar.Add(result.Summary ?? "İşlem uygulandı.", Severity.Success);
+                if (_sessionId is { } sessionId) await ReloadTasksAsync(sessionId);
+            }
+            else Snackbar.Add(result?.ErrorMessage ?? "İşlem uygulanamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RejectAsync(Guid taskId)
+    {
+        _busy = true;
+        try
+        {
+            await Copilot.RejectAsync(taskId);
+            if (_sessionId is { } sessionId) await ReloadTasksAsync(sessionId);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ReloadTasksAsync(Guid sessionId)
+    {
+        var tasks = await Copilot.GetTasksAsync(sessionId);
+        _tasks.Clear();
+        if (tasks is not null) _tasks.AddRange(tasks);
+    }
+}

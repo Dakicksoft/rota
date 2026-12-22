@@ -1,0 +1,360 @@
+@page "/live-map"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.JSInterop
+@using Rota.ClientApp.Configurations
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject DriverService DriverService
+@inject VehicleService VehicleService
+@inject ClientAppSettings Settings
+@inject ISnackbar Snackbar
+
+<PageTitle>Canlı Harita</PageTitle>
+
+<PageShell Title="Canlı Operasyon Haritası" Description="Sürücülerin ve araçların anlık konumu" Width="PageWidth.Wide">
+    <Actions>
+        <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Circle" Color="@StateColor">
+        @StateLabel
+        </MudChip>
+    </Actions>
+    <ChildContent>
+
+    @if (_loaded && !_hasDrivers)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+            Konumu bilinen sürücü yok. Sürücüler mobil uygulamaya girip görev listesini
+            açtığında haritada belirir.
+        </MudAlert>
+    }
+
+    @if (_trackMessage is { } track)
+    {
+        <MudAlert Severity="Severity.Normal" Dense="true" Class="mb-3">@track</MudAlert>
+    }
+
+    <div id="ops-map" class="app-map"></div>
+
+    @* Soluk marker'ın ne demek olduğu haritanın üzerinde görünmüyor; açıklanmazsa
+       kullanıcı bunu bir çizim hatası sanar. İkinci cümle, sessizliğin en sık sebebi. *@
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+        Damla işaretçiler sürücüler (telefondan), yuvarlak gri noktalar araçlar (telematik
+        cihazından) — sürücü araçtan indiğinde ikisi ayrışır. Bir sürücüye tıklayınca son
+        @TrackHours saatlik izi çizilir. Soluk işaretçiler 5 dakikadan uzun süredir konum
+        bildirmeyenler. Pasif sürücüler haritada gösterilmez.
+    </MudText>
+    </ChildContent>
+</PageShell>
+
+@code {
+    /// <summary>
+    /// Rozetin gösterdiği bağlantı durumu. Önceki hâlinde bağlanma denemesinden hemen sonra
+    /// koşulsuz "Canlı" yazılıyordu — hub hiç bağlanmasa da yeşil kalıyor, dispeç donmuş bir
+    /// haritaya canlı diye bakıyordu. Durum artık tek kaynaktan, JS'teki SignalR olaylarından
+    /// geliyor (<c>opsmap.js</c>).
+    /// </summary>
+    private enum MapState { Connecting, Connected, Reconnecting, Disconnected, Failed }
+
+    /// <summary>
+    /// Emniyet turunun sıklığı. Hub sağlıklıyken bu tur çoğunlukla hiçbir şeyi değiştirmiyor;
+    /// varlık sebebi hub'ın sessizce koptuğu hâl. Bir dakika, donmuş bir haritanın fark
+    /// edilmeden kalabileceği en uzun süre olarak seçildi.
+    /// </summary>
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// İzin geriye bakma penceresi. Dört saat, bir vardiyanın anlamlı bölümü ve 30 saniyelik
+    /// bildirim aralığında ~480 nokta — haritada hâlâ okunabilir bir çizgi.
+    /// </summary>
+    private const int TrackHours = 4;
+
+    private MapState _state = MapState.Connecting;
+    private bool _started;
+    private bool _loaded;
+    private bool _hasDrivers;
+    private bool _everConnected;
+    private bool _refreshing;
+    private string? _trackMessage;
+    private CancellationTokenSource? _cts;
+    private DotNetObjectReference<LiveMap>? _self;
+
+    private string StateLabel => _state switch
+    {
+        MapState.Connected => "Canlı",
+        MapState.Reconnecting => "Yeniden bağlanılıyor…",
+        MapState.Disconnected => "Bağlantı koptu",
+        MapState.Failed => "Harita yüklenemedi",
+        _ => "Bağlanıyor…",
+    };
+
+    private Color StateColor => _state switch
+    {
+        MapState.Connected => Color.Success,
+        MapState.Reconnecting => Color.Warning,
+        MapState.Disconnected or MapState.Failed => Color.Error,
+        _ => Color.Default,
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            // İstanbul merkezli harita. Kütüphaneler CDN'den iniyor; inmezse harita alanı
+            // boş kalır — sebebi söylenmeden bırakılmıyor.
+            if (!await JS.InvokeAsync<bool>("opsMap.init", "ops-map", 28.9784, 41.0082, 11))
+            {
+                SetState(MapState.Failed);
+                Snackbar.Add("Harita kütüphaneleri yüklenemedi (Leaflet/OpenStreetMap).", Severity.Warning);
+                return;
+            }
+
+            // init başarılıysa harita ayakta: sonraki adımlardan biri düşse de temizlenmeli.
+            _started = true;
+
+            _cts = new CancellationTokenSource();
+
+            // İlk sürücü konumları — periyodik turla aynı yoldan geçiyor.
+            await RefreshAsync(_cts.Token);
+
+            // Görünümü sürücülere göre daralt: yukarıdaki İstanbul merkezi yalnızca harita
+            // boşken geçerli bir varsayım. Yalnızca ilk yüklemede yapılıyor.
+            await JS.InvokeVoidAsync("opsMap.fitToDrivers", 13);
+            _loaded = true;
+            StateHasChanged();
+
+            // Gerçek-zamanlı güncellemeler için OperationsHub'a bağlan. Bağlantı durumunu
+            // JS bildiriyor: kopuş ve yeniden bağlanma da rozete yansımalı.
+            _self = DotNetObjectReference.Create(this);
+            var hubUrl = $"{Settings.ServiceBaseUrl.TrimEnd('/')}/hubs/operations";
+            await JS.InvokeVoidAsync("opsMap.connect", hubUrl, _self);
+
+            _ = RefreshLoopAsync(_cts.Token);
+        }
+        catch
+        {
+            SetState(MapState.Failed);
+            Snackbar.Add("Harita başlatılamadı (Leaflet/SignalR yüklenemedi olabilir).", Severity.Warning);
+        }
+    }
+
+    /// <summary>Bağlantı durumu değişti — <c>opsmap.js</c> her geçişte çağırıyor.</summary>
+    [JSInvokable]
+    public async Task OnConnectionState(string state)
+    {
+        SetState(state switch
+        {
+            "connected" => MapState.Connected,
+            "reconnecting" => MapState.Reconnecting,
+            "disconnected" => MapState.Disconnected,
+            "failed" => MapState.Failed,
+            _ => MapState.Connecting,
+        });
+
+        if (state != "connected")
+            return;
+
+        // Hub kopuş sırasındaki olayları tekrar oynatmıyor: yeniden bağlanan bir istemci
+        // yalnızca bundan sonrasını görüyor ve arada taşınan sürücüler eski noktalarında
+        // kalıyordu. İlk bağlanış hariç (liste az önce çekildi), her dönüşte ara kapatılıyor.
+        if (_everConnected)
+            await RefreshAsync(_cts?.Token ?? CancellationToken.None);
+
+        _everConnected = true;
+    }
+
+    /// <summary>
+    /// Emniyet turu. Hub tek kaynak olsaydı, bağlantı koptuğu anda harita sessizce donardı —
+    /// SignalR'ın otomatik yeniden bağlanması da tutmayabiliyor ve o hâlde marker'lar sayfa
+    /// yenilenene kadar eski konumda kalıyordu.
+    /// </summary>
+    private async Task RefreshLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(RefreshInterval);
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+                await RefreshAsync(ct);
+        }
+        catch (Exception e) when (e is OperationCanceledException or JSException or ObjectDisposedException)
+        {
+            // Beklenen: sayfa kapandı ya da JS bağlamı gitti. Bu döngü bekleyeni olmayan bir
+            // görev olduğu için yakalanmayan istisna sessizce kaybolur — tam da bu ekranın
+            // düzeltmeye çalıştığı sessiz donma.
+        }
+    }
+
+    /// <summary>Sürücü listesini yeniden çeker ve haritayı listeye eşitler.</summary>
+    private async Task RefreshAsync(CancellationToken ct)
+    {
+        // Yeniden bağlanma turu periyodik turla çakışabiliyor. İkisi iç içe yürürse eskisinin
+        // retainDrivers'ı, yenisinin az önce eklediği marker'ı listede bulamayıp silerdi.
+        if (_refreshing)
+            return;
+
+        _refreshing = true;
+
+        try
+        {
+            PagedResult<DriverDto>? drivers;
+
+            try
+            {
+                drivers = await DriverService.GetDriversAsync(pageSize: 200, ct: ct);
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                // Tek turun kaçması sorun değil, bir sonraki tur yeniden deniyor. Dakikada bir
+                // hata göstermek, geçici bir kesintiyi kullanılamaz bir ekrana çevirirdi.
+                return;
+            }
+
+            // Pasif sürücü çizilmiyor: görev almayan birinin son bilinen konumu haritada
+            // operasyonun parçasıymış gibi duruyordu.
+            var live = new List<string>();
+
+            foreach (var d in drivers?.Items ?? new List<DriverDto>())
+            {
+                if (d.IsInactive || !d.Latitude.HasValue || !d.Longitude.HasValue)
+                    continue;
+
+                live.Add(d.Id.ToString());
+                await JS.InvokeVoidAsync(
+                    "opsMap.setDriver", ct, d.Id, d.Longitude, d.Latitude, d.Name, d.LocationUpdatedAt);
+            }
+
+            await JS.InvokeVoidAsync("opsMap.retainDrivers", ct, live);
+            await RefreshVehiclesAsync(ct);
+
+            if (_hasDrivers == live.Count > 0)
+                return;
+
+            _hasDrivers = live.Count > 0;
+            StateHasChanged();
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Telematik cihazı olan araçları haritaya çizer.
+    ///
+    /// <para>Sürücülerden ayrı bir katman: sürücü konumu telefondan, araç konumu araçtaki
+    /// cihazdan geliyor ve sürücü araçtan indiğinde ikisi ayrışıyor. Tek katmanda birleştirmek,
+    /// haritanın hangi kaynağı gösterdiğini belirsiz bırakırdı.</para>
+    ///
+    /// <para>Hata sürücü turunu düşürmüyor: telematik ikincil bir kaynak ve alınamaması,
+    /// asıl veriyi de gizlemek için sebep değil.</para>
+    /// </summary>
+    private async Task RefreshVehiclesAsync(CancellationToken ct)
+    {
+        PagedVehicles? page;
+
+        try
+        {
+            page = await VehicleService.GetVehiclesAsync(pageSize: 200, ct: ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return;
+        }
+
+        var live = new List<string>();
+
+        foreach (var v in page?.Items ?? [])
+        {
+            if (!v.Latitude.HasValue || !v.Longitude.HasValue)
+                continue;
+
+            live.Add(v.Id.ToString());
+            await JS.InvokeVoidAsync(
+                "opsMap.setVehicle", ct, v.Id, v.Longitude, v.Latitude, v.PlateNumber, v.LocationUpdatedAt);
+        }
+
+        await JS.InvokeVoidAsync("opsMap.retainVehicles", ct, live);
+    }
+
+    /// <summary>Canlı olayla ilk sürücü belirdi — boş harita uyarısı kalkmalı.</summary>
+    [JSInvokable]
+    public void OnDriversPresent(bool present)
+    {
+        _hasDrivers = present;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Haritada bir sürücüye tıklandı (<c>null</c> ise aynı sürücüye ikinci kez tıklandı,
+    /// iz kapanıyor). İzi JS değil burası çekiyor: sorgu kimlik doğrulaması istiyor ve
+    /// çerezi taşıyan <c>HttpClient</c> bu tarafta.
+    /// </summary>
+    [JSInvokable]
+    public async Task OnDriverSelected(string? driverId)
+    {
+        if (driverId is null || !Guid.TryParse(driverId, out var id))
+        {
+            await JS.InvokeVoidAsync("opsMap.hideTrack");
+            SetTrack(null);
+            return;
+        }
+
+        IReadOnlyList<TrackPointDto>? points;
+
+        try
+        {
+            points = await DriverService.GetDriverTrackAsync(
+                id, TrackHours, ct: _cts?.Token ?? CancellationToken.None);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            Snackbar.Add("Sürücünün izi alınamadı.", Severity.Warning);
+            return;
+        }
+
+        var drawn = await JS.InvokeAsync<int>("opsMap.showTrack", driverId, points ?? []);
+
+        // İki nokta altında çizilecek bir çizgi yok. Sessiz kalmak, tıklamanın işe
+        // yaramadığı izlenimi verirdi — sebebi veri yokluğu olsa bile.
+        SetTrack(drawn >= 2
+            ? $"Son {TrackHours} saatin izi gösteriliyor ({drawn} nokta). Kapatmak için aynı sürücüye tekrar tıklayın."
+            : $"Bu sürücünün son {TrackHours} saatte çizilecek bir izi yok.");
+    }
+
+    private void SetTrack(string? message)
+    {
+        _trackMessage = message;
+        StateHasChanged();
+    }
+
+    private void SetState(MapState state)
+    {
+        _state = state;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Önce durduruluyor: kapanan sayfada bir tur daha dönmesi, ölü bir JS bağlamına
+        // marker yazmaya çalışmak demekti.
+        if (_cts is not null)
+        {
+            await _cts.CancelAsync();
+            _cts.Dispose();
+            _cts = null;
+        }
+
+        if (_started)
+        {
+            try { await JS.InvokeVoidAsync("opsMap.dispose"); }
+            catch { /* sayfa kapanırken JS erişilemeyebilir */ }
+        }
+
+        _self?.Dispose();
+    }
+}

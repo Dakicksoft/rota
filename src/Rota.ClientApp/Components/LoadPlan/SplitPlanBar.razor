@@ -1,0 +1,50 @@
+@using Rota.ClientApp.Services.FleetOps
+@inject LoadPlanService LoadPlans
+@* Bölünmüş yükün araçları arasında geçiş. Plan bölünmüş değilse hiçbir şey çizmez. *@
+@if (_plans.Count > 1)
+{
+    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+            Yük @_plans.Count araca bölündü. Araca tıklayarak planını açın.
+        </MudText>
+        <MudStack Row Wrap="Wrap.Wrap" Spacing="2">
+            @foreach (var plan in _plans)
+            {
+                <MudButton Size="Size.Small" Color="Color.Primary"
+                           Variant="@(plan.PlanId == Plan?.Plan.Id ? Variant.Filled : Variant.Outlined)"
+                           StartIcon="@(plan.LoadingCompletedAt is null ? Icons.Material.Filled.LocalShipping : Icons.Material.Filled.CheckCircle)"
+                           OnClick="@(() => OnSelect.InvokeAsync(plan.PlanId))">
+                    @plan.Index. @(plan.PlateNumber ?? plan.VehicleName) · @plan.ItemCount parça · %@plan.VolumeUtilizationPercent.ToString("0")@(plan.UnplacedCount > 0 ? $" · {plan.UnplacedCount} sığmadı" : "")
+                </MudButton>
+            }
+        </MudStack>
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public LoadPlanDetailDto? Plan { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelect { get; set; }
+
+    private List<SplitPlanDto> _plans = new();
+    private LoadPlanDetailDto? _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(Plan, _loadedFor)) return;
+        _loadedFor = Plan;
+
+        if (Plan?.Plan.SplitGroupId is not { } group)
+        {
+            _plans = new();
+            return;
+        }
+
+        // Her plan değişiminde okunur: yükleme işaretleri ve doluluk güncel kalsın.
+        try
+        {
+            var plans = await LoadPlans.GetSplitPlansAsync(group) ?? new();
+            if (Plan?.Plan.SplitGroupId == group) _plans = plans;
+        }
+        catch (HttpRequestException) { /* Geçiş çubuğu yardımcıdır; açık plan etkilenmez. */ }
+    }
+}

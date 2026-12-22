@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Görev listesi — uygulamanın ana ekranı.
+
+    Sürücünün tek sorusu "şimdi ne yapacağım". Liste bu soruya cevap verecek şekilde
+    kurulu: en üstte sıradaki iş, her kartta durum rozeti, adresler ve tek dokunuşla
+    aranacak müşteri. Kart yüksekliği bilerek büyük — araç içinde küçük hedefe basmak zor.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:Rota.Mobile.Services"
+             x:Class="Rota.Mobile.Pages.TasksPage"
+             x:DataType="services:DriverTask"
+             Title="Görevlerim">
+
+    <Shell.TitleView>
+        <Grid ColumnDefinitions="Auto,*,Auto" Padding="0,0,8,0" VerticalOptions="Center">
+            <Image Grid.Column="0" Source="logo_mark_light.png"
+                   HeightRequest="26" WidthRequest="26" VerticalOptions="Center" />
+
+            <VerticalStackLayout Grid.Column="1" Spacing="0" Padding="10,0" VerticalOptions="Center">
+                <Label Text="Görevlerim" FontFamily="GeistSemibold" FontSize="17"
+                       TextColor="{StaticResource White}" />
+                <Label x:Name="DriverLabel" FontSize="12"
+                       TextColor="{StaticResource SecondaryLight}" />
+            </VerticalStackLayout>
+
+            <!-- Sohbet çıkışın solunda: sık kullanılan eylem, yıkıcı olanın yanında ama
+                 ondan önce. Okunmamış varsa sayı rozetle görünüyor — bildirim altyapısı
+                 olmadığı için sürücünün mesajı fark etmesinin tek yolu bu. -->
+            <Grid Grid.Column="2" ColumnDefinitions="Auto,Auto" ColumnSpacing="2">
+                <Grid Grid.Column="0">
+                    <Button Text="Mesajlar"
+                            BackgroundColor="Transparent" TextColor="{StaticResource White}"
+                            FontSize="14" HeightRequest="44" Padding="8,0"
+                            Clicked="OnChatClicked" />
+
+                    <Border x:Name="UnreadBadge" IsVisible="False"
+                            HorizontalOptions="End" VerticalOptions="Start"
+                            Margin="0,2,0,0" Padding="5,1"
+                            StrokeThickness="0" StrokeShape="RoundRectangle 9"
+                            BackgroundColor="{StaticResource Error}"
+                            InputTransparent="True">
+                        <Label x:Name="UnreadLabel" FontSize="10"
+                               FontFamily="GeistSemibold"
+                               TextColor="{StaticResource White}" />
+                    </Border>
+                </Grid>
+
+                <Button Grid.Column="1" Text="Çıkış"
+                        BackgroundColor="Transparent" TextColor="{StaticResource White}"
+                        FontSize="14" HeightRequest="44" Padding="8,0"
+                        Clicked="OnSignOutClicked" />
+            </Grid>
+        </Grid>
+    </Shell.TitleView>
+
+    <!-- Root: iPad'de yatay dolgusu kod arkasından büyütülüyor (WideScreen). 13 inçlik ekranda
+         tam genişlik bir görev kartı, okunacak iki adresi bir metrelik satıra yayardı. -->
+    <Grid x:Name="Root" RowDefinitions="Auto,Auto,Auto,*">
+
+        <!-- ── Müsaitlik ──────────────────────────────────────────────── -->
+        <!-- Dispeç, sürücünün müsait olup olmadığına göre iş atıyor; bu yüzden durum
+             listeye gömülü değil, her zaman görünür yerde. -->
+        <Border Grid.Row="0" Margin="16,12,16,4" Style="{StaticResource Card}" Padding="14">
+            <VerticalStackLayout Spacing="0">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <BoxView x:Name="StatusDot" Grid.Column="0"
+                             WidthRequest="10" HeightRequest="10" CornerRadius="5"
+                             Color="{StaticResource Success}" VerticalOptions="Center" />
+
+                    <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                        <Label x:Name="StatusLabel" Text="Müsait" FontFamily="GeistSemibold" FontSize="15" />
+                        <Label x:Name="VehicleLabel" Style="{StaticResource Caption}" />
+                    </VerticalStackLayout>
+
+                    <Button Grid.Column="2" x:Name="StatusButton" Text="Değiştir"
+                            Style="{StaticResource OutlineButton}"
+                            HeightRequest="44" FontSize="14" Padding="14,0"
+                            Clicked="OnChangeStatusClicked" />
+                </Grid>
+
+                <!-- ── Çalışma-dinlenme süresi (AETR) ─────────────────── -->
+                <!--
+                    Takograf ya da entegrasyon yokken süreyi üreten kişi sürücünün
+                    kendisi: "Direksiyonda" / "Molada" seçimleri doğrudan takograf
+                    karşılığı kayda dönüşüyor. Kalan süreyi göremezse beyanı
+                    körlemesine yapar ve sınırı ancak aştıktan sonra öğrenir — ceza
+                    da kendisine kesilir.
+
+                    Durum kartının içinde: süre bilgisi, sürücünün durumu değiştirmeye
+                    karar verdiği yerde olmalı.
+                -->
+                <VerticalStackLayout x:Name="HoursBar" IsVisible="False"
+                                     Spacing="2" Margin="0,12,0,0">
+                    <BoxView HeightRequest="1" Margin="0,0,0,10"
+                             Color="{AppThemeBinding Light={StaticResource Divider}, Dark={StaticResource DividerDark}}" />
+                    <Label x:Name="HoursTitle" FontFamily="GeistSemibold" FontSize="14" />
+                    <Label x:Name="HoursDetail" Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- ── Konum kapalı ───────────────────────────────────────────── -->
+        <!--
+            Konum izni yoksa görünüyor: iOS'ta sürücü sistem isteminde reddettiyse, Android'de
+            ayrıca açıklama ekranında "Şimdi değil" dediyse.
+
+            Olmasaydı reddeden sürücü, uygulamayı silip yeniden kurmadan canlı takibi geri
+            açamazdı: dispeçin dayandığı özelliği tek dokunuşla ve kalıcı olarak kaybetmek.
+            Uyarı amber, kırmızı değil — bu bir hata değil, sürücünün kendi kararı; geri
+            alınabilir olduğunu söylemek yeterli.
+        -->
+        <Border Grid.Row="1" x:Name="LocationOffBar" IsVisible="False"
+                Margin="16,8,16,4" Padding="14,12"
+                StrokeThickness="1" StrokeShape="RoundRectangle 12"
+                Stroke="{StaticResource Accent}"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnEnableLocationTapped" />
+            </Border.GestureRecognizers>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <!-- Metin kod arkasından geliyor: bu çubuk iki ayrı durumu anlatıyor —
+                     konum tamamen kapalı, ya da yalnızca arka plan kapalı. İkisi sürücü
+                     için farklı şeyler ve aynı cümleyle geçiştirilemezler. -->
+                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                    <Label x:Name="LocationOffTitle" Text="Konum paylaşımı kapalı"
+                           FontFamily="GeistSemibold" FontSize="14" />
+                    <Label x:Name="LocationOffDetail" Text="Dispeç sizi haritada göremiyor."
+                           Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+
+                <Label Grid.Column="1" Text="Aç" VerticalOptions="Center"
+                       FontFamily="GeistSemibold" FontSize="15"
+                       TextColor="{AppThemeBinding Light={StaticResource AccentDark}, Dark={StaticResource Accent}}" />
+            </Grid>
+        </Border>
+
+        <!-- ── Sefer kısayolu ─────────────────────────────────────────────
+             Yalnızca sürücü bir sefere bağlıysa görünüyor. Buradaki liste işleri
+             gösteriyor; rotanın tamamı (yükün alınacağı duraklar dâhil) sefer
+             ekranında — sipariş listesi alım duraklarını gösteremez. -->
+        <Border Grid.Row="2" x:Name="TripBar" IsVisible="False"
+                Margin="16,8,16,4" Padding="14,12"
+                StrokeThickness="1" StrokeShape="RoundRectangle 12"
+                Stroke="{StaticResource Primary}"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnTripTapped" />
+            </Border.GestureRecognizers>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                    <Label Text="Sefer rotanız" FontFamily="GeistSemibold" FontSize="14" />
+                    <Label x:Name="TripBarDetail" Style="{StaticResource Caption}" />
+                </VerticalStackLayout>
+
+                <Label Grid.Column="1" Text="Aç" VerticalOptions="Center"
+                       FontFamily="GeistSemibold" FontSize="15"
+                       TextColor="{AppThemeBinding Light={StaticResource AccentDark}, Dark={StaticResource Accent}}" />
+            </Grid>
+        </Border>
+
+        <!-- ── Liste ──────────────────────────────────────────────────── -->
+        <RefreshView Grid.Row="3" x:Name="Refresher" Refreshing="OnRefreshing">
+            <CollectionView x:Name="TaskList" SelectionMode="None">
+
+                <CollectionView.EmptyView>
+                    <Grid Padding="32,60">
+                        <VerticalStackLayout Spacing="14" HorizontalOptions="Center">
+                            <Image Source="logo_mark.png" HeightRequest="56" WidthRequest="56" Opacity="0.35" />
+                            <Label x:Name="EmptyTitle" Text="Bekleyen işiniz yok"
+                                   Style="{StaticResource SectionTitle}"
+                                   HorizontalTextAlignment="Center" />
+                            <Label x:Name="EmptyDetail"
+                                   Text="Size iş atandığında burada görünecek. Aşağı çekerek yenileyebilirsiniz."
+                                   Style="{StaticResource Caption}"
+                                   HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+                </CollectionView.EmptyView>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="services:DriverTask">
+                        <Border Style="{StaticResource Card}" Margin="16,8" Padding="0">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnTaskTapped" />
+                            </Border.GestureRecognizers>
+
+                            <Grid ColumnDefinitions="5,*">
+                                <!-- Sol şerit durumu renkle taşıyor: rozet okunmadan da
+                                     listede nerede olduğu görülüyor. -->
+                                <BoxView Grid.Column="0"
+                                         Color="{Binding Status, Converter={StaticResource StatusColor}}" />
+
+                                <VerticalStackLayout Grid.Column="1" Spacing="10" Padding="16">
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                        <!-- Durak numarası: liste sefer planındaki sırayla
+                                             geliyor, numara da o sırayı doğruluyor. Sefere
+                                             bağlı olmayan işte gizleniyor — uydurma bir sıra
+                                             numarası, olmayan bir plana güven verirdi. -->
+                                        <Border Grid.Column="0" IsVisible="{Binding IsPlanned}"
+                                                WidthRequest="26" HeightRequest="26" Padding="0"
+                                                StrokeShape="RoundRectangle 13" StrokeThickness="0"
+                                                VerticalOptions="Center"
+                                                BackgroundColor="{StaticResource Primary}">
+                                            <Label Text="{Binding StopLabel}" FontSize="12"
+                                                   FontFamily="GeistSemibold"
+                                                   TextColor="{StaticResource White}"
+                                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                                        </Border>
+
+                                        <Label Grid.Column="1" Text="{Binding DisplayNumber}"
+                                               VerticalOptions="Center"
+                                               FontFamily="GeistMono" FontSize="15"
+                                               LineBreakMode="TailTruncation" />
+
+                                        <Border Grid.Column="2" Padding="10,4"
+                                                StrokeShape="RoundRectangle 8" StrokeThickness="0"
+                                                BackgroundColor="{Binding Status, Converter={StaticResource StatusColor}}">
+                                            <Label Text="{Binding StatusLabel}" FontSize="12"
+                                                   FontFamily="GeistSemibold"
+                                                   TextColor="{StaticResource White}" />
+                                        </Border>
+                                    </Grid>
+
+                                    <VerticalStackLayout Spacing="6">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                            <Label Grid.Column="0" Text="ALIM" Style="{StaticResource FieldLabel}"
+                                                   WidthRequest="52" VerticalOptions="Start" />
+                                            <Label Grid.Column="1" Text="{Binding PickupAddress}" FontSize="14" />
+                                        </Grid>
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                            <Label Grid.Column="0" Text="TESLİM" Style="{StaticResource FieldLabel}"
+                                                   WidthRequest="52" VerticalOptions="Start" />
+                                            <Label Grid.Column="1" Text="{Binding DropoffAddress}" FontSize="14" />
+                                        </Grid>
+                                    </VerticalStackLayout>
+
+                                    <BoxView HeightRequest="1" />
+
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <Label Grid.Column="0" FontSize="13"
+                                               TextColor="{AppThemeBinding Light={StaticResource TextSecondary}, Dark={StaticResource TextSecondaryDark}}">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="{Binding ScheduleLabel}" />
+                                                    <Span Text="  ·  " />
+                                                    <Span Text="{Binding ParcelLabel}" />
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+
+                                        <Label Grid.Column="1" Text="{Binding CustomerName}"
+                                               FontSize="13" FontFamily="GeistSemibold"
+                                               LineBreakMode="TailTruncation" MaximumWidthRequest="140" />
+                                    </Grid>
+                                </VerticalStackLayout>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</ContentPage>

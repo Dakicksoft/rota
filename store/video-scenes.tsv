@@ -1,0 +1,18 @@
+# Arka plan konumu beyanı videosunun sahneleri. Sekmeyle ayrılmış: başlangıç, bitiş, Türkçe, İngilizce.
+# Zamanlar store/screenshots/video/raw.mp4 içindeki saniyeler — her çekimde yeniden ölçülür.
+#
+# Sıra kayıttaki sıra DEĞİL: kesitler burada yazıldıkları sırayla birleştiriliyor. Görev listesi
+# kaydın ortasından alınıp başa konuyor, çünkü uygulama soğuk açılışta on saniye kadar yükleniyor
+# ve o bekleme videonun otuz saniyesinden yiyeceği en kötü pay olurdu.
+#
+# Açıklama ekranı iki kesit: üstü ve altı. Bir saniyede geçilseydi video, izin isteminden önce bir
+# ekran gösterildiğini kanıtlar ama ne yazdığını kanıtlamazdı — formun saydığı şey metnin kendisi.
+#
+# başlangıç	bitiş	Türkçe	İngilizce
+45.5	48.5	Rota Sürücü — lojistik şirketlerinin sürücüleri için iş uygulaması	Rota Sürücü — a work app for logistics company drivers
+7.0	12.0	Sistem izin isteminden ÖNCE gösterilen açıklama: ne toplanıyor, ne zaman — arka planda ve ekran kapalıyken de	Prominent disclosure, shown BEFORE any system prompt: what is collected, and when — including in the background with the screen off
+18.5	23.5	Aynı ekranda: ne için kullanıldığı, yalnızca sürücünün şirketine gittiği ve reddedilebildiği	Same screen: what it is used for, that it goes only to the driver's own company, and that it can be refused
+28.2	30.7	Ancak açıklama kabul edildikten sonra sistem konum izni isteniyor	Only after the disclosure is accepted does the system location prompt appear
+31.8	34.0	Takibin görünür olması için bildirim izni de isteniyor	The notification permission is requested too, so the tracking stays visible
+39.8	43.0	Arka plan izni ayrıca isteniyor: "Her zaman izin ver"	Background access is requested separately: "Allow all the time"
+65.0	70.1	Uygulama arka plandayken takip sürüyor ve kaldırılamayan bir bildirimle görünüyor	While the app is in the background, tracking continues — and stays visible in an ongoing notification

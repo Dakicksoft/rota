@@ -1,0 +1,608 @@
+<title>Rota — Marka Kimliği</title>
+
+<style>
+  :root {
+    /* Marka */
+    --sefer:        #14375F;
+    --sefer-deep:   #0C2340;
+    --sefer-lift:   #1E4E85;
+    --sinyal:       #F59E0B;
+    --sinyal-deep:  #B45309;
+
+    /* Nötrler — saf gri değil, lacivere doğru eğimli slate */
+    --ground:       #F7F9FC;
+    --card:         #FFFFFF;
+    --line:         #DDE5EF;
+    --ink:          #0F1E33;
+    --ink-soft:     #5A6B82;
+
+    /* Durum — marka renklerinden bilinçli olarak ayrı */
+    --st-idle:      #64748B;
+    --st-prep:      #F59E0B;
+    --st-dispatch:  #6366F1;
+    --st-transit:   #0EA5E9;
+    --st-done:      #10B981;
+    --st-fail:      #EF4444;
+
+    --shadow: 0 1px 2px rgba(12,35,64,.06), 0 8px 24px -12px rgba(12,35,64,.18);
+
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --sefer:      #6BA5E7;
+      --sefer-deep: #06111F;
+      --sefer-lift: #8FC0F5;
+      --ground:     #0A1524;
+      --card:       #101E31;
+      --line:       #1E3350;
+      --ink:        #E8EFF8;
+      --ink-soft:   #93A6BF;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --sefer:      #6BA5E7;
+    --sefer-deep: #06111F;
+    --sefer-lift: #8FC0F5;
+    --ground:     #0A1524;
+    --card:       #101E31;
+    --line:       #1E3350;
+    --ink:        #E8EFF8;
+    --ink-soft:   #93A6BF;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+  }
+
+  :root[data-theme="light"] {
+    --sefer:      #14375F;
+    --sefer-deep: #0C2340;
+    --sefer-lift: #1E4E85;
+    --ground:     #F7F9FC;
+    --card:       #FFFFFF;
+    --line:       #DDE5EF;
+    --ink:        #0F1E33;
+    --ink-soft:   #5A6B82;
+    --shadow: 0 1px 2px rgba(12,35,64,.06), 0 8px 24px -12px rgba(12,35,64,.18);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+
+  /* ── Yol şeridi ayracı ───────────────────────────────────── */
+  .lane {
+    height: 1px;
+    background: repeating-linear-gradient(
+      to right, var(--line) 0 18px, transparent 18px 30px);
+    margin: 0;
+  }
+
+  /* ── Hero ─────────────────────────────────────────────────── */
+  .hero {
+    background: var(--sefer-deep);
+    color: #EAF2FB;
+    padding: 76px 0 68px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::after {
+    content: "";
+    position: absolute; inset: auto 0 0 0; height: 3px;
+    background: linear-gradient(to right, var(--sinyal) 0 22%, transparent 22%);
+  }
+  .hero-grid {
+    display: grid; grid-template-columns: auto 1fr; gap: 32px; align-items: center;
+  }
+  @media (max-width: 640px) { .hero-grid { grid-template-columns: 1fr; gap: 24px; } }
+
+  .wordmark {
+    font-size: clamp(46px, 9vw, 76px);
+    font-weight: 800;
+    letter-spacing: -.045em;
+    line-height: .95;
+    margin: 0;
+  }
+  .wordmark .dot { color: var(--sinyal); }
+
+  .tagline {
+    font-size: clamp(17px, 2.6vw, 22px);
+    color: #A9C3E0;
+    margin: 12px 0 0;
+    font-weight: 400;
+  }
+  .kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: var(--sinyal);
+    margin: 0 0 10px;
+  }
+
+  /* ── Bölümler ─────────────────────────────────────────────── */
+  section { padding: 56px 0; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 0 0 8px;
+  }
+  h2 {
+    font-size: clamp(24px, 3.4vw, 31px);
+    font-weight: 750;
+    letter-spacing: -.025em;
+    margin: 0 0 8px;
+    text-wrap: balance;
+  }
+  .lede { color: var(--ink-soft); max-width: 62ch; margin: 0 0 28px; }
+  p { max-width: 68ch; }
+
+  /* ── Kartlar ──────────────────────────────────────────────── */
+  .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+  .card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+
+  .problem { border-left: 3px solid var(--sinyal); }
+
+  /* ── Renk paleti ──────────────────────────────────────────── */
+  .swatches { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .sw {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--card);
+  }
+  .sw-chip { height: 76px; }
+  .sw-meta { padding: 12px 14px; }
+  .sw-name { font-size: 13px; font-weight: 700; }
+  .sw-hex {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-soft);
+    font-variant-numeric: tabular-nums; text-transform: uppercase;
+  }
+  .sw-use { font-size: 12px; color: var(--ink-soft); margin-top: 5px; line-height: 1.45; }
+
+  /* ── Durum çipleri ────────────────────────────────────────── */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 999px;
+    padding: 6px 13px 6px 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .chip code { font-family: var(--mono); font-size: 11px; color: var(--ink-soft); font-weight: 400; }
+
+  /* ── Logo bölümü ──────────────────────────────────────────── */
+  .logo-row {
+    display: flex; align-items: flex-end; gap: 30px; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 26px; box-shadow: var(--shadow);
+  }
+  .logo-size { text-align: center; }
+  .logo-size span {
+    display: block; font-family: var(--mono); font-size: 11px;
+    color: var(--ink-soft); margin-top: 8px;
+  }
+  .logo-variants { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 16px; }
+  .lv {
+    border: 1px solid var(--line); border-radius: 10px;
+    height: 104px; display: grid; place-items: center;
+  }
+  .lv-light { background: #FFFFFF; }
+  .lv-navy  { background: var(--sefer-deep); }
+  .lv-amber { background: var(--sinyal); }
+
+  /* ── Önce / sonra ─────────────────────────────────────────── */
+  .ba { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 640px) { .ba { grid-template-columns: 1fr; } }
+  .ba-col { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+  .ba-head {
+    padding: 10px 16px; font-family: var(--mono); font-size: 11px;
+    letter-spacing: .12em; text-transform: uppercase;
+  }
+  .ba-old { background: #0F6E56; color: #fff; }
+  .ba-new { background: var(--sefer-deep); color: #fff; }
+  .ba-body { padding: 16px; }
+  .ba-body p { font-size: 13px; color: var(--ink-soft); margin: 0 0 10px; }
+  .ba-body p:last-child { margin: 0; }
+  .mini { display: flex; gap: 6px; margin-bottom: 12px; }
+  .mini i { width: 26px; height: 26px; border-radius: 6px; display: block; }
+
+  /* ── Uygulama tablosu ─────────────────────────────────────── */
+  .table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 520px; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-soft); font-weight: 500;
+  }
+  tr:last-child td { border-bottom: none; }
+  td code { font-family: var(--mono); font-size: 12px; color: var(--sefer); }
+
+  .note {
+    background: color-mix(in srgb, var(--sinyal) 10%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--sinyal) 35%, var(--line));
+    border-radius: 10px; padding: 16px 18px; margin-top: 22px;
+  }
+  .note strong { color: var(--ink); }
+  .note p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+
+  /* ── Logo çizim animasyonu ────────────────────────────────── */
+  .draw-path { stroke-dasharray: 62; stroke-dashoffset: 62; animation: draw 1.1s .2s ease-out forwards; }
+  .draw-dot  { opacity: 0; animation: pop .35s 1.15s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes pop  { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .draw-path { animation: none; stroke-dashoffset: 0; }
+    .draw-dot  { animation: none; opacity: 1; }
+  }
+
+  footer { padding: 40px 0 56px; color: var(--ink-soft); font-size: 13px; }
+</style>
+
+<div class="hero">
+  <div class="wrap hero-grid">
+    <svg width="120" height="120" viewBox="0 0 48 48" fill="none" role="img" aria-label="Rota amblemi">
+      <path class="draw-path" d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+            stroke="#F59E0B" stroke-width="3.6" stroke-linecap="round" />
+      <circle class="draw-dot" cx="34" cy="14" r="4.4" fill="#EAF2FB"
+              style="transform-origin: 34px 14px" />
+    </svg>
+
+    <div>
+      <p class="kicker">Marka Kimliği · 2026</p>
+      <h1 class="wordmark">Rota<span class="dot">.</span></h1>
+      <p class="tagline">Her yük, doğru rotada.</p>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <section>
+    <p class="eyebrow">Neden değişiyor</p>
+    <h2>Mevcut kimlik bir fintech ürünü için tasarlanmıştı</h2>
+    <p class="lede">
+      Yeşil–altın palet ve “odak merceği” amblemi FinLens’ten devralındı. Estetik olarak sorunsuz;
+      ama lojistik konsolunda üç somut işlevsel sorun üretiyor.
+    </p>
+
+    <div class="cards">
+      <div class="card problem">
+        <h3>Marka rengi durum rengiyle çakışıyor</h3>
+        <p>
+          Operasyonda yeşil “teslim edildi” demektir. Marka rengi de yeşil olunca, 12 saatlik
+          vardiyada sipariş durumunu renkten okumak zorlaşıyor.
+        </p>
+      </div>
+      <div class="card problem">
+        <h3>Haritada kayboluyor</h3>
+        <p>
+          Canlı takip haritasında OSM zemini yeşil arazi ve parklarla dolu. Sürücü pinleri ve
+          rota çizgileri bu zeminde ayrışmıyor.
+        </p>
+      </div>
+      <div class="card problem">
+        <h3>Altın aksan yanlış sektörü işaret ediyor</h3>
+        <p>
+          Sıcak altın, servet ve premium finans kodudur. Yükün, aracın ve zamanın yönetildiği
+          bir üründe karşılığı yok.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <section>
+    <p class="eyebrow">Amblem</p>
+    <h2>Yükselen güzergâh ve varış noktası</h2>
+    <p class="lede">
+      İşaret tek bir hareketten oluşuyor: alçaktan başlayıp sağa yükselen bir güzergâh çizgisi ve
+      ucunda varış noktası. Mercek metaforu (bakmak, incelemek) yerini yol metaforuna
+      (gitmek, ulaştırmak) bırakıyor.
+    </p>
+
+    <div class="logo-row">
+      <div class="logo-size">
+        <svg width="64" height="64" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="var(--sefer)" stroke-width="3.6" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.4" fill="var(--sinyal)" />
+        </svg>
+        <span>64 px</span>
+      </div>
+      <div class="logo-size">
+        <svg width="40" height="40" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="var(--sefer)" stroke-width="3.8" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.4" fill="var(--sinyal)" />
+        </svg>
+        <span>40 px</span>
+      </div>
+      <div class="logo-size">
+        <svg width="24" height="24" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="var(--sefer)" stroke-width="4.2" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.8" fill="var(--sinyal)" />
+        </svg>
+        <span>24 px</span>
+      </div>
+      <div class="logo-size">
+        <svg width="16" height="16" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="var(--sefer)" stroke-width="5" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="5.4" fill="var(--sinyal)" />
+        </svg>
+        <span>16 px</span>
+      </div>
+      <div class="logo-size" style="display:flex; align-items:center; gap:10px;">
+        <svg width="34" height="34" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="var(--sefer)" stroke-width="3.8" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.4" fill="var(--sinyal)" />
+        </svg>
+        <span style="font-size:25px; font-weight:800; letter-spacing:-.04em; margin:0; color:var(--ink)">
+          Rota<span style="color:var(--sinyal)">.</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="logo-variants">
+      <div class="lv lv-light">
+        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="#14375F" stroke-width="3.6" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.4" fill="#F59E0B" />
+        </svg>
+      </div>
+      <div class="lv lv-navy">
+        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="#F59E0B" stroke-width="3.6" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.4" fill="#EAF2FB" />
+        </svg>
+      </div>
+      <div class="lv lv-amber">
+        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+          <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                stroke="#0C2340" stroke-width="3.6" stroke-linecap="round" />
+          <circle cx="34" cy="14" r="4.4" fill="#0C2340" />
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <section>
+    <p class="eyebrow">Renk</p>
+    <h2>Lacivert taşır, amber uyarır</h2>
+    <p class="lede">
+      Lacivert Türk lojistiğinin sektör rengi — gece sürüşü, kurumsal güven. Amber ise yolun
+      kendi dili: uyarı lambası, konteyner, işaret levhası. İkisi de durum renkleriyle çakışmıyor.
+    </p>
+
+    <div class="swatches">
+      <div class="sw">
+        <div class="sw-chip" style="background:#14375F"></div>
+        <div class="sw-meta">
+          <div class="sw-name">Sefer Laciverti</div>
+          <div class="sw-hex">#14375F</div>
+          <div class="sw-use">Ana renk. Üst çubuk, birincil düğmeler, başlıklar.</div>
+        </div>
+      </div>
+      <div class="sw">
+        <div class="sw-chip" style="background:#0C2340"></div>
+        <div class="sw-meta">
+          <div class="sw-name">Gece Zemini</div>
+          <div class="sw-hex">#0C2340</div>
+          <div class="sw-use">Koyu yüzeyler, harita paneli, 3B kasa görünümü.</div>
+        </div>
+      </div>
+      <div class="sw">
+        <div class="sw-chip" style="background:#F59E0B"></div>
+        <div class="sw-meta">
+          <div class="sw-name">Sinyal Amberi</div>
+          <div class="sw-hex">#F59E0B</div>
+          <div class="sw-use">Aksan. Dikkat çeken tek unsur — sayfada bir kez.</div>
+        </div>
+      </div>
+      <div class="sw">
+        <div class="sw-chip" style="background:#6BA5E7"></div>
+        <div class="sw-meta">
+          <div class="sw-name">Gündüz Mavisi</div>
+          <div class="sw-hex">#6BA5E7</div>
+          <div class="sw-use">Koyu temada ana renk — lacivert koyu zeminde okunmaz.</div>
+        </div>
+      </div>
+      <div class="sw">
+        <div class="sw-chip" style="background:#64748B"></div>
+        <div class="sw-meta">
+          <div class="sw-name">Asfalt</div>
+          <div class="sw-hex">#64748B</div>
+          <div class="sw-use">Nötr. Saf gri değil, laciverte eğimli slate.</div>
+        </div>
+      </div>
+      <div class="sw">
+        <div class="sw-chip" style="background:#F7F9FC; border-bottom:1px solid var(--line)"></div>
+        <div class="sw-meta">
+          <div class="sw-name">Kar</div>
+          <div class="sw-hex">#F7F9FC</div>
+          <div class="sw-use">Açık tema zemini. Aynı mavi eğim, çok düşük doygunluk.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">
+      <p>
+        <strong>Amber metin rengi olarak kullanılmaz.</strong> Beyaz zeminde kontrast oranı
+        okunabilirlik eşiğinin altında kalıyor. Amber yalnızca dolgu, çerçeve, ikon ve durum
+        noktası olarak; üstündeki yazı her zaman gece lacivertiyle.
+      </p>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <section>
+    <p class="eyebrow">Durum paleti</p>
+    <h2>Operasyon renkleri markadan bağımsız</h2>
+    <p class="lede">
+      Sipariş akışının her aşaması kendi rengini taşır. Bu renkler marka paletinden ayrı tutulur ki
+      ekranda “bu marka rengi mi, durum mu” tereddüdü doğmasın.
+    </p>
+
+    <div class="chips">
+      <span class="chip"><i style="background:var(--st-idle)"></i>Oluşturuldu <code>created</code></span>
+      <span class="chip"><i style="background:var(--st-prep)"></i>Hazırlanıyor <code>preparing</code></span>
+      <span class="chip"><i style="background:var(--st-dispatch)"></i>Sevk edildi <code>dispatched</code></span>
+      <span class="chip"><i style="background:var(--st-transit)"></i>Yolda <code>started</code></span>
+      <span class="chip"><i style="background:var(--st-done)"></i>Teslim edildi <code>completed</code></span>
+      <span class="chip"><i style="background:var(--st-fail)"></i>İptal <code>canceled</code></span>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <section>
+    <p class="eyebrow">Ses</p>
+    <h2>Her yük, doğru rotada.</h2>
+    <p class="lede">
+      Ana slogan ürünün adını içinde taşıyor ve vaadi tek cümlede söylüyor: doğru yük, doğru araç,
+      doğru sıra. İngilizcesi <em>“Every load, on route.”</em>
+    </p>
+
+    <div class="cards">
+      <div class="card">
+        <h3>Ürün tanımı</h3>
+        <p>Lojistik operasyon sistemi — sipariş, filo, mağaza, muhasebe tek yerde.</p>
+      </div>
+      <div class="card">
+        <h3>Konuşma tonu</h3>
+        <p>Sahadaki insanın dili. “Sevkiyat oluştur”, “Yükü planla” — sistem terimi değil, iş terimi.</p>
+      </div>
+      <div class="card">
+        <h3>Kaçınılan</h3>
+        <p>“Yapay zeka destekli”, “premium”, “devrim niteliğinde”. Ürün işini yaptığında zaten anlaşılır.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <section>
+    <p class="eyebrow">Önce / sonra</p>
+    <h2>Devralınan kimlik ve yerine geçen</h2>
+
+    <div class="ba">
+      <div class="ba-col">
+        <div class="ba-head ba-old">FinLens · devralınan</div>
+        <div class="ba-body">
+          <div class="mini">
+            <i style="background:#0F6E56"></i>
+            <i style="background:#527A6E"></i>
+            <i style="background:#C8920A"></i>
+          </div>
+          <p><strong style="color:var(--ink)">Orman yeşili + altın.</strong> Finansal analiz için kurulmuş palet.</p>
+          <p>Amblem: konsantrik halkalar — mercek, inceleme, analiz.</p>
+          <p>Başlık: “AI Finansal Analiz Platformu”.</p>
+        </div>
+      </div>
+
+      <div class="ba-col">
+        <div class="ba-head ba-new">Rota · yeni</div>
+        <div class="ba-body">
+          <div class="mini">
+            <i style="background:#14375F"></i>
+            <i style="background:#0C2340"></i>
+            <i style="background:#F59E0B"></i>
+          </div>
+          <p><strong style="color:var(--ink)">Sefer laciverti + sinyal amberi.</strong> Durum renkleriyle çakışmayan palet.</p>
+          <p>Amblem: yükselen güzergâh ve varış noktası.</p>
+          <p>Başlık: “Rota — Lojistik Operasyon Sistemi”.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <section>
+    <p class="eyebrow">Uygulama</p>
+    <h2>Projede değişecek dosyalar</h2>
+    <p class="lede">
+      Renk ve amblem tek bir kaynaktan besleniyor; aşağıdaki dosyalar dışında dokunulacak yer yok.
+    </p>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Dosya</th><th>Ne değişiyor</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Themes/Theme.cs</code></td>
+            <td>Açık ve koyu tema paleti — ana renk, aksan, yüzeyler, metin renkleri.</td>
+          </tr>
+          <tr>
+            <td><code>Layout/MudBlazorLogo.razor</code></td>
+            <td>Amblem yeni güzergâh işaretiyle değişir; dosya <code>RotaLogo.razor</code> olur.</td>
+          </tr>
+          <tr>
+            <td><code>wwwroot/icon.svg</code>, <code>favicon</code>, <code>icon-192/512</code></td>
+            <td>Uygulama ve sekme ikonları yeni amblem ve lacivert zeminle.</td>
+          </tr>
+          <tr>
+            <td><code>wwwroot/index.html</code></td>
+            <td>Sayfa başlığı, açıklama, paylaşım etiketleri, tema rengi — FinLens metinleri gider.</td>
+          </tr>
+          <tr>
+            <td><code>wwwroot/css/app.css</code></td>
+            <td>Sabit kodlanmış <code>#0F6E56</code> değerleri ve “Premium Fintech” başlığı.</td>
+          </tr>
+          <tr>
+            <td><code>wwwroot/manifest.webmanifest</code></td>
+            <td>Uygulama adı, kısa ad, tema ve zemin rengi.</td>
+          </tr>
+          <tr>
+            <td><code>Layout/PublicLayout.razor</code></td>
+            <td>Alt bilgideki marka adı ve tanım metni.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="lane"></div>
+
+  <footer>
+    Rota — Lojistik Operasyon Sistemi · Marka kimliği çalışması
+  </footer>
+</div>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Tam ekran imza.
+
+    Kanıt sayfası kaydırılabilir ve imza alanı orada işe yaramıyordu: parmağın aşağı yöndeki
+    hareketini ScrollView kendi kaydırması sanıp alıyor, geriye kopuk çizgiler kalıyordu. Bu
+    ekranda kaydırma yok — dokunuş gidebileceği tek yere, imza alanına gidiyor.
+
+    Alan da ekranın tamamı: telefon teslim alan kişiye uzatılıyor ve o kişi çoğu zaman
+    ayakta, tek eliyle imzalıyor. 200 piksellik bir şeride sığdırılmış imza, kâğıda atılana
+    benzemiyor.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Rota.Mobile.Controls"
+             x:Class="Rota.Mobile.Pages.SignaturePage"
+             Shell.NavBarIsVisible="False"
+             Title="İmza">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <VerticalStackLayout Grid.Row="0" Spacing="2" Padding="20,28,20,12">
+            <Label Text="İmza" Style="{StaticResource PageTitle}" />
+            <Label Text="Telefonu teslim alan kişiye verin; beyaz alana parmağıyla imzalasın."
+                   Style="{StaticResource Caption}" />
+        </VerticalStackLayout>
+
+        <!-- İmza alanı her zaman beyaz: kaydedilen görüntü koyu temada açılan bir belgede de
+             okunabilmeli. -->
+        <Border Grid.Row="1" Margin="16,0" Padding="0"
+                BackgroundColor="White"
+                Stroke="{StaticResource FieldBorder}" StrokeThickness="1"
+                StrokeShape="RoundRectangle 14">
+            <Grid>
+                <controls:SignaturePad x:Name="Signature" />
+
+                <!-- Kılavuz çizgi ayrı bir katman ve dokunuşa kapalı (InputTransparent):
+                     PNG yalnızca SignaturePad'den alınıyor, bu çizgi kaydedilen görüntüye
+                     girmiyor. İmzanın içine basılı bir çizgi, sonradan belgeye eklenen bir
+                     şey gibi durur. -->
+                <Grid InputTransparent="True" RowDefinitions="*,Auto,Auto" Padding="28,0,28,24">
+                    <BoxView Grid.Row="1" HeightRequest="1" Color="{StaticResource Divider}" />
+                    <Label Grid.Row="2" Text="Çizginin üstünü imzalayın" Margin="0,8,0,0"
+                           Style="{StaticResource Caption}"
+                           TextColor="{StaticResource TextSecondary}"
+                           HorizontalOptions="Center" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="2" Padding="16,12,16,16" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <!-- Panel: iPad'de yatay dolgusu kod arkasından büyütülüyor (WideScreen). İmza
+                 alanı dışarıda kalıyor, geniş ekranda tam genişlikte imzalanabilsin diye. -->
+            <VerticalStackLayout x:Name="Panel" Spacing="10">
+                <Button x:Name="SaveButton" Text="Kaydet" IsEnabled="False"
+                        Style="{StaticResource PrimaryAction}"
+                        Clicked="OnSaveClicked" />
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Button Grid.Column="0" Text="Temizle"
+                            Style="{StaticResource OutlineButton}" HeightRequest="52"
+                            Clicked="OnClearClicked" />
+                    <Button Grid.Column="1" Text="Vazgeç"
+                            Style="{StaticResource OutlineButton}" HeightRequest="52"
+                            Clicked="OnCancelClicked" />
+                </Grid>
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentPage>

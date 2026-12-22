@@ -1,0 +1,208 @@
+@page "/storefront/discounts"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject DiscountService DiscountApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Kuponlar</PageTitle>
+
+<PageShell Title="Kupon ve Kampanya" Description="Kod büyük/küçük harf ve noktalama farkını yok sayar — müşteri 'yaz-25' yazsa da 'YAZ25' kuponu tutar. Yüzde indirimde üst sınır koymak büyük sepetlerde indirimin kontrolden çıkmasını engeller.">
+    <ChildContent>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-2">Yeni kupon</MudText>
+        <MudGrid>
+            <MudItem xs="6" md="2">
+                <MudTextField T="string" @bind-Value="_code" Label="Kod"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="YAZ25" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudTextField T="string" @bind-Value="_name" Label="Kampanya adı"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudSelect T="string" @bind-Value="_type" Label="Tip"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var (value, label) in Types)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField T="decimal" @bind-Value="_value" Min="0"
+                                 Label="@(_type == "Percent" ? "Oran (%)" : "Tutar (TL)")"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense"
+                                 Disabled="@(_type == "FreeDelivery")" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField T="decimal" @bind-Value="_minimum" Min="0" Label="Asgari sepet (TL)"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="6" md="1">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                           Disabled="_busy" OnClick="CreateAsync">Ekle</MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_discounts.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">Henüz kupon tanımlanmadı.</MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_discounts" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Kod</MudTh><MudTh>Kampanya</MudTh><MudTh>İndirim</MudTh>
+                <MudTh>Asgari</MudTh><MudTh>Geçerlilik</MudTh>
+                <MudTh Style="text-align:right">Kullanım</MudTh>
+                <MudTh Style="text-align:right">Verilen indirim</MudTh>
+                <MudTh Style="text-align:center">Aktif</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kod">
+                    <span class="app-mono">@context.Code</span>
+                </MudTd>
+                <MudTd DataLabel="Kampanya">@context.Name</MudTd>
+                <MudTd DataLabel="İndirim">
+                    @DiscountLabel(context)
+                    @if (context.MaxDiscountAmount is { } cap)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            en çok @FormatMoney(cap) TL
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Asgari">
+                    @(context.MinimumSubtotal > 0 ? $"{FormatMoney(context.MinimumSubtotal)} TL" : "—")
+                </MudTd>
+                <MudTd DataLabel="Geçerlilik">@FormatWindow(context)</MudTd>
+                <MudTd DataLabel="Kullanım" Style="text-align:right">
+                    @context.UsedCount@(context.UsageLimit is { } limit ? $" / {limit}" : "")
+                </MudTd>
+                <MudTd DataLabel="Verilen indirim" Style="text-align:right">
+                    @(_usage.TryGetValue(context.Id, out var usage)
+                        ? $"{FormatMoney(usage.TotalDiscount)} TL" : "—")
+                </MudTd>
+                <MudTd Style="text-align:center">
+                    <MudSwitch T="bool" Value="context.IsActive" Color="Color.Success"
+                               ValueChanged="@(v => ToggleAsync(context, v))" />
+                </MudTd>
+                <MudTd>
+                    <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete"
+                                   Color="Color.Error" OnClick="@(() => DeleteAsync(context))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label)[] Types =
+    [
+        ("Percent", "Yüzde"), ("Amount", "Tutar"), ("FreeDelivery", "Teslimat bedava"),
+    ];
+
+    private List<DiscountDto> _discounts = new();
+    private Dictionary<Guid, DiscountUsageDto> _usage = new();
+
+    private string _code = "";
+    private string _name = "";
+    private string _type = "Percent";
+    private decimal _value = 10;
+    private decimal _minimum;
+
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _discounts = await DiscountApi.GetAsync() ?? new();
+            _usage = (await DiscountApi.GetUsageAsync() ?? new()).ToDictionary(u => u.DiscountId);
+        }
+        catch { Snackbar.Add("Kuponlar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))
+        {
+            Snackbar.Add("Kod ve kampanya adı zorunlu.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            // Yüzde oran olduğu gibi, tutar kuruşa çevrilerek gider.
+            var value = _type == "Percent" ? (long)_value : ToKurus(_value);
+
+            var ok = await DiscountApi.CreateAsync(
+                _code, _name, _type, _type == "FreeDelivery" ? 0 : value,
+                ToKurus(_minimum), null, null, null, null, null);
+
+            if (!ok)
+            {
+                Snackbar.Add("Kupon eklenemedi — bu kod zaten kullanılıyor olabilir.", Severity.Error);
+                return;
+            }
+
+            _code = "";
+            _name = "";
+            _minimum = 0;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleAsync(DiscountDto discount, bool active)
+    {
+        if (await DiscountApi.SetActiveAsync(discount, active)) await LoadAsync();
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private async Task DeleteAsync(DiscountDto discount)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Kuponu sil", $"{discount.Code} silinsin mi? Kullanım geçmişi korunur.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await DiscountApi.DeleteAsync(discount.Id)) await LoadAsync();
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private static long ToKurus(decimal lira) => (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static string DiscountLabel(DiscountDto discount) => discount.Type switch
+    {
+        "Percent" => $"%{discount.Value}",
+        "Amount" => $"{FormatMoney(discount.Value)} TL",
+        _ => "Teslimat bedava",
+    };
+
+    private static string FormatWindow(DiscountDto discount) => (discount.StartsAt, discount.EndsAt) switch
+    {
+        (null, null) => "süresiz",
+        ({ } from, null) => $"{from.ToLocalTime():dd.MM.yyyy} →",
+        (null, { } to) => $"→ {to.ToLocalTime():dd.MM.yyyy}",
+        ({ } from, { } to) => $"{from.ToLocalTime():dd.MM} – {to.ToLocalTime():dd.MM.yyyy}",
+    };
+}

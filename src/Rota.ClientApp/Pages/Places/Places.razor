@@ -1,0 +1,183 @@
+@page "/places"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject PlaceService PlaceService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Adresler</PageTitle>
+
+<PageShell Title="Adresler & Konumlar" Description="Alım ve teslim noktaları, depo ve müşteri adresleri.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showCreate = !_showCreate)">Adres Ekle</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudGrid>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_name" Label="Ad" Required="true" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_province" Label="İl" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_district" Label="İlçe" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_city" Label="Şehir" /></MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showCreate = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_loading) { <ContentLoader Rows="5" /> }
+    else if (_items.Count == 0) { <EmptyState Icon="@Icons.Material.Outlined.PinDrop"
+                    Title="Henüz adres yok"
+                    Description="Adres eklediğinizde siparişlerde alım/teslim noktası olarak seçebilirsiniz." /> }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Ad</MudTh><MudTh>İl</MudTh><MudTh>İlçe</MudTh><MudTh>Konum</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ad">@context.Name</MudTd>
+                <MudTd DataLabel="İl">@(context.Province ?? "—")</MudTd>
+                <MudTd DataLabel="İlçe">@(context.District ?? "—")</MudTd>
+                <MudTd DataLabel="Konum">@(context.Latitude.HasValue ? $"{context.Latitude:0.0000}, {context.Longitude:0.0000}" : "—")</MudTd>
+                <MudTd>
+                    <MudStack Row Spacing="0">
+                        <MudTooltip Text="Düzenle">
+                            <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="_busy"
+                                           OnClick="@(() => OpenEdit(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Sil">
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           Disabled="_busy" OnClick="@(() => DeleteAsync(context))" />
+                        </MudTooltip>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Adreste aktif/pasif kavramı yok — varlıkta durum alanı bulunmuyor. Kullanılmayan
+   adres siliniyor, kullanılan adres zaten silinemiyor. *@
+<MudDialog @bind-Visible="_editOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Adresi düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_editName" Label="Ad" Required="true" Immediate="true" Class="mb-3" />
+        <MudTextField @bind-Value="_editProvince" Label="İl" Class="mb-3" />
+        <MudTextField @bind-Value="_editDistrict" Label="İlçe" Class="mb-3" />
+        <MudTextField @bind-Value="_editCity" Label="Şehir"
+                      HelperText="Koordinat bu formdan değiştirilmiyor; mevcut konum korunur." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveEditAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_editName))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<PlaceDto> _items = new();
+    private bool _loading = true, _busy, _showCreate;
+    private string _name = "";
+    private string? _city, _district, _province;
+
+    // ── Düzenleme ────────────────────────────────────────────────────────────
+    private bool _editOpen;
+    private Guid _editId;
+    private string _editName = "";
+    private string? _editCity, _editDistrict, _editProvince;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _items = (await PlaceService.GetPlacesAsync())?.Items ?? new(); }
+        catch { Snackbar.Add("Adresler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) { Snackbar.Add("Ad zorunludur.", Severity.Warning); return; }
+        _busy = true;
+        try
+        {
+            if (await PlaceService.CreatePlaceAsync(_name, _city, _district, _province, null, null))
+            {
+                Snackbar.Add("Adres eklendi.", Severity.Success);
+                _name = ""; _city = _district = _province = null; _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    // ── Düzenleme ve silme ───────────────────────────────────────────────────
+
+    private void OpenEdit(PlaceDto place)
+    {
+        _editId = place.Id;
+        _editName = place.Name;
+        _editCity = place.City;
+        _editDistrict = place.District;
+        _editProvince = place.Province;
+        _editOpen = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editName)) return;
+
+        _busy = true;
+        try
+        {
+            // Koordinat gönderilmiyor: sunucu yalnızca boylam+enlem birlikte gelirse
+            // konumu değiştiriyor, dolayısıyla mevcut nokta olduğu gibi kalıyor.
+            if (await PlaceService.UpdatePlaceAsync(_editId, _editName, _editCity, _editDistrict, _editProvince))
+            {
+                Snackbar.Add("Adres güncellendi.", Severity.Success);
+                _editOpen = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Güncellenemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(PlaceDto place)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Adresi sil",
+            $"{place.Name} silinecek. Siparişte, seferde ya da bir kayıtta kullanılıyorsa silinmez.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var (ok, error) = await PlaceService.DeletePlaceAsync(place.Id);
+
+            if (ok)
+            {
+                Snackbar.Add("Adres silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+}
