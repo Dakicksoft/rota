@@ -1,0 +1,190 @@
+@page "/"
+@page "/{StoreSlug}"
+@inject CatalogService Api
+@inject StoreOptions Store
+@inject ISnackbar Snackbar
+
+<PageTitle>@Store.StoreName</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="pb-10">
+    <MudStack Spacing="4">
+        @* Arama ve kategori üstte: vitrinde ilk iş aradığını bulmak. *@
+        <MudStack Row Spacing="3" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+            <MudTextField @bind-Value="_search" Label="Ürün ara" Variant="Variant.Outlined"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                          Immediate="false" OnKeyUp="OnSearchKeyUp" Style="flex:1;min-width:220px" />
+
+            @if (_categories is { Count: > 0 })
+            {
+                <MudSelect T="Guid?" Value="_categoryId" ValueChanged="OnCategoryChanged"
+                           Label="Kategori" Variant="Variant.Outlined" Clearable="true"
+                           Style="min-width:200px">
+                    @foreach (var category in _categories)
+                    {
+                        <MudSelectItem T="Guid?" Value="@category.Id">@category.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+        </MudStack>
+
+        @if (_loading)
+        {
+            <ContentLoader Variant="LoaderVariant.Cards" Rows="8" />
+        }
+        else if (_products is null)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                        Title="Ürünler yüklenemedi"
+                        Description="Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                        Tekrar dene
+                    </MudButton>
+                </Actions>
+            </EmptyState>
+        }
+        else if (_products.Items.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                        Title="Ürün bulunamadı"
+                        Description="Aramanızı değiştirip tekrar deneyin." />
+        }
+        else
+        {
+            <MudGrid Spacing="3">
+                @foreach (var product in _products.Items)
+                {
+                    <MudItem xs="12" sm="6" md="4" lg="3">
+                        <MudPaper Outlined="true" Elevation="0" Class="rounded-lg h-100 d-flex flex-column">
+                            <MudStack Spacing="0" Class="pa-3 flex-grow-1">
+                                <MudText Typo="Typo.body1" Class="font-weight-medium">@product.Name</MudText>
+
+                                @if (!string.IsNullOrWhiteSpace(product.Description))
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        @Truncate(product.Description)
+                                    </MudText>
+                                }
+
+                                <MudSpacer />
+
+                                <MudStack Row AlignItems="AlignItems.Baseline" Spacing="2" Class="mt-3">
+                                    <MudText Typo="Typo.h6">@Money(product.EffectivePrice) @product.Currency</MudText>
+
+                                    @* İndirimliyse eski fiyat üstü çizili: indirimin
+                                       görünmesi satın alma kararını doğrudan etkiliyor. *@
+                                    @if (product.IsOnSale)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary"
+                                                 Style="text-decoration:line-through">
+                                            @Money(product.Price)
+                                        </MudText>
+                                    }
+                                </MudStack>
+                            </MudStack>
+
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                                       Class="rounded-0 rounded-b-lg"
+                                       StartIcon="@Icons.Material.Filled.AddShoppingCart"
+                                       Disabled="@(_adding == product.Id)"
+                                       OnClick="@(() => AddAsync(product))">
+                                Sepete ekle
+                            </MudButton>
+                        </MudPaper>
+                    </MudItem>
+                }
+            </MudGrid>
+
+            @if (_products.TotalPages > 1)
+            {
+                <MudStack Row Justify="Justify.Center">
+                    <MudPagination Count="_products.TotalPages" Selected="_page"
+                                   SelectedChanged="GoToPageAsync" Color="Color.Primary" />
+                </MudStack>
+            }
+        }
+    </MudStack>
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    private PagedProducts? _products;
+    private List<CategoryDto>? _categories;
+    private bool _loading = true;
+    private int _page = 1;
+    private string? _search;
+    private Guid? _categoryId;
+    private Guid? _adding;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetCategoriesAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+
+        try
+        {
+            _products = await Api.GetProductsAsync(_page, _categoryId, _search);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // Her tuşta arama yapmak sunucuyu boşuna yorar; Enter yeterli.
+    private async Task OnSearchKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter")
+        {
+            _page = 1;
+            await LoadAsync();
+        }
+    }
+
+    private async Task OnCategoryChanged(Guid? categoryId)
+    {
+        _categoryId = categoryId;
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        _page = page;
+        await LoadAsync();
+    }
+
+    private async Task AddAsync(ProductDto product)
+    {
+        _adding = product.Id;
+
+        try
+        {
+            var cart = await Api.GetOrCreateCartAsync();
+
+            if (cart is null || await Api.AddItemAsync(cart.Id, product.Id, 1) is null)
+            {
+                Snackbar.Add("Ürün sepete eklenemedi. Tekrar deneyin.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add($"{product.Name} sepete eklendi.", Severity.Success);
+        }
+        finally
+        {
+            _adding = null;
+        }
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static string Truncate(string text) =>
+        text.Length <= 90 ? text : text[..90].TrimEnd() + "…";
+}

@@ -1,0 +1,59 @@
+﻿@page "/account/confirm-email"
+
+
+<PageTitle>Doğrulamayı Onayla</PageTitle>
+<div class="auth-form">
+    <MudText Typo="Typo.h5" Class="auth-form-title">Doğrulamayı Onayla</MudText>
+    <div class="d-flex flex-column gap-2">
+        @if (success)
+        {
+            <MudAlert Severity="Severity.Success">@message</MudAlert>
+            <MudButton Href="/account/signin">Giriş yap</MudButton>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Error">@message</MudAlert>
+        }
+    </div>
+</div>
+@code {
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "userId")]
+    public string? UserId { get; set; }
+    private bool success { get; set; }
+    private string? message { get; set; }
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(Code))
+        {
+            message = "Bu bağlantı eksik görünüyor. E-postanızdaki doğrulama bağlantısına tekrar tıklayın.";
+        }
+        else
+        {
+
+            var result = await ApiClientServiceProxy.ExecuteAsync(() => ApiClient.Account.ConfirmEmail.GetAsync(requestConfiguration =>
+            {
+                requestConfiguration.QueryParameters.Code = Code;
+                requestConfiguration.QueryParameters.UserId = UserId;
+            }
+               ));
+
+            result.Switch(
+                ok =>
+                {
+                    success = true;
+                    message = "E-posta adresiniz doğrulandı. Artık giriş yapabilirsiniz.";
+                },
+                invalid =>
+                {
+                    message = ApiErrorMessage.From(invalid,
+                        "Bu doğrulama bağlantısı geçersiz veya süresi dolmuş. Giriş ekranından yeni bir bağlantı isteyebilirsiniz.");
+                },
+                error =>
+                {
+                    message = "E-posta adresinizi şu an doğrulayamadık. Birazdan bağlantıya tekrar tıklayın.";
+                });
+        }
+    }
+}

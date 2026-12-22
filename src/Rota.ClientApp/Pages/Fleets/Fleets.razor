@@ -1,0 +1,176 @@
+@page "/fleets"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject FleetService FleetService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Filolar</PageTitle>
+
+<PageShell Title="Filolar" Description="Sürücü ve araçları gruplayın; filo bazında görev ve bölge tanımlayın.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => OpenForm(null))">Filo Ekle</MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_loading) { <ContentLoader Rows="5" /> }
+    else if (_items.Count == 0) { <EmptyState Icon="@Icons.Material.Outlined.Groups"
+                    Title="Henüz filo yok"
+                    Description="Filo, sürücü ve araçları bir arada yönetmenin yolu — örneğin şehir içi dağıtım ekibi." /> }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Ad</MudTh><MudTh>Görev</MudTh><MudTh>Durum</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ad">@context.Name</MudTd>
+                <MudTd DataLabel="Görev">@(context.Task ?? "—")</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@(IsInactive(context) ? Color.Warning : Color.Default)">
+                        @context.StatusLabel
+                    </MudChip>
+                </MudTd>
+                <MudTd>
+                    <MudStack Row Spacing="0">
+                        <MudTooltip Text="Düzenle">
+                            <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="_busy"
+                                           OnClick="@(() => OpenForm(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="@(IsInactive(context) ? "Yeniden aç" : "Pasife al")">
+                            <MudIconButton aria-label="@(IsInactive(context) ? "Yeniden aç" : "Pasife al")" Size="Size.Small" Disabled="_busy"
+                                           Icon="@(IsInactive(context) ? Icons.Material.Filled.PlayArrow : Icons.Material.Filled.PauseCircle)"
+                                           OnClick="@(() => ToggleActiveAsync(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Sil">
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           Disabled="_busy" OnClick="@(() => DeleteAsync(context))" />
+                        </MudTooltip>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Ekleme ve düzenleme aynı form: alanlar birebir aynı. *@
+<MudDialog @bind-Visible="_formOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing is null ? "Filo Ekle" : "Filoyu Düzenle")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_name" Label="Ad" Required="true" Immediate="true" Class="mb-3" />
+        <MudTextField @bind-Value="_task" Label="Görev" HelperText="Örn. şehir içi dağıtım, uzun yol." />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _formOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<FleetDto> _items = new();
+    private bool _loading = true, _busy, _formOpen;
+
+    private FleetDto? _editing;
+    private string _name = "";
+    private string? _task;
+
+    private static bool IsInactive(FleetDto fleet) =>
+        string.Equals(fleet.Status, "inactive", StringComparison.OrdinalIgnoreCase);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _items = (await FleetService.GetFleetsAsync())?.Items ?? new(); }
+        catch { Snackbar.Add("Filolar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private void OpenForm(FleetDto? fleet)
+    {
+        _editing = fleet;
+        _name = fleet?.Name ?? "";
+        _task = fleet?.Task;
+        _formOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name)) { Snackbar.Add("Ad zorunludur.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            var ok = _editing is null
+                ? await FleetService.CreateFleetAsync(_name, _task)
+                // Renk bu formda düzenlenmiyor; gönderilmezse sunucu onu null'a çeker
+                // ve haritadaki filo rengi sessizce kaybolurdu.
+                : await FleetService.UpdateFleetAsync(_editing.Id, _name, _task, _editing.Color);
+
+            if (!ok)
+            {
+                Snackbar.Add(_editing is null ? "Eklenemedi." : "Güncellenemedi.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(_editing is null ? "Filo eklendi." : "Filo güncellendi.", Severity.Success);
+            _formOpen = false;
+            await LoadAsync();
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleActiveAsync(FleetDto fleet)
+    {
+        var target = IsInactive(fleet) ? "active" : "inactive";
+
+        _busy = true;
+        try
+        {
+            if (await FleetService.SetFleetStatusAsync(fleet.Id, target))
+            {
+                Snackbar.Add(IsInactive(fleet) ? "Filo yeniden açıldı." : "Filo pasife alındı.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(FleetDto fleet)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Filoyu sil",
+            $"{fleet.Name} silinecek. Sürücü ve araç üyelikleri kaldırılır — sürücüler ve araçlar silinmez.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var (ok, error) = await FleetService.DeleteFleetAsync(fleet.Id);
+
+            if (ok)
+            {
+                Snackbar.Add("Filo silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none" role="img" aria-label="Rota">
+  <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"
+        stroke-dasharray="62" stroke-dashoffset="62">
+    <animate attributeName="stroke-dashoffset" values="62;0;0;62"
+             keyTimes="0;0.45;0.85;1" dur="3.2s" repeatCount="indefinite"/>
+  </path>
+  <circle cx="34" cy="14" r="4.4" fill="#F59E0B" opacity="0">
+    <animate attributeName="opacity" values="0;0;1;1;0"
+             keyTimes="0;0.42;0.5;0.85;1" dur="3.2s" repeatCount="indefinite"/>
+  </circle>
+</svg>

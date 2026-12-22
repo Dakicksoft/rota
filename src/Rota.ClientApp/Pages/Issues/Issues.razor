@@ -1,0 +1,226 @@
+@page "/issues"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject IssueService IssueService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Arızalar</PageTitle>
+
+<PageShell Title="Arızalar" Description="Araç ve sürücü kaynaklı arıza bildirimleri.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showCreate = !_showCreate)">Arıza Bildir</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudGrid>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_title" Label="Başlık" Required="true" /></MudItem>
+                <MudItem xs="12" sm="3"><MudTextField @bind-Value="_category" Label="Kategori" /></MudItem>
+                <MudItem xs="12" sm="3">
+                    <MudSelect T="string" @bind-Value="_priority" Label="Öncelik" Dense="true">
+                        <MudSelectItem T="string" Value="@("low")">Düşük</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("medium")">Orta</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("high")">Yüksek</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("critical")">Kritik</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showCreate = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_loading) { <ContentLoader Rows="5" /> }
+    else if (_items.Count == 0) { <EmptyState Icon="@Icons.Material.Outlined.ReportProblem" Title="Henüz arıza kaydı yok" Description="Bildirilen arızalar burada toplanır ve bakım planına dönüşebilir." /> }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent><MudTh>Başlık</MudTh><MudTh>Kategori</MudTh><MudTh>Öncelik</MudTh><MudTh>Durum</MudTh><MudTh Style="text-align:right">İşlem</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Başlık">@context.Title</MudTd>
+                <MudTd DataLabel="Kategori">@(context.Category ?? "—")</MudTd>
+                <MudTd DataLabel="Öncelik">
+                    <MudChip T="string" Size="Size.Small" Color="PriorityColor(context.Priority)">
+                        @PriorityLabel(context.Priority)
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Durum"><MudChip T="string" Size="Size.Small" Color="@(context.Status == "resolved" ? Color.Success : Color.Default)">@context.StatusLabel</MudChip></MudTd>
+                <MudTd Style="text-align:right">
+                    <MudStack Row Spacing="0" Justify="Justify.FlexEnd" AlignItems="AlignItems.Center">
+                        @if (context.Status != "resolved")
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => ResolveAsync(context.Id))">Çöz</MudButton>
+                        }
+                        <MudTooltip Text="Düzenle">
+                            <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="_busy"
+                                           OnClick="@(() => OpenEdit(context))" />
+                        </MudTooltip>
+                        <MudTooltip Text="Sil">
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           Disabled="_busy" OnClick="@(() => DeleteAsync(context))" />
+                        </MudTooltip>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Düzenleme durumu içermiyor: "Çöz" düğmesi ve durum ucu onu ayrıca yürütüyor.
+   Aynı forma konsaydı başlığı düzelten kullanıcı kapanmış arızayı yeniden açabilirdi. *@
+<MudDialog @bind-Visible="_editOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Arıza bildirimini düzelt</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_editTitle" Label="Başlık" Required="true" Immediate="true" Class="mb-3" />
+        <MudTextField @bind-Value="_editCategory" Label="Kategori" Class="mb-3" />
+        <MudSelect T="string" @bind-Value="_editPriority" Label="Öncelik" Dense="true" Class="mb-3">
+            <MudSelectItem T="string" Value="@("low")">Düşük</MudSelectItem>
+            <MudSelectItem T="string" Value="@("medium")">Orta</MudSelectItem>
+            <MudSelectItem T="string" Value="@("high")">Yüksek</MudSelectItem>
+            <MudSelectItem T="string" Value="@("critical")">Kritik</MudSelectItem>
+        </MudSelect>
+        <MudTextField @bind-Value="_editReport" Label="Açıklama" Lines="3" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveEditAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_editTitle))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // ── Düzenleme ────────────────────────────────────────────────────────────
+    private bool _editOpen;
+    private IssueDto? _editing;
+    private string _editTitle = "", _editPriority = "medium";
+    private string? _editCategory, _editReport;
+
+    private List<IssueDto> _items = new();
+    private bool _loading = true, _busy, _showCreate;
+    private string _title = "", _priority = "medium";
+    private string? _category;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _items = (await IssueService.GetIssuesAsync())?.Items ?? new(); }
+        catch { Snackbar.Add("Arızalar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title)) { Snackbar.Add("Başlık zorunludur.", Severity.Warning); return; }
+        _busy = true;
+        try
+        {
+            if (await IssueService.CreateIssueAsync(_title, _category, _priority))
+            {
+                Snackbar.Add("Arıza bildirildi.", Severity.Success);
+                _title = ""; _category = null; _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ResolveAsync(Guid id)
+    {
+        if (await IssueService.UpdateStatusAsync(id, "resolved"))
+        {
+            Snackbar.Add("Arıza çözüldü olarak işaretlendi.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private static Color PriorityColor(string p) => p switch
+    {
+        "critical" => Color.Error,
+        "high" => Color.Warning,
+        "low" => Color.Default,
+        _ => Color.Info,
+    };
+
+    // ── Düzenleme ve silme ───────────────────────────────────────────────────
+
+    private void OpenEdit(IssueDto issue)
+    {
+        _editing = issue;
+        _editTitle = issue.Title;
+        _editCategory = issue.Category;
+        _editPriority = issue.Priority;
+        _editReport = issue.Report;
+        _editOpen = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_editing is not { } issue || string.IsNullOrWhiteSpace(_editTitle)) return;
+
+        _busy = true;
+        try
+        {
+            // Tür, araç ve sürücü bu formda yok ama geri gönderiliyor; gönderilmezse
+            // başlığı düzelten kaydetme arızanın hangi araca ait olduğunu silerdi.
+            var ok = await IssueService.UpdateIssueAsync(
+                issue.Id, _editTitle, _editCategory, issue.Type, _editPriority, _editReport,
+                issue.VehicleId, issue.DriverId);
+
+            if (!ok) { Snackbar.Add("Güncellenemedi.", Severity.Error); return; }
+
+            Snackbar.Add("Arıza güncellendi.", Severity.Success);
+            _editOpen = false;
+            await LoadAsync();
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(IssueDto issue)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Arıza kaydını sil",
+            $"\"{issue.Title}\" silinecek.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            if (await IssueService.DeleteIssueAsync(issue.Id))
+            {
+                Snackbar.Add("Arıza kaydı silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Silinemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// Önceliğin Türkçe karşılığı. Kodlar formdaki seçim listesinde zaten sabitti;
+    /// tabloda ham hâlleri ("high", "critical") görünüyordu.
+    /// </summary>
+    private static string PriorityLabel(string? priority) => priority?.Trim().ToLowerInvariant() switch
+    {
+        "low" => "Düşük",
+        "medium" => "Orta",
+        "high" => "Yüksek",
+        "critical" => "Kritik",
+        _ => priority ?? "—",
+    };
+}

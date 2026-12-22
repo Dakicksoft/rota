@@ -1,0 +1,25 @@
+@* Üretilen UBL-TR XML'ini olduğu gibi gösteren basit önizleme penceresi. *@
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@Title — UBL-TR 1.2</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3"
+                  Style="max-height:60vh; overflow:auto; background:var(--mud-palette-background-grey)">
+            <pre style="margin:0; white-space:pre-wrap; word-break:break-all; font-size:.75rem">@Xml</pre>
+        </MudPaper>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public string Xml { get; set; } = string.Empty;
+    [Parameter] public string Title { get; set; } = string.Empty;
+
+    private void Close() => MudDialog.Close();
+}

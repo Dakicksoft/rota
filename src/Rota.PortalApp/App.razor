@@ -1,0 +1,33 @@
+@*
+    Portalın kökü. Giriş yapılmamışsa her yol giriş ekranına düşüyor; portal verisinin
+    tamamı müşteriye özel, açık bir sayfası yok.
+*@
+<CascadingAuthenticationState>
+    <MudThemeProvider Theme="@Theme.ApplicationTheme()" @bind-IsDarkMode="_isDarkMode" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(PortalLayout)">
+                <NotAuthorized>
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+        <NotFound>
+            <LayoutView Layout="@typeof(PortalLayout)">
+                <EmptyState Icon="@Icons.Material.Outlined.SearchOff"
+                            Title="Sayfa bulunamadı"
+                            Description="Aradığınız sayfa taşınmış ya da hiç var olmamış olabilir." />
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>
+
+@code {
+    // Sistem tercihine uyuyor: portal günde birkaç dakika açılan bir ekran, kullanıcıyı
+    // ayrı bir tema tercihi yapmaya zorlamanın karşılığı yok.
+    private bool _isDarkMode;
+}

@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Sefer rotası.
+
+    Görev listesi siparişleri gösterir; bu ekran rotayı. Aradaki fark sürücü için gerçek:
+    bir depodan üç teslimat yapılan seferde yükün alındığı durak hiçbir siparişe bağlı
+    değildir ve iş listesinde hiç görünmez. Sürücü nereden yükleyeceğini buradan görüyor.
+
+    Sıra sunucudan geliyor (sefer planındaki durak sırası) — telefon yeniden sıralamıyor:
+    dispeçin planladığı rotayı değiştirmek sürücünün işi değil.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:Rota.Mobile.Services"
+             x:Class="Rota.Mobile.Pages.TripPage"
+             Title="Sefer">
+
+    <!-- Yükleme listesi seferin bir parçası: rampada yükü alan sürücü buradan açar. -->
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Yükleme" Clicked="OnLoadingClicked" />
+    </ContentPage.ToolbarItems>
+
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- ── Sonraki durak ──────────────────────────────────────────────
+             Ekranın tepesinde tek bir soru cevaplanıyor: şimdi nereye gidiyorum.
+             Liste aşağıda duruyor ama sürücü direksiyondayken listeyi taramamalı. -->
+        <Border Grid.Row="0" x:Name="NextStopCard" Style="{StaticResource Card}"
+                Margin="16,12,16,4" IsVisible="False">
+            <VerticalStackLayout Spacing="10">
+                <Label x:Name="ManifestLabel" Style="{StaticResource Caption}" />
+
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <Border Grid.Column="0" x:Name="NextBadge"
+                            WidthRequest="34" HeightRequest="34" Padding="0"
+                            StrokeShape="RoundRectangle 17" StrokeThickness="0"
+                            VerticalOptions="Center">
+                        <Label x:Name="NextBadgeLabel" FontSize="14"
+                               FontFamily="GeistSemibold"
+                               TextColor="{StaticResource White}"
+                               HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+
+                    <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                        <Label x:Name="NextTitle" Style="{StaticResource SectionTitle}" />
+                        <Label x:Name="NextSubtitle" Style="{StaticResource Caption}" />
+                    </VerticalStackLayout>
+                </Grid>
+
+                <Button x:Name="NavigateButton" Text="Yol tarifi al"
+                        Clicked="OnNavigateNextClicked" IsVisible="False" />
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- ── Duraklar ───────────────────────────────────────────────── -->
+        <RefreshView Grid.Row="1" x:Name="Refresher" Refreshing="OnRefreshing">
+            <CollectionView x:Name="StopList" SelectionMode="None">
+
+                <CollectionView.EmptyView>
+                    <Grid Padding="32,60">
+                        <VerticalStackLayout Spacing="14" HorizontalOptions="Center">
+                            <Label Text="Sefere bağlı değilsiniz"
+                                   Style="{StaticResource SectionTitle}"
+                                   HorizontalTextAlignment="Center" />
+                            <Label Text="Size bir sefer planlandığında rotanız burada görünecek. Aşağı çekerek yenileyebilirsiniz."
+                                   Style="{StaticResource Caption}"
+                                   HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+                </CollectionView.EmptyView>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="services:DriverStop">
+                        <Border Style="{StaticResource Card}" Margin="16,6" Padding="14">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+
+                                <!-- Sıra numarası; rengi durak türünü taşıyor (alım/teslim),
+                                     uğranmış durakta griye düşüyor. -->
+                                <Border Grid.Column="0" WidthRequest="30" HeightRequest="30" Padding="0"
+                                        StrokeShape="RoundRectangle 15" StrokeThickness="0"
+                                        VerticalOptions="Center"
+                                        BackgroundColor="{Binding ., Converter={StaticResource StopColor}}">
+                                    <Label Text="{Binding SequenceLabel}" FontSize="13"
+                                           FontFamily="GeistSemibold"
+                                           TextColor="{StaticResource White}"
+                                           HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+
+                                <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                    <Label Text="{Binding Title}" FontSize="15"
+                                           FontFamily="GeistSemibold"
+                                           LineBreakMode="TailTruncation" />
+                                    <Label Text="{Binding Subtitle}" Style="{StaticResource Caption}" />
+                                </VerticalStackLayout>
+
+                                <!-- Her durağın kendi yol tarifi: sürücü sıradaki durağa
+                                     gitmeden önce sonrakine de bakabilmeli. -->
+                                <Button Grid.Column="2" Text="Yol tarifi"
+                                        IsVisible="{Binding HasLocation}"
+                                        FontSize="12" Padding="12,4" HeightRequest="34"
+                                        VerticalOptions="Center"
+                                        Clicked="OnStopNavigateClicked" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</ContentPage>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android'in tema renkleri. Buradaki değerler MAUI şablonundan gelen .NET moru (#512BD4) idi ve
+    durum çubuğu uygulamanın kendi başlığının üstünde mor bir bant olarak duruyordu — uygulamanın
+    hiçbir yerinde olmayan bir renk, ekranın en üstünde.
+
+    Değerler Resources/Styles/Colors.xaml ile aynı: Primary #14375F, PrimaryDark #0C2340,
+    Accent #F59E0B. İki dosya ayrı çünkü biri Android temasını, diğeri MAUI'nin kendi görsel
+    ağacını boyuyor; aynı rengi iki yerde yazmak kaçınılmaz, ayrışmaları değil.
+-->
+<resources>
+    <!-- Görev listesinde durum çubuğu bunu alıyor ve başlık bandıyla tek parça oluyor. -->
+    <color name="colorPrimary">#14375F</color>
+
+    <!-- Android sürümüne göre durum çubuğunun koyu karşılığı; açılış ekranının ve uygulama
+         ikonunun zemini de bu, yani hangi sürümde hangisi çizilirse çizilsin renk markanın
+         içinde kalıyor. -->
+    <color name="colorPrimaryDark">#0C2340</color>
+
+    <color name="colorAccent">#F59E0B</color>
+</resources>

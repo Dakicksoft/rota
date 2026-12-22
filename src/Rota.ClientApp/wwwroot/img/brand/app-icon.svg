@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Rota">
+  <rect width="64" height="64" rx="14" fill="#0C2340"/>
+  <g transform="translate(11 11) scale(0.885)">
+    <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14" fill="none" stroke="#F59E0B" stroke-width="3.6" stroke-linecap="round"/>
+    <circle cx="34" cy="14" r="4.4" fill="#EAF2FB"/>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+@*
+    Oturumu olmayan kullanıcıyı giriş ekranına götürür.
+
+    <b>firstRender şart:</b> OnAfterRender her çizimde çalışır. Koşulsuz bırakıldığında
+    NavigateTo her çizimde yeniden tetikleniyor, o da LocationChanged üretip yeni bir çizime
+    yol açıyordu — adres çubuğunun sürekli titremesinin ve geçmişin bu adresle dolmasının
+    sebebi buydu.
+
+    <b>replace:</b> yönlendirme bir ara durak; kullanıcının geri tuşu bu adrese takılmamalı.
+*@
+
+@code {
+    private bool _navigated;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender || _navigated) return;
+
+        _navigated = true;
+        Navigation.NavigateTo("/account/signin", replace: true);
+    }
+}

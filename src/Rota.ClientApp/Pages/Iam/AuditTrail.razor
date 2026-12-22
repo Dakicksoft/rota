@@ -1,0 +1,169 @@
+@page "/iam/audit"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject AuditService AuditApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Denetim İzi</PageTitle>
+
+<PageShell Title="Denetim İzi" Description="Kim, ne zaman, hangi kaydın hangi alanını değiştirdi. Tarife, fatura, hakediş, cari ve sipariş gibi para ve sorumluluk doğuran kayıtlar izlenir; konum ve okutma gibi yüksek hacimli akışlar bilerek dışarıda.">
+    <ChildContent>
+    <MudStack Row Wrap="Wrap.Wrap" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+        <MudSelect T="string" Value="_tableName" ValueChanged="@(v => FilterAsync(tableName: v))"
+                   Label="Kayıt tipi" Dense="true" Margin="Margin.Dense" Clearable="true"
+                   Style="min-width:200px">
+            @foreach (var table in _tables)
+            {
+                <MudSelectItem T="string" Value="@table">@table</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="string" Value="_auditType" ValueChanged="@(v => FilterAsync(auditType: v))"
+                   Label="İşlem" Dense="true" Margin="Margin.Dense" Clearable="true"
+                   Style="min-width:160px">
+            @foreach (var (value, label, _) in Types)
+            {
+                <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+            }
+        </MudSelect>
+        <MudDatePicker @bind-Date="_from" Label="Başlangıç" Dense="true" Margin="Margin.Dense"
+                       Clearable="true" Style="min-width:150px" />
+        <MudDatePicker @bind-Date="_to" Label="Bitiş" Dense="true" Margin="Margin.Dense"
+                       Clearable="true" Style="min-width:150px" />
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="@(() => FilterAsync())">
+            Uygula
+        </MudButton>
+    </MudStack>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">
+            Bu filtreyle değişiklik kaydı yok. İz yalnızca izlenen kayıtlar değiştiğinde oluşur.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true"
+                  T="AuditTrailDto" OnRowClick="@(e => ShowDetailAsync(e.Item))"
+                  RowClass="cursor-pointer">
+            <HeaderContent>
+                <MudTh>Zaman</MudTh><MudTh>Kullanıcı</MudTh><MudTh>İşlem</MudTh>
+                <MudTh>Kayıt tipi</MudTh><MudTh>Kayıt</MudTh><MudTh>Değişen alan</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Zaman">@context.DateTime.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</MudTd>
+                <MudTd DataLabel="Kullanıcı">@(context.UserName ?? "sistem")</MudTd>
+                <MudTd DataLabel="İşlem">
+                    <MudChip T="string" Size="Size.Small" Color="@TypeColor(context.AuditType)">
+                        @context.AuditTypeLabel
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Kayıt tipi">@context.TableName</MudTd>
+                <MudTd DataLabel="Kayıt">
+                    <span class="app-mono">
+                        @(context.RecordId ?? "—")
+                    </span>
+                </MudTd>
+                <MudTd DataLabel="Değişen alan">
+                    @context.ChangedFieldCount
+                    @if (context.AffectedColumns.Count > 0)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            @string.Join(", ", context.AffectedColumns.Take(4))
+                        </MudText>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        @if (_totalPages > 1)
+        {
+            <div class="d-flex justify-center mt-3">
+                <MudPagination Count="_totalPages" Selected="_page"
+                               SelectedChanged="@(p => FilterAsync(page: p))" />
+            </div>
+        }
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label, Color Color)[] Types =
+    [
+        ("Create", "Oluşturma", Color.Success),
+        ("Update", "Güncelleme", Color.Info),
+        ("Delete", "Silme", Color.Error),
+    ];
+
+    private List<AuditTrailDto> _items = new();
+    private List<string> _tables = new();
+
+    private string? _tableName;
+    private string? _auditType;
+    private DateTime? _from;
+    private DateTime? _to;
+    private int _page = 1;
+    private int _totalPages = 1;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+
+        try { _tables = await AuditApi.GetTablesAsync() ?? new(); }
+        catch { /* tip listesi gelmezse filtre boş kalır, tablo yine çalışır */ }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await AuditApi.GetAsync(_tableName, _auditType, _from, _to, _page, 25);
+            _items = result?.Items ?? new();
+            _totalPages = Math.Max(1, result?.TotalPages ?? 1);
+        }
+        catch { Snackbar.Add("Denetim kayıtları yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task FilterAsync(
+        string? tableName = null, string? auditType = null, int? page = null)
+    {
+        if (page is { } p) _page = p;
+        else
+        {
+            _page = 1;
+            if (tableName is not null) _tableName = string.IsNullOrEmpty(tableName) ? null : tableName;
+            if (auditType is not null) _auditType = string.IsNullOrEmpty(auditType) ? null : auditType;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ShowDetailAsync(AuditTrailDto trail)
+    {
+        var detail = await AuditApi.GetDetailAsync(trail.Id);
+        if (detail is null) { Snackbar.Add("Ayrıntı okunamadı.", Severity.Error); return; }
+
+        // Alan bazında öncesi/sonrası düz metin olarak gösterilir; asıl değer
+        // karşılaştırmanın kendisi, süslemesi değil.
+        var lines = detail.Changes.Count == 0
+            ? "Alan değişikliği kaydedilmemiş."
+            : string.Join("\n", detail.Changes.Select(c =>
+                $"{c.Field}: {c.OldValue ?? "—"} → {c.NewValue ?? "—"}"));
+
+        var header = $"{trail.AuditTypeLabel} · {trail.TableName} · "
+                     + $"{trail.DateTime.ToLocalTime():dd.MM.yyyy HH:mm:ss} · {trail.UserName ?? "sistem"}";
+
+        await DialogService.ShowMessageBoxAsync(header, lines, yesText: "Kapat");
+    }
+
+    private static Color TypeColor(string value) =>
+        Types.FirstOrDefault(t => t.Value == value) is { Label: not null } m ? m.Color : Color.Default;
+}

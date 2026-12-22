@@ -1,0 +1,42 @@
+<MudPaper Outlined="true" Elevation="0" Class="@($"rounded-lg pa-8 {Class}")">
+    <MudStack AlignItems="AlignItems.Center" Spacing="2">
+
+        <MudAvatar Style="width:56px;height:56px;"
+                   Color="MudBlazor.Color.Primary" Variant="Variant.Outlined">
+            <MudIcon Icon="@Icon" />
+        </MudAvatar>
+
+        <MudText Typo="Typo.subtitle1" Class="font-weight-bold" Align="Align.Center">@Title</MudText>
+
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary" Align="Align.Center"
+                     Style="max-width:52ch;">
+                @Description
+            </MudText>
+        }
+
+        @if (Actions is not null)
+        {
+            <MudStack Row Spacing="2" Wrap="Wrap.Wrap" Justify="Justify.Center" Class="mt-2">
+                @Actions
+            </MudStack>
+        }
+
+        @ChildContent
+    </MudStack>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    [Parameter] public string? Description { get; set; }
+
+    [Parameter] public string Icon { get; set; } = Icons.Material.Outlined.Inbox;
+
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

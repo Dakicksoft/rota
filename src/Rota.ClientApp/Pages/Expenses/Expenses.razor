@@ -1,0 +1,608 @@
+@page "/expenses"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ExpenseClientService ExpenseApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Masraf Fişi ve Avans</PageTitle>
+
+<PageShell Title="Masraf Fişi ve Avans" Description="Sefere bağlanamayan giderler — ofis, sigorta, müşavirlik, araç bakımı. Fiş onaylandığında giderleşir; sürücüye verilen yol avansı ise gider değil, personelden alacaktır ve ancak masraf fişiyle mahsup edilerek kapanır.">
+    <ChildContent>
+    @if (_summary is { } summary)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Value="@Money(summary.PendingTotal)" ValueColor="@(summary.PendingCount > 0 ? Color.Warning : Color.Default)">
+                    <LabelContent>
+                        Onay bekliyor (@summary.PendingCount)
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Personele borç (335)" Value="@Money(summary.ApprovedUnpaid)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Value="@Money(summary.OpenAdvances)">
+                    <LabelContent>
+                        Açık avans (@summary.OpenAdvanceCount)
+                    </LabelContent>
+                </StatCard>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Bu ay toplam" Value="@Money(summary.MonthTotal)" />
+            </MudItem>
+        </MudGrid>
+
+        @if (summary.ByCategory.Count > 0)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">
+                    Bu ayın gider dağılımı — yalnızca deftere girmiş fişler
+                </MudText>
+                <MudStack Row Wrap="Wrap.Wrap" Spacing="3">
+                    @foreach (var item in summary.ByCategory)
+                    {
+                        <div>
+                            <MudText Typo="Typo.body2"><b>@Money(item.Amount)</b></MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">@item.Label</MudText>
+                        </div>
+                    }
+                </MudStack>
+            </MudPaper>
+        }
+    }
+
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Masraf fişleri">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChangedAsync"
+                           Label="Durum" Dense="true" Variant="Variant.Outlined" Style="max-width:200px">
+                    <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Draft")">Taslak</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Submitted")">Onay bekliyor</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Approved")">Onaylandı</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Rejected")">Reddedildi</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Settled")">Kapandı</MudSelectItem>
+                </MudSelect>
+                <MudSpacer />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => _showClaimForm = !_showClaimForm)">
+                    Yeni fiş
+                </MudButton>
+            </MudStack>
+
+            @if (_showClaimForm)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                    <MudGrid>
+                        <MudItem xs="12" md="4">
+                            <MudTextField @bind-Value="_newTitle" Label="Fiş başlığı" Dense="true"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <MudDatePicker @bind-Date="_newDate" Label="Fiş tarihi"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="5">
+                            <MudSelect T="string" @bind-Value="_newPaymentMethod" Label="Ödeme"
+                                       Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <MudSelectItem T="string" Value="@("Reimbursable")">Personel ödedi</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("CompanyCash")">Şirket kasası</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("CompanyBank")">Şirket bankası</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("OnAccount")">Cari hesaba</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("FromAdvance")">Avanstan mahsup</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                    </MudGrid>
+
+                    @if (_newPaymentMethod == "FromAdvance")
+                    {
+                        <MudSelect T="Guid?" @bind-Value="_newAdvanceId" Label="Mahsup edilecek avans"
+                                   Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2">
+                            @foreach (var advance in OpenAdvances)
+                            {
+                                <MudSelectItem T="Guid?" Value="@advance.Id">
+                                    @advance.Number · @advance.HolderName · kalan @Money(advance.Outstanding)
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
+
+                    <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">Kalemler</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        KDV indirimi belgeye bağlıdır: faturada indirilir, fişte varsayılan olarak
+                        indirilmez ve gidere eklenir.
+                    </MudText>
+
+                    @foreach (var line in _newLines)
+                    {
+                        <MudGrid Class="mt-1">
+                            <MudItem xs="12" md="3">
+                                <MudSelect T="string" @bind-Value="line.Category" Label="Tür" Dense="true"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var pair in Categories)
+                                    {
+                                        <MudSelectItem T="string" Value="@pair.Key">@pair.Value</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" md="3">
+                                <MudTextField @bind-Value="line.Description" Label="Açıklama" Dense="true"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudNumericField @bind-Value="line.Net" Label="KDV hariç (₺)" Dense="true"
+                                                 Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudSelect T="decimal" @bind-Value="line.VatRate" Label="KDV" Dense="true"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="decimal" Value="0m">%0</MudSelectItem>
+                                    <MudSelectItem T="decimal" Value="0.10m">%10</MudSelectItem>
+                                    <MudSelectItem T="decimal" Value="0.20m">%20</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" md="2">
+                                <MudSelect T="string" @bind-Value="line.DocumentKind" Label="Belge" Dense="true"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem T="string" Value="@("Invoice")">Fatura</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("Receipt")">Fiş</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("SelfEmployedVoucher")">SMM</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("ExpenseNote")">Gider pusulası</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("None")">Belgesiz</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                        </MudGrid>
+                    }
+
+                    <MudStack Row Spacing="2" Class="mt-2">
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+                                   OnClick="@(() => _newLines.Add(new LineDraft()))">
+                            Kalem ekle
+                        </MudButton>
+                        <MudSpacer />
+                        <MudButton Size="Size.Small" OnClick="@(() => _showClaimForm = false)">Vazgeç</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="CreateClaimAsync">
+                            Taslak oluştur
+                        </MudButton>
+                    </MudStack>
+                </MudPaper>
+            }
+
+            @if (_claims is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_claims.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu süzgeçte fiş yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_claims" Dense="true" Hover="true" Elevation="0" Outlined="true"
+                          Context="claim">
+                    <HeaderContent>
+                        <MudTh>Fiş</MudTh>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh>Ödeme</MudTh>
+                        <MudTh Style="text-align:right">KDV hariç</MudTh>
+                        <MudTh Style="text-align:right">İndirilecek KDV</MudTh>
+                        <MudTh Style="text-align:right">Toplam</MudTh>
+                        <MudTh>Durum</MudTh>
+                        <MudTh />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Fiş">
+                            @claim.Number
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                @claim.Title
+                                @if (claim.AdvanceNumber is { } advance)
+                                {
+                                    @($" · {advance}")
+                                }
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Tarih">@claim.ClaimDate.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd DataLabel="Ödeme">@claim.PaymentMethodLabel</MudTd>
+                        <MudTd Style="text-align:right">@Money(claim.Subtotal)</MudTd>
+                        <MudTd Style="text-align:right">
+                            @Money(claim.DeductibleVat)
+                            @if (claim.NonDeductibleVat > 0)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    @Money(claim.NonDeductibleVat) indirilemez
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:right"><b>@Money(claim.Total)</b></MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@StatusColor(claim.Status)">
+                                @claim.StatusLabel
+                            </MudChip>
+                            @if (claim.RejectionReason is { } reason)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@reason</MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @switch (claim.Status)
+                            {
+                                case "Draft":
+                                case "Rejected":
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                               OnClick='() => ActAsync(claim, "submit")'>
+                                        Onaya gönder
+                                    </MudButton>
+                                    break;
+                                case "Submitted":
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                               OnClick='() => ActAsync(claim, "approve")'>
+                                        Onayla
+                                    </MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                               OnClick="() => RejectAsync(claim)">
+                                        Reddet
+                                    </MudButton>
+                                    break;
+                                case "Approved" when claim.RequiresPayout:
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                               OnClick='() => ActAsync(claim, "pay")'>
+                                        Geri öde
+                                    </MudButton>
+                                    break;
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                    <ChildRowContent>
+                        <MudTr>
+                            <td colspan="8" class="pa-3">
+                                @* Fişin fotoğrafı kalem düzeyinde tutulur: bir masraf fişinde
+                                   yakıt da köprü de olabilir, her birinin kendi belgesi vardır. *@
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">
+                                    Kalemler ve belgeleri
+                                </MudText>
+                                <MudSimpleTable Dense="true" Elevation="0" Style="background:transparent">
+                                    <tbody>
+                                        @foreach (var line in claim.Lines)
+                                        {
+                                            <tr>
+                                                <td>@line.CategoryLabel</td>
+                                                <td>@line.Description</td>
+                                                <td style="text-align:right">@Money(line.GrossAmount)</td>
+                                                <td style="width:1%">
+                                                    <FileAttachment AttachRoute="@($"/int/v1/expenses/lines/{line.Id}/receipt")"
+                                                                    Type="receipt" Label="Fiş ekle"
+                                                                    FileId="@line.ReceiptFileId"
+                                                                    OnAttached="@(_ => LoadAsync())" />
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </MudSimpleTable>
+                            </td>
+                        </MudTr>
+                    </ChildRowContent>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Avanslar">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Sürücüye sefer öncesi verilen para 196 Personel Avansları'na yazılır. Gidere
+                dönüşmesi ancak masraf fişiyle mahsup edilince olur; harcanmayan kısım nakden
+                geri alınır.
+            </MudText>
+
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudSwitch @bind-Value="_openAdvancesOnly" Color="Color.Primary"
+                           Label="Yalnızca açık avanslar" />
+                <MudSpacer />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => _showAdvanceForm = !_showAdvanceForm)">
+                    Avans ver
+                </MudButton>
+            </MudStack>
+
+            @if (_showAdvanceForm)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                    <MudGrid>
+                        <MudItem xs="12" md="4">
+                            <MudTextField @bind-Value="_advanceHolder" Label="Kime" Dense="true"
+                                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <MudNumericField @bind-Value="_advanceAmount" Label="Tutar (₺)" Dense="true"
+                                             Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <MudSelect T="string" @bind-Value="_advanceSource" Label="Kaynak" Dense="true"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense">
+                                <MudSelectItem T="string" Value="@("100")">Kasa</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("102")">Banka</MudSelectItem>
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="12" md="2" Class="d-flex align-center">
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                       OnClick="IssueAdvanceAsync">
+                                Ver
+                            </MudButton>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            }
+
+            @if (_advances is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_advances.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Kayıtlı avans yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="VisibleAdvances" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Avans</MudTh>
+                        <MudTh>Kime</MudTh>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh Style="text-align:right">Verilen</MudTh>
+                        <MudTh Style="text-align:right">Mahsup</MudTh>
+                        <MudTh Style="text-align:right">Kalan</MudTh>
+                        <MudTh>Durum</MudTh>
+                        <MudTh />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Avans">@context.Number</MudTd>
+                        <MudTd DataLabel="Kime">@context.HolderName</MudTd>
+                        <MudTd DataLabel="Tarih">@context.IssuedOn.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd Style="text-align:right">@Money(context.Amount)</MudTd>
+                        <MudTd Style="text-align:right">@Money(context.SettledAmount)</MudTd>
+                        <MudTd Style="text-align:right"><b>@Money(context.Outstanding)</b></MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@(context.Status == "Closed" ? Color.Default : Color.Info)">
+                                @context.StatusLabel
+                            </MudChip>
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @if (context.Outstanding > 0)
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text"
+                                           OnClick="() => RefundAsync(context)">
+                                    İade al
+                                </MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly Dictionary<string, string> Categories = new()
+    {
+        ["Office"] = "Ofis ve kira",
+        ["Fuel"] = "Akaryakıt",
+        ["VehicleMaintenance"] = "Araç bakım/onarım",
+        ["Insurance"] = "Sigorta",
+        ["Statutory"] = "Vergi, harç, muayene",
+        ["Communication"] = "İletişim ve yazılım",
+        ["Supplies"] = "Kırtasiye ve sarf",
+        ["Professional"] = "Danışmanlık ve müşavirlik",
+        ["Marketing"] = "Reklam ve tanıtım",
+        ["Personnel"] = "Personel giderleri",
+        ["Financial"] = "Banka ve finansman",
+        ["Travel"] = "Seyahat ve konaklama",
+        ["Other"] = "Diğer",
+    };
+
+    private sealed class LineDraft
+    {
+        public string Category { get; set; } = "Office";
+        public string Description { get; set; } = "";
+        public decimal Net { get; set; }
+        public decimal VatRate { get; set; } = 0.20m;
+        public string DocumentKind { get; set; } = "Invoice";
+    }
+
+    private List<ExpenseClaimDto>? _claims;
+    private List<CashAdvanceDto>? _advances;
+    private ExpenseSummaryDto? _summary;
+
+    private string _statusFilter = "";
+    private bool _openAdvancesOnly;
+
+    private bool _showClaimForm;
+    private string _newTitle = "";
+    private DateTime? _newDate = DateTime.Today;
+    private string _newPaymentMethod = "Reimbursable";
+    private Guid? _newAdvanceId;
+    private readonly List<LineDraft> _newLines = [new()];
+
+    private bool _showAdvanceForm;
+    private string _advanceHolder = "";
+    private decimal _advanceAmount;
+    private string _advanceSource = "100";
+
+    private List<CashAdvanceDto> OpenAdvances =>
+        _advances?.Where(a => a.Outstanding > 0).ToList() ?? [];
+
+    private List<CashAdvanceDto> VisibleAdvances =>
+        _openAdvancesOnly ? OpenAdvances : _advances ?? [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _summary = await ExpenseApi.GetSummaryAsync();
+        _advances = await ExpenseApi.GetAdvancesAsync() ?? [];
+        await LoadClaimsAsync();
+    }
+
+    private async Task LoadClaimsAsync()
+    {
+        _claims = null;
+        var page = await ExpenseApi.GetClaimsAsync(
+            string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter);
+
+        _claims = page?.Items?.ToList() ?? [];
+    }
+
+    private async Task OnStatusChangedAsync(string value)
+    {
+        _statusFilter = value;
+        await LoadClaimsAsync();
+    }
+
+    private async Task CreateClaimAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newTitle) || _newDate is null)
+        {
+            Snackbar.Add("Fiş başlığı ve tarihi zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var lines = _newLines
+            .Where(l => l.Net > 0 && !string.IsNullOrWhiteSpace(l.Description))
+            .Select(l => new NewExpenseLine(
+                l.Category, l.Description, DateOnly.FromDateTime(_newDate.Value),
+                (long)Math.Round(l.Net * 100, MidpointRounding.AwayFromZero),
+                l.VatRate, l.DocumentKind, null, null, null))
+            .ToList();
+
+        if (lines.Count == 0)
+        {
+            Snackbar.Add("En az bir kalem girin.", Severity.Warning);
+            return;
+        }
+
+        if (_newPaymentMethod == "FromAdvance" && _newAdvanceId is null)
+        {
+            Snackbar.Add("Mahsup edilecek avansı seçin.", Severity.Warning);
+            return;
+        }
+
+        if (!await ExpenseApi.CreateClaimAsync(
+                _newTitle, DateOnly.FromDateTime(_newDate.Value), lines,
+                _newPaymentMethod, _newAdvanceId, null))
+        {
+            Snackbar.Add("Fiş oluşturulamadı.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Taslak fiş oluşturuldu.", Severity.Success);
+        _showClaimForm = false;
+        _newTitle = "";
+        _newAdvanceId = null;
+        _newLines.Clear();
+        _newLines.Add(new LineDraft());
+
+        await LoadAsync();
+    }
+
+    private async Task ActAsync(ExpenseClaimDto claim, string action)
+    {
+        if (action == "approve")
+        {
+            var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+            {
+                Title = "Fişi onayla",
+                Message = $"{claim.Number} · {Money(claim.Total)} giderleştirilecek ve "
+                          + "muhasebeye yazılacak. Devam edilsin mi?",
+                YesText = "Onayla",
+                CancelText = "Vazgeç",
+            });
+
+            if (confirmed != true) return;
+        }
+
+        var error = await ExpenseApi.ActAsync(claim.Id, action);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAsync();
+    }
+
+    private async Task RejectAsync(ExpenseClaimDto claim)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Fişi reddet",
+            Message = $"{claim.Number} reddedilecek ve sahibine dönecek.",
+            YesText = "Reddet",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await ExpenseApi.ActAsync(claim.Id, "reject", "Belge yetersiz");
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAsync();
+    }
+
+    private async Task IssueAdvanceAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_advanceHolder) || _advanceAmount <= 0)
+        {
+            Snackbar.Add("Ad ve tutar zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var kurus = (long)Math.Round(_advanceAmount * 100, MidpointRounding.AwayFromZero);
+
+        if (!await ExpenseApi.IssueAdvanceAsync(
+                _advanceHolder, kurus, DateOnly.FromDateTime(DateTime.Today), _advanceSource, null))
+        {
+            Snackbar.Add("Avans verilemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Avans verildi.", Severity.Success);
+        _showAdvanceForm = false;
+        _advanceHolder = "";
+        _advanceAmount = 0;
+
+        await LoadAsync();
+    }
+
+    private async Task RefundAsync(CashAdvanceDto advance)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Avans iadesi",
+            Message = $"{advance.Number} için kalan {Money(advance.Outstanding)} nakden "
+                      + "geri alınacak. Devam edilsin mi?",
+            YesText = "İade al",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await ExpenseApi.RefundAdvanceAsync(advance.Id, advance.Outstanding);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Submitted" => Color.Warning,
+        "Approved" => Color.Info,
+        "Settled" => Color.Success,
+        "Rejected" => Color.Error,
+        _ => Color.Default,
+    };
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

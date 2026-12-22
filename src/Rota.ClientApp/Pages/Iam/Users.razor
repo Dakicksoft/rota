@@ -1,0 +1,244 @@
+@page "/iam/users"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject IamClientService IamService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Kullanıcılar</PageTitle>
+
+<PageShell Title="Kullanıcılar">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+        StartIcon="@Icons.Material.Filled.PersonAdd"
+        OnClick="@(() => _inviting = !_inviting)">
+        Kullanıcı davet et
+        </MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+        Şirketinizdeki kişiler ve departman rolleri. Davet edilen kişi <b>kendi parolasını</b>
+        belirler — yönetici hiçbir aşamada parolayı görmez ya da atamaz.
+    </MudText>
+
+    @if (_inviting)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudGrid>
+                <MudItem xs="12" md="5">
+                    <MudTextField @bind-Value="_inviteEmail" Label="E-posta"
+                                  Placeholder="muhasebe@firma.com" Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_inviteRole" Label="Rol"
+                               Variant="Variant.Outlined">
+                        @foreach (var role in _roles)
+                        {
+                            <MudSelectItem T="string" Value="@role.Name">
+                                @(role.DisplayName ?? role.Name)
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3" Class="d-flex align-center">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               Disabled="_busy" OnClick="InviteAsync">Davet gönder</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    }
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_users" Dense="true" Hover="true" Elevation="0" Outlined="true" Class="mb-4">
+            <HeaderContent>
+                <MudTh>Kişi</MudTh>
+                <MudTh>E-posta</MudTh>
+                <MudTh>Rol</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh Style="text-align:right">İşlem</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kişi">
+                    @(string.IsNullOrWhiteSpace(context.FullName) ? "—" : context.FullName)
+                    @if (context.IsDefault)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text">varsayılan şirket</MudChip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="E-posta">@context.Email</MudTd>
+                <MudTd DataLabel="Rol">
+                    <MudSelect T="string" Value="@context.Role" Dense="true" Margin="Margin.Dense"
+                               Variant="Variant.Outlined" Style="max-width:220px"
+                               ValueChanged="@(role => ChangeRoleAsync(context, role))">
+                        @foreach (var role in _roles)
+                        {
+                            <MudSelectItem T="string" Value="@role.Name">
+                                @(role.DisplayName ?? role.Name)
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="@(context.IsActive ? Color.Success : Color.Default)">
+                        @(context.IsActive ? "Etkin" : "Pasif")
+                    </MudChip>
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    <MudTooltip Text="@(context.IsActive ? "Pasife al" : "Etkinleştir")">
+                        <MudIconButton aria-label="@(context.IsActive ? "Pasife al" : "Etkinleştir")" Size="Size.Small"
+                                       Icon="@(context.IsActive ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                       OnClick="@(() => SetActiveAsync(context, !context.IsActive))" />
+                    </MudTooltip>
+                    <MudTooltip Text="Şirketten çıkar">
+                        <MudIconButton aria-label="Şirketten çıkar" Size="Size.Small" Icon="@Icons.Material.Filled.PersonRemove"
+                                       Color="Color.Error" OnClick="@(() => RemoveAsync(context))" />
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Typo="Typo.body2">Kullanıcı yok.</MudText></NoRecordsContent>
+        </MudTable>
+
+        <MudText Typo="Typo.subtitle2" Class="mb-2">Davetler</MudText>
+        <MudTable Breakpoint="Breakpoint.Md" Items="_invites" Dense="true" Hover="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>E-posta</MudTh>
+                <MudTh>Rol</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Geçerlilik</MudTh>
+                <MudTh Style="text-align:right">İşlem</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="E-posta">@context.Email</MudTd>
+                <MudTd DataLabel="Rol">@context.RoleLabel</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="@StatusColor(context)">@StatusLabel(context)</MudChip>
+                </MudTd>
+                <MudTd DataLabel="Geçerlilik">@context.ExpiresAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
+                <MudTd Style="text-align:right">
+                    @if (context.Status == "Pending" && !context.IsExpired)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                   OnClick="@(() => RevokeAsync(context))">Geri al</MudButton>
+                    }
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Typo="Typo.body2">Bekleyen davet yok.</MudText></NoRecordsContent>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<CompanyUserDto> _users = new();
+    private List<InviteDto> _invites = new();
+    private List<RoleDto> _roles = new();
+
+    private bool _loading = true, _busy, _inviting;
+    private string _inviteEmail = "";
+    private string _inviteRole = "member";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _users = await IamService.GetUsersAsync() ?? new();
+            _invites = await IamService.GetInvitesAsync() ?? new();
+            _roles = await IamService.GetRolesAsync() ?? new();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Kullanıcılar yüklenemedi: {ex.Message}", Severity.Error);
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task InviteAsync()
+    {
+        _busy = true;
+        try
+        {
+            var error = await IamService.InviteAsync(_inviteEmail, _inviteRole);
+            if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+            Snackbar.Add($"{_inviteEmail} davet edildi.", Severity.Success);
+            _inviteEmail = "";
+            _inviting = false;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ChangeRoleAsync(CompanyUserDto user, string role)
+    {
+        if (role == user.Role) return;
+
+        var error = await IamService.ChangeRoleAsync(user.UserId, role);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); await LoadAsync(); return; }
+
+        Snackbar.Add($"{user.Email} rolü güncellendi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task SetActiveAsync(CompanyUserDto user, bool active)
+    {
+        var error = await IamService.SetActiveAsync(user.UserId, active);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add(active ? "Kullanıcı etkinleştirildi." : "Kullanıcı pasife alındı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task RemoveAsync(CompanyUserDto user)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Şirketten çıkar",
+            $"{user.Email} bu şirketin kullanıcısı olmaktan çıkacak. Hesabı silinmez; "
+            + "geçmiş kayıtlardaki adı ve işlemleri durur.",
+            yesText: "Çıkar", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var error = await IamService.RemoveUserAsync(user.UserId);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Kullanıcı çıkarıldı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task RevokeAsync(InviteDto invite)
+    {
+        var error = await IamService.RevokeInviteAsync(invite.Id);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Davet geri alındı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(InviteDto invite) => invite switch
+    {
+        { Status: "Accepted" } => Color.Success,
+        { Status: "Revoked" } => Color.Default,
+        { IsExpired: true } => Color.Warning,
+        _ => Color.Info,
+    };
+
+    private static string StatusLabel(InviteDto invite) => invite switch
+    {
+        { Status: "Accepted" } => "Kabul edildi",
+        { Status: "Revoked" } => "Geri alındı",
+        { IsExpired: true } => "Süresi doldu",
+        _ => "Bekliyor",
+    };
+}

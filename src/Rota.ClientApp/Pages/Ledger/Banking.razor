@@ -1,0 +1,394 @@
+@page "/ledger/banking"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject BankingClientService BankingApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Banka Ekstresi</PageTitle>
+
+<PageShell Title="Banka Hesapları ve Ekstre Eşleştirme" Description="Ekstreyi CSV olarak yükleyin; gelen ödeme açık faturayla, giden ödeme hakedişle eşleştirilir. Motor yalnızca açık ara önde olan adayı kendiliğinden işler — iki fatura aynı tutardaysa karar size bırakılır.">
+    <ChildContent>
+    @if (_accounts is null)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudGrid Class="mb-4">
+            @foreach (var account in _accounts)
+            {
+                <MudItem xs="12" md="4">
+                    <MudPaper Outlined="true" Elevation="0"
+                              Class="@(account.Id == _selectedAccountId ? "pa-3 mud-border-primary" : "pa-3")"
+                              Style="cursor:pointer" @onclick="() => SelectAsync(account.Id)">
+                        <MudText Typo="Typo.subtitle1">@account.Name</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            @account.BankName@(string.IsNullOrWhiteSpace(account.Branch) ? "" : $" · {account.Branch}")
+                        </MudText>
+                        <MudText Typo="Typo.h6" Class="mt-2">@FormatMoney(account.Balance)</MudText>
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-1">
+                            @if (account.UnmatchedCount > 0)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text">
+                                    @account.UnmatchedCount bekleyen
+                                </MudChip>
+                            }
+                            @if (account.LastStatementDate is { } last)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    Son ekstre @last.ToString("dd.MM.yyyy")
+                                </MudText>
+                            }
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            }
+            <MudItem xs="12" md="4">
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3" Style="min-height:120px">
+                    @if (!_showAccountForm)
+                    {
+                        <div class="d-flex align-center justify-center" style="height:100%">
+                            <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Text"
+                                       OnClick="OpenAccountForm">
+                                Banka hesabı ekle
+                            </MudButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudTextField @bind-Value="_newName" Label="Hesap adı" Dense="true"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField @bind-Value="_newBank" Label="Banka" Dense="true" Class="mt-2"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField @bind-Value="_newBranch" Label="Şube" Dense="true" Class="mt-2"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudTextField @bind-Value="_newIban" Label="IBAN" Dense="true" Class="mt-2"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudNumericField @bind-Value="_newOpeningBalance" Label="Açılış bakiyesi (₺)"
+                                         Dense="true" Class="mt-2" Variant="Variant.Outlined"
+                                         Margin="Margin.Dense" />
+                        <MudStack Row Spacing="2" Class="mt-2">
+                            <MudButton Size="Size.Small" OnClick="@(() => _showAccountForm = false)">
+                                Vazgeç
+                            </MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                       OnClick="CreateAccountAsync">
+                                Kaydet
+                            </MudButton>
+                        </MudStack>
+                    }
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+
+        @if (_selectedAccountId is { } selected)
+        {
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Ekstre yükle</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Noktalı virgülle ayrılmış satırlar: <code>tarih;açıklama;tutar;referans;bakiye</code>.
+                    Örnek: <code>20.05.2026;HAVALE FTR-2026-0042;1.234,56;DEK-1;15.000,00</code>.
+                    Aynı dosyayı iki kez yüklemek satırları çoğaltmaz.
+                </MudText>
+                <MudTextField @bind-Value="_csv" Lines="6" Class="mt-3" Variant="Variant.Outlined"
+                              Placeholder="Ekstre satırlarını buraya yapıştırın" />
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="3" Class="mt-2">
+                    <MudSwitch @bind-Value="_autoMatch" Color="Color.Primary" Label="Kesin olanları otomatik eşleştir" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy"
+                               OnClick="() => ImportAsync(selected)">
+                        İçe aktar
+                    </MudButton>
+                </MudStack>
+
+                @if (_lastImport is { } import)
+                {
+                    <MudAlert Severity="@(import.Errors.Count > 0 ? Severity.Warning : Severity.Success)"
+                              Dense="true" Class="mt-3">
+                        @import.Imported satır aktarıldı · @import.AutoMatched otomatik eşleşti
+                        · @import.Duplicates mükerrer atlandı
+                        @if (import.Errors.Count > 0)
+                        {
+                            <div class="mt-1">@string.Join(" ", import.Errors)</div>
+                        }
+                    </MudAlert>
+                }
+            </MudPaper>
+
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChangedAsync"
+                           Label="Durum" Dense="true" Variant="Variant.Outlined" Style="max-width:220px">
+                    <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Unmatched")">Eşleşmedi</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Suggested")">Öneri var</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Matched")">Eşleşti</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Ignored")">Yok sayıldı</MudSelectItem>
+                </MudSelect>
+            </MudStack>
+
+            @if (_transactions is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_transactions.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu süzgeçte hareket yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_transactions" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh>Açıklama</MudTh>
+                        <MudTh Style="text-align:right">Tutar</MudTh>
+                        <MudTh>Durum</MudTh>
+                        <MudTh>Eşleşme</MudTh>
+                        <MudTh />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Tarih">@context.TransactionDate.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd DataLabel="Açıklama">
+                            @context.Description
+                            @if (!string.IsNullOrWhiteSpace(context.Reference))
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    @context.Reference
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Tutar" Style="text-align:right">
+                            <MudText Color="@(context.IsIncoming ? Color.Success : Color.Error)">
+                                @FormatMoney(context.Amount)
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@StatusColor(context.MatchStatus)">
+                                @context.MatchStatusLabel
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Eşleşme">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @(context.MatchNote ?? "—")
+                            </MudText>
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @if (context.MatchStatus == "Matched")
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text"
+                                           OnClick="() => UnmatchAsync(context.Id)">
+                                    Geri al
+                                </MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                           OnClick="() => OpenSuggestionsAsync(context)">
+                                    Eşleştir
+                                </MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Text"
+                                           OnClick="() => IgnoreAsync(context)">
+                                    Masraf
+                                </MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        }
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<BankAccountDto>? _accounts;
+    private List<BankTransactionDto>? _transactions;
+    private StatementImportResultDto? _lastImport;
+
+    private Guid? _selectedAccountId;
+    private string _statusFilter = "";
+    private string _csv = "";
+    private bool _autoMatch = true;
+    private bool _busy;
+
+    private bool _showAccountForm;
+    private string _newName = "";
+    private string _newBank = "";
+    private string _newBranch = "";
+    private string _newIban = "";
+    private decimal _newOpeningBalance;
+
+    protected override async Task OnInitializedAsync() => await LoadAccountsAsync();
+
+    private async Task LoadAccountsAsync()
+    {
+        _accounts = await BankingApi.GetAccountsAsync() ?? [];
+
+        if (_selectedAccountId is null && _accounts.Count > 0)
+            await SelectAsync(_accounts[0].Id);
+    }
+
+    private async Task SelectAsync(Guid accountId)
+    {
+        _selectedAccountId = accountId;
+        _lastImport = null;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task LoadTransactionsAsync()
+    {
+        if (_selectedAccountId is not { } accountId) return;
+
+        _transactions = null;
+        var page = await BankingApi.GetTransactionsAsync(
+            accountId, string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter);
+
+        _transactions = page?.Items?.ToList() ?? [];
+    }
+
+    private async Task OnStatusChangedAsync(string value)
+    {
+        _statusFilter = value;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task ImportAsync(Guid accountId)
+    {
+        if (string.IsNullOrWhiteSpace(_csv))
+        {
+            Snackbar.Add("Önce ekstre satırlarını yapıştırın.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _lastImport = await BankingApi.ImportAsync(accountId, _csv, _autoMatch);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+
+        if (_lastImport is null)
+        {
+            Snackbar.Add("Ekstre aktarılamadı.", Severity.Error);
+            return;
+        }
+
+        _csv = "";
+        await LoadAccountsAsync();
+        await LoadTransactionsAsync();
+    }
+
+    private async Task OpenSuggestionsAsync(BankTransactionDto transaction)
+    {
+        var suggestions = await BankingApi.GetSuggestionsAsync(transaction.Id) ?? [];
+
+        if (suggestions.Count == 0)
+        {
+            Snackbar.Add("Bu hareket için açık belge bulunamadı.", Severity.Info);
+            return;
+        }
+
+        var parameters = new DialogParameters<BankMatchDialog>
+        {
+            { d => d.Transaction, transaction },
+            { d => d.Suggestions, suggestions },
+        };
+
+        var dialog = await DialogService.ShowAsync<BankMatchDialog>("Eşleştirme adayları", parameters);
+        var result = await dialog.Result;
+
+        if (result is not { Canceled: false, Data: MatchSuggestionDto choice }) return;
+
+        var error = await BankingApi.MatchAsync(transaction.Id, choice.TargetId, choice.TargetType);
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"{choice.DocumentNo} ile eşleştirildi.", Severity.Success);
+        await LoadAccountsAsync();
+        await LoadTransactionsAsync();
+    }
+
+    private async Task UnmatchAsync(Guid transactionId)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Eşleşmeyi geri al",
+            Message = "Muhasebe kaydı silinmez; ters kayıt atılır. Devam edilsin mi?",
+            YesText = "Geri al",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await BankingApi.UnmatchAsync(transactionId);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadTransactionsAsync();
+    }
+
+    private async Task IgnoreAsync(BankTransactionDto transaction)
+    {
+        var reason = transaction.IsIncoming ? "Banka faizi" : "Banka masrafı";
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = reason,
+            Message = $"{FormatMoney(transaction.Amount)} tutarındaki hareket "
+                      + (transaction.IsIncoming ? "gelir" : "gider") + " olarak yazılacak. Onaylıyor musunuz?",
+            YesText = "Yaz",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await BankingApi.IgnoreAsync(transaction.Id, reason);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAccountsAsync();
+        await LoadTransactionsAsync();
+    }
+
+    private void OpenAccountForm() => _showAccountForm = true;
+
+    private async Task CreateAccountAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(_newBank))
+        {
+            Snackbar.Add("Hesap adı ve banka adı zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var opening = (long)Math.Round(_newOpeningBalance * 100, MidpointRounding.AwayFromZero);
+
+        if (!await BankingApi.CreateAccountAsync(
+                _newName, _newBank, _newBranch, _newIban, null, opening))
+        {
+            Snackbar.Add("Hesap oluşturulamadı.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Banka hesabı eklendi.", Severity.Success);
+        _showAccountForm = false;
+        _newName = _newBank = _newBranch = _newIban = "";
+        _newOpeningBalance = 0;
+
+        await LoadAccountsAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Matched" => Color.Success,
+        "Suggested" => Color.Info,
+        "Ignored" => Color.Default,
+        _ => Color.Warning,
+    };
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

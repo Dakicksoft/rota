@@ -1,0 +1,2166 @@
+/* ═══════════════════════════════════════════════════════════════
+   Rota — Lojistik Operasyon Sistemi
+   Primary: #14375F (Sefer Laciverti) · Accent: #F59E0B (Sinyal Amberi)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Yazı tipleri ───────────────────────────────────────────────
+   Geist ve Geist Mono kendi sunucumuzdan: Google Fonts'a giden istek yok (KVKK
+   açısından ziyaretçinin IP'si üçüncü tarafa gitmiyor), ağ kesik ya da Google
+   engelliyken de arayüz aynı görünüyor. Değişken font: tek dosya bütün
+   ağırlıkları kapsıyor. Lisans: SIL OFL 1.1, fonts/Geist-OFL.txt. */
+@font-face {
+    font-family: "Geist";
+    src: url("../fonts/Geist-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Geist Mono";
+    src: url("../fonts/GeistMono-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* ── Layout ──────────────────────────────────────────────────── */
+html, body {
+    overflow-x: hidden;
+    max-width: 100vw;
+}
+
+.mud-main-content {
+    height: 100%;
+    min-height: 100vh;
+    display: flex;
+}
+
+/* ── Responsive spacing ───────────────────────────────────────── */
+/* Mobilde MudContainer'ın varsayılan yan boşluğu (24px) ekranı gereksiz sıkıştırıyor. */
+@media (max-width: 599.98px) {
+    .mud-container {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+}
+
+/* İki kurtarma kodu sütunu yalnızca yeterli genişlik olduğunda; mobilde tek sütuna düşer. */
+.grid-2-columns {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+@media (min-width: 480px) {
+    .grid-2-columns {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* ── Custom Scrollbar ─────────────────────────────────────────── */
+::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+/* Kaydırma çubuğu temanın ikincil metin renginden türetiliyor: eskiden şablondan
+   kalma bir yeşildi ve lacivert markayla çakışıyordu. */
+::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--mud-palette-text-secondary) 28%, transparent);
+    border-radius: 4px;
+    transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--mud-palette-text-secondary) 50%, transparent);
+}
+
+/* ── Typography ───────────────────────────────────────────────── */
+.mud-chip {
+    font-size: var(--mud-typography-default-size);
+}
+
+.mud-chip.mud-chip-size-small {
+    font-size: var(--mud-typography-body1-size);
+}
+
+.mud-typography-subtitle2 {
+    font-size: var(--mud-typography-subtitle2-size);
+    color: var(--mud-palette-text-secondary);
+}
+
+.mud-typography-body1 {
+    font-size: var(--mud-typography-body1-size);
+}
+
+.mud-typography-body2 {
+    font-size: var(--mud-typography-body2-size);
+}
+
+/* ── Input & Form ─────────────────────────────────────────────── */
+.mud-input-control > .mud-input-control-input-container > .mud-input-label-inputcontrol {
+    font-size: var(--mud-typography-subtitle1-size);
+}
+
+.mud-input > input.mud-input-root,
+div.mud-input-slot.mud-input-root {
+    font-size: var(--mud-typography-default-size) !important;
+}
+
+.mud-input > textarea.mud-input-root {
+    font-size: var(--mud-typography-default-size) !important;
+}
+
+/* ── Table ────────────────────────────────────────────────────── */
+.mud-simple-table table * tr > td,
+.mud-simple-table table * tr th {
+    font-size: var(--mud-typography-default-size) !important;
+}
+
+.mud-table-cell {
+    font-size: var(--mud-typography-default-size) !important;
+}
+
+/* ── Panels ───────────────────────────────────────────────────── */
+.mud-expand-panel .mud-expand-panel-header {
+    font-size: var(--mud-typography-default-size) !important;
+}
+
+.mud-button-year {
+    font-size: var(--mud-typography-default-size) !important;
+}
+
+/* ── Tabs ─────────────────────────────────────────────────────── */
+.mud-tabs {
+    background-color: var(--mud-palette-surface);
+}
+
+/* ── Button sizing ────────────────────────────────────────────── */
+.mud-button-outlined-size-small {
+    font-size: var(--mud-typography-body2-size);
+}
+
+/* ── Read-only grid ───────────────────────────────────────────── */
+.mud-grid.readonly-grid > .mud-grid-item {
+    border-bottom: 1px solid var(--mud-palette-table-lines);
+    padding-bottom: 2px;
+}
+
+/* ── Navigation ───────────────────────────────────────────────── */
+.mud-nav-link {
+    white-space: normal !important;
+    transition: background-color 0.15s ease, color 0.15s ease;
+    border-radius: 6px;
+    margin: 1px 4px;
+}
+
+/* Aktif sayfa: birincil rengin %10'u zemin, kendisi yazı. Renk sabit #14375F
+   yazılıydı; gece modunda koyu zeminde lacivert yazı okunmuyordu. */
+.mud-nav-link.active {
+    background: color-mix(in srgb, var(--mud-palette-primary) 10%, transparent) !important;
+    color: var(--mud-palette-primary) !important;
+    font-weight: 600;
+}
+
+.mud-nav-link:not(.active):hover {
+    background: var(--mud-palette-action-default-hover) !important;
+}
+
+/* ── AppBar ───────────────────────────────────────────────────── */
+.mud-appbar {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--mud-palette-divider) !important;
+}
+
+/* ── Cards ────────────────────────────────────────────────────── */
+/*
+   Kart, fareyle üstüne gelince yalnızca tıklanabiliyorsa yükselir. Eskiden her
+   .mud-card yükseliyordu — tıklanmayan bilgi kartları da — ve kullanıcı boşuna
+   tıklıyordu. Tıklanabilir kartlar .app-card-link sınıfını taşır.
+*/
+.mud-card,
+.app-card-link {
+    transition: box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+                border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.app-card-link {
+    cursor: pointer;
+}
+
+.app-card-link:hover {
+    border-color: color-mix(in srgb, var(--mud-palette-primary) 35%, var(--mud-palette-lines-default)) !important;
+    box-shadow: var(--mud-elevation-2) !important;
+}
+
+/* ── User Button ──────────────────────────────────────────────── */
+.user-button {
+    text-transform: none;
+    background: color-mix(in srgb, var(--mud-palette-primary) 8%, transparent);
+    transition: background 0.15s ease;
+}
+
+.user-button:hover {
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+}
+
+/* ── Side Menu ────────────────────────────────────────────────── */
+.mud-list-item-icon {
+    min-width: none !important;
+}
+
+.side-menu .mud-chip.mud-chip-size-small {
+    font-size: 0.625rem;
+    height: 1.125rem;
+}
+
+/* ── App-bar Special Menu ─────────────────────────────────────── */
+.appbar-special-menu .mud-list-item {
+    border-radius: 8px;
+    margin: 2px 0;
+    transition: background-color 0.12s ease;
+}
+
+.appbar-special-menu .mud-list-subheader {
+    font-weight: 700;
+    font-size: 0.6875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--mud-palette-text-secondary);
+}
+
+.appbar-special-menu .mud-typography-body1 {
+    font-weight: 500;
+}
+
+.appbar-special-menu .mud-typography-body2 {
+    font-weight: 400;
+    color: var(--mud-palette-text-secondary);
+}
+
+.appbar-special-menu .mud-list-item-disabled .mud-typography-body2 {
+    font-weight: 400;
+    color: var(--mud-palette-text-disabled);
+}
+
+/* ── Layout Menu Shadow ───────────────────────────────────────── */
+.layout-menu-shadow {
+    box-shadow: var(--mud-elevation-5) !important;
+}
+
+/* ── Data Grid ────────────────────────────────────────────────── */
+.mud-table.mud-data-grid.mud-xs-table.mud-table-dense.mud-table-hover.mud-elevation-1 .mud-toolbar {
+    height: auto !important;
+    padding: 1rem;
+}
+
+.mud-table.mud-data-grid.mud-xs-table.mud-table-dense.mud-table-hover.mud-elevation-1 .mud-toolbar-gutters {
+    height: auto !important;
+    padding: 1rem;
+}
+
+.mud-table.mud-data-grid.mud-xs-table.mud-table-dense.mud-table-hover.mud-elevation-1 .mud-table-toolbar {
+    height: auto !important;
+    padding: 1rem;
+}
+
+.mud-table.mud-data-grid.mud-xs-table.mud-table-dense.mud-table-hover.mud-elevation-1 .mud-table-pagination-toolbar {
+    height: auto !important;
+    padding: 0 !important;
+}
+
+/* ── Network Status ───────────────────────────────────────────── */
+.network-status-indicator {
+    width: 43px;
+    height: 43px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 0 auto;
+    box-sizing: border-box;
+}
+
+.avatar-container {
+    position: relative;
+    width: 35px;
+    height: 35px;
+}
+
+/* Offline: rotating red border */
+.rotating-border {
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 43px;
+    height: 43px;
+    border: 3px solid transparent;
+    border-radius: 50%;
+    animation: spin 2s linear infinite;
+    z-index: 1;
+    box-sizing: border-box;
+}
+
+.rotating-border.dark-mode {
+    border-top: 3px solid rgba(248, 113, 113, 0.85);
+    box-shadow: 0 0 8px rgba(248, 113, 113, 0.5), 0 0 16px rgba(220, 38, 38, 0.3);
+}
+
+.rotating-border.light-mode {
+    border-top: 3px solid rgba(220, 38, 38, 0.80);
+    box-shadow: 0 0 6px rgba(220, 38, 38, 0.4), 0 0 12px rgba(185, 28, 28, 0.25);
+}
+
+/*
+   Çevrimiçi: halka yok. Bağlantının olması normal durum — normal durum ekranda
+   bağırmamalı. Eskiden avatarın çevresinde sürekli nabız atan, şablondan kalma
+   yeşil bir halka vardı; göz her ekranda sağ üst köşeye kayıyordu. Yalnızca
+   çevrimdışıyken (yukarıdaki dönen kırmızı halka) uyarı veriliyor.
+*/
+.online-border {
+    display: none;
+}
+
+MudAvatar {
+    position: relative;
+    z-index: 2;
+}
+
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+}
+
+/* ── Yük planı 3B görünümü: tuval üstündeki araç çubuğu ────────── */
+/*
+   3B tuvalin çubukları her iki temada da koyu zeminli (sahnenin görünümü sabit), ama
+   üstündeki düğmeler renklerini uygulama temasından alıyordu. Açık temada
+   Primary #14375F ve TextPrimary #0F1E33 — ikisi de neredeyse siyah, dolayısıyla
+   düğmeler zemine karışıp okunmaz oluyordu.
+
+   Çözüm, çubuğun kendi paletini sabitlemesi. MudBlazor düğme renklerini CSS
+   değişkenlerinden okuduğu ve değişkenler miras alındığı için, kapsayıcıya
+   yazmak içindeki bütün düğmeleri kapsıyor — düğmeleri tek tek ezmeye gerek yok.
+   Değerler Themes/Theme.cs'teki koyu paletten alındı: çubuk zaten hep koyu bir
+   zeminin üstünde, ikisi ayrışırsa açık temada aynı sorun geri döner.
+*/
+.loadplan-overlay-toolbar {
+    --mud-palette-primary: #6BA5E7;
+    --mud-palette-primary-rgb: 107, 165, 231;
+    --mud-palette-primary-text: #06111F;
+    --mud-palette-text-primary: #E8EFF8;
+    --mud-palette-text-primary-rgb: 232, 239, 248;
+    --mud-palette-action-default: #E8EFF8;
+    --mud-palette-action-disabled: rgba(232, 239, 248, 0.35);
+    --mud-palette-action-default-hover: rgba(232, 239, 248, 0.30);
+    --mud-palette-border-opacity: 0.6;
+}
+
+/* Sahne aydınlık; çubuklar koyu bir zemine oturur ki açık renkli düğmeler okunsun. */
+.loadplan-overlay-toolbar {
+    padding: 4px;
+    border-radius: 8px;
+    background: rgba(13, 22, 36, 0.78);
+    color: #E8EFF8;
+}
+
+.loadplan-stage {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--mud-default-borderradius);
+    border: 1px solid var(--mud-palette-lines-default);
+    background: #d5dfe8;
+}
+
+/* Tam ekran: iletişim kutularının (1400) hemen altında, menü ve başlığın (1300) üstünde. */
+.loadplan-stage[data-fullscreen] {
+    position: fixed;
+    inset: 0;
+    z-index: 1390;
+    border: 0;
+    border-radius: 0;
+}
+
+.loadplan-stage[data-fullscreen] canvas {
+    height: 100% !important;
+}
+
+html[data-loadplan-fullscreen] {
+    overflow: hidden;
+}
+
+/*
+   İletişim kutusunun açılış canlandırması bittikten sonra da transform bırakıyor; transform'lu
+   atanın içinde position: fixed ekranı değil o kutuyu kaplar. Bitince iz bırakmasın.
+*/
+.mud-dialog:has(.loadplan-stage) {
+    animation-fill-mode: none;
+}
+
+.loadplan-player {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    pointer-events: auto;
+}
+
+.loadplan-player-track {
+    flex: 1 1 140px;
+    min-width: 120px;
+    padding: 0 8px;
+}
+
+.loadplan-player-text {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+/* Ayrıntı panelleri: yükseklikleri çok farklı, sütunlar boşluk bırakmadan doldurur. */
+.loadplan-details {
+    columns: 3 300px;
+    column-gap: 16px;
+}
+
+.loadplan-details > * {
+    break-inside: avoid;
+}
+
+/*
+   Etkin "Etiket" düğmesi dolu ama Color.Default, yani zemini yarı saydam gri —
+   koyu çubuğun üstünde nerede bittiği belirsiz kalıyordu. Dolguyu daha da açmak
+   üstündeki metnin kontrastını düşürürdü; sınırı çerçeveden vermek ikisini de
+   korur. Primary dolgu (etkin görünüm düğmesi) zaten tuvalden ayrıştığı için
+   dışarıda tutuluyor.
+*/
+.loadplan-overlay-toolbar .mud-button-filled:not(.mud-button-filled-primary) {
+    border: 1px solid rgba(232, 239, 248, 0.45);
+}
+
+
+/* ── Tablo çerçevesi ──────────────────────────────────────────────── */
+/*
+   Dar ekranda taşan tabloyu kendi içine hapseder. Bu olmadan taşan şey sayfanın
+   kendisi oluyor: bütün ekran yana kayıyor, üst menü ve başlık da kayıyordu.
+
+   -webkit-overflow-scrolling dokunmatik cihazlarda ivmeli kaydırma için; kaydırma
+   çubuğu ince tutuluyor çünkü çerçeve içerikten daha fazla dikkat çekmemeli.
+*/
+.app-table-frame {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+}
+
+.app-table-frame > * {
+    /* İçerideki tablo daralmak yerine doğal genişliğinde kalsın; daralırsa
+       sütunlar okunmaz hâle geliyor ve kaydırmanın amacı kalmıyor. */
+    min-width: max-content;
+}
+
+/* ── Hareketi azalt ───────────────────────────────────────────────── */
+/*
+   İşletim sisteminde "hareketi azalt" seçiliyse iskelet dalgası ve geçişler durur.
+   Vestibüler duyarlılığı olan kullanıcılar için sürekli hareket eden bir yüzey
+   rahatsız edici; bilgi kaybı da olmuyor, iskelet yine yer tutuyor.
+*/
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+
+/* ── Kenar çubuğu ─────────────────────────────────────────────────── */
+/*
+   Grup başlıkları cümle düzeninde ve sayfa adlarıyla aynı boyda; ağırlık ve ikon
+   onları ayırıyor. Eskiden BÜYÜK HARF + harf aralığıydı: 240 px'lik çekmecede
+   "FİYATLANDIRMA & BAKIM" iki satıra kayıyor, sekiz başlık üst üste bağırıyordu.
+
+   Grup içindeki sayfalar ikon taşımıyor; girinti ve ince bir kılavuz çizgisi
+   hiyerarşiyi taşıyor. Çubuk 66 hedef taşıyor, her satır aynı ağırlıkta olsaydı
+   taranamazdı.
+*/
+.app-sidebar {
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+.app-sidebar .mud-nav-link {
+    min-height: 36px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    font-size: .875rem;
+}
+
+.app-sidebar .mud-nav-link .mud-nav-link-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.app-sidebar .mud-nav-group > .mud-nav-link .mud-nav-link-text {
+    font-size: .875rem;
+    font-weight: 600;
+    letter-spacing: -.005em;
+    text-transform: none;
+    color: var(--mud-palette-text-primary);
+}
+
+.app-sidebar .mud-nav-link .mud-nav-link-icon {
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-sidebar .mud-nav-link.active .mud-nav-link-icon {
+    color: var(--mud-palette-primary);
+}
+
+.app-sidebar .mud-nav-group .mud-navmenu {
+    position: relative;
+    margin: 2px 0 6px;
+}
+
+/* Kılavuz çizgisi: grup ikonunun ortasından iner. */
+.app-sidebar .mud-nav-group .mud-navmenu::before {
+    content: "";
+    position: absolute;
+    left: 1.6rem;
+    top: 2px;
+    bottom: 2px;
+    width: 1px;
+    background: var(--mud-palette-divider);
+}
+
+.app-sidebar .mud-nav-group .mud-nav-link {
+    padding-left: 2.5rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-sidebar .mud-nav-group .mud-nav-link:hover {
+    color: var(--mud-palette-text-primary);
+}
+
+.app-sidebar .mud-nav-group .mud-nav-link.active {
+    color: var(--mud-palette-primary) !important;
+}
+
+/* ── Üst bar marka öbeği ──────────────────────────────────────────── */
+/*
+   Menü düğmesi + logo + ad. Geniş ekranda genişliği çekmeceye eşitleniyor:
+   yanındaki arama kutusu tam kenar çubuğunun bittiği yerden başlasın, üst bar
+   ile içerik aynı dikey çizgiden aksın. Çıkarılan 24px araç çubuğunun kendi sol
+   boşluğu (.mud-toolbar-gutters, 600px üstünde 24px) — o boşluk zaten çekmece
+   genişliğinin içinde kalıyor.
+
+   Değişken MudThemeProvider tarafından :root'ta hep tanımlı; çekmece açıkken
+   MudBlazor onu ölçülen genişlikle güncelliyor. Çekmece kapanınca kök değere
+   dönüldüğü için arama kutusu yerinde kalıyor, sağa sola zıplamıyor.
+
+   Kural yalnızca md ve üstünde: altında çekmece içeriğin üstüne binen geçici
+   türde, sabit bir boşluk bırakmak dar ekranda üst barı yerdi.
+*/
+.app-appbar-brand {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+    .app-appbar-brand {
+        min-width: calc(var(--mud-drawer-width-left, 272px) - 24px);
+    }
+}
+
+/* ── Arama girişi (⌘K) ────────────────────────────────────────────── */
+.app-search-trigger {
+    text-transform: none;
+    justify-content: flex-start;
+    /* Geniş ekranda arama kutusu gibi dursun, dar ekranda üst barı yemesin. Düğme yalnızca
+       md ve üstünde görünüyor; 960 pikselde bile alt sınır (280) sağdaki bildirim/tema/
+       kullanıcı öbeğini sıkıştırmıyor. */
+    width: clamp(280px, 24vw, 420px);
+    /* Marka öbeği hizayı belirliyor; arama kutusu sıkışıp o hizayı bozmasın. */
+    flex: 0 0 auto;
+    border-color: var(--mud-palette-lines-inputs);
+    color: var(--mud-palette-text-secondary);
+}
+
+/*
+   Kısayol rozeti butonun sağ kenarına yaslanır. justify-content: space-between olmaz —
+   .mud-button-label hizalamayı butondan miras alıyor ve başlangıç ikonu da onun içinde,
+   dağıtılan üç öğeden biri o olurdu.
+*/
+.app-search-trigger .app-kbd {
+    margin-left: auto;
+}
+
+/*
+   Kısayol rozeti fiziksel tuş gibi görünüyor: kullanıcı bunun tıklanacak bir şey
+   değil, basılacak bir tuş olduğunu biçimden anlamalı.
+*/
+.app-kbd {
+    font-family: var(--mud-typography-default-family);
+    font-size: 0.6875rem;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--mud-palette-lines-default);
+    background: var(--mud-palette-background-gray);
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+}
+
+/* Palette seçili satır: klavyeyle gezinirken nerede olunduğu belli olmalı. */
+.mud-selected-item {
+    background: var(--mud-palette-action-default-hover);
+}
+
+/* ── Odak halkası ─────────────────────────────────────────────────
+   Klavyeyle gezinen kişinin "şu an neredeyim" sorusunun tek yanıtı bu halka.
+
+   Eskiden rgba(15,110,86,.45) idi: şablondan kalma bir yeşil, üstelik %45 saydam.
+   Renk hiçbir temaya ait değildi (gündüz #14375F lacivert, gece #6BA5E7 mavi) ve
+   gece modunda koyu yeşil koyu zeminde neredeyse kayboluyordu. Artık temanın kendi
+   birincil rengi, tam opaklıkta — iki temada da okunuyor.
+
+   Kapsam da dardı: yalnızca düğme ve girdi vardı. Kenar çubuğu bağlantıları, metin
+   bağlantıları, sekmeler, onay kutuları ve liste satırları halkasızdı; klavye kullanıcısı
+   menüde gezerken imlecin nerede olduğunu göremiyordu. */
+.mud-button-root:focus-visible,
+.mud-icon-button:focus-visible,
+.mud-nav-link:focus-visible,
+.mud-link:focus-visible,
+.mud-tab:focus-visible,
+.mud-chip:focus-visible,
+.mud-list-item:focus-visible,
+.mud-expand-panel-header:focus-visible,
+.mud-table-row:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible,
+.mud-input:focus-within,
+.mud-checkbox:focus-within,
+.mud-switch:focus-within,
+.mud-radio:focus-within {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+    /* Halkanın dışına ince bir zemin: birincil renge yakın bir arka planın
+       üstünde (seçili menü satırı gibi) halka zemine karışmasın. */
+    box-shadow: 0 0 0 4px var(--mud-palette-surface);
+    border-radius: 4px;
+}
+
+/* Tarayıcının kendi mavi halkası temanınkiyle üst üste binmesin. */
+.mud-input:focus-within :is(input, textarea, select) {
+    outline: none;
+}
+
+/* ── İçeriğe geç ──────────────────────────────────────────────────
+   Kenar çubuğunda 66 hedef var. Bu bağlantı olmadan klavyeyle gelen kullanıcı
+   sayfanın içeriğine ulaşmak için her seferinde menünün tamamını geçmek zorundaydı.
+   Yalnızca odaklanınca görünüyor; fare kullanıcısı hiç karşılaşmıyor. */
+.app-skip-link {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%) translateY(-150%);
+    z-index: 2000;
+    padding: .625rem 1.25rem;
+    border-radius: 0 0 8px 8px;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+    font-size: .875rem;
+    text-decoration: none;
+    transition: transform .15s ease-out;
+}
+
+.app-skip-link:focus {
+    transform: translateX(-50%) translateY(0);
+}
+
+/* ── Blazor Error Boundary ────────────────────────────────────── */
+.blazor-error-boundary {
+    background: url(data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNTYiIGhlaWdodD0iNDkiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG92ZXJmbG93PSJoaWRkZW4iPjxkZWZzPjxjbGlwUGF0aCBpZD0iY2xpcDAiPjxyZWN0IHg9IjIzNSIgeT0iNTEiIHdpZHRoPSI1NiIgaGVpZ2h0PSI0OSIvPjwvY2xpcFBhdGg+PC9kZWZzPjxnIGNsaXAtcGF0aD0idXJsKCNjbGlwMCkiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0yMzUgLTUxKSI+PHBhdGggZD0iTTI2My41MDYgNTFDMjY0LjcxNyA1MSAyNjUuODEzIDUxLjQ4MzcgMjY2LjYwNiA1Mi4yNjU4TDI2Ny4wNTIgNTIuNzk4NyAyNjcuNTM5IDUzLjYyODMgMjkwLjE4NSA5Mi4xODMxIDI5MC41NDUgOTIuNzk1IDI5MC42NTYgOTIuOTk2QzI5MC44NzcgOTMuNTEzIDI5MSA5NC4wODE1IDI5MSA5NC42NzgyIDI5MSA5Ny4wNjUxIDI4OS4wMzggOTkgMjg2LjYxNyA5OUwyNDAuMzgzIDk5QzIzNy45NjMgOTkgMjM2IDk3LjA2NTEgMjM2IDk0LjY3ODIgMjM2IDk0LjM3OTkgMjM2LjAzMSA5NC4wODg2IDIzNi4wODkgOTMuODA3MkwyMzYuMzM4IDkzLjAxNjIgMjM2Ljg1OCA5Mi4xMzE0IDI1OS40NzMgNTMuNjI5NCAyNTkuOTYxIDUyLjc9ODUgMjYwLjQwNyA1Mi4yNjU4QzI2MS4yIDUxLjQ4MzcgMjYyLjI5NiA1MSAyNjMuNTA2IDUxWk0yNjMuNTg2IDY2LjAxODNDMjYwLjczNyA2Ni4wMTgzIDI1OS4zMTMgNjcuMTI0NSAyNTkuMzEzIDY5LjMzNyAyNTkuMzEzIDY5LjYxMDIgMjU5LjMzMiA2OS44NjA4IDI1OS4zNzEgNzAuMDg4N0wyNjEuNzk1IDg0LjAxNjEgMjY1LjM4IDg0LjAxNjEgMjY3LjgyMSA2OS43NDc1QzI2Ny44NiA2OS43MzA5IDI2Ny44NzkgNjkuNTg3NyAyNjcuODc5IDY5LjMxNzkgMjY3Ljg3OSA2Ny4xMTgyIDI2Ni40NDggNjYuMDE4MyAyNjMuNTg2IDY2LjAxODNaTTI2My41NzYgODYuMDU0N0MyNjEuMDQ5IDg2LjA1NDcgMjU5Ljc4NiA4Ny4zMDA1IDI1OS43ODYgODkuNzkyMSAyNTkuNzg2IDkyLjI4MzcgMjYxLjA0OSA5My41Mjk1IDI2My41NzYgOTMuNTI5NSAyNjYuMTE2IDkzLjUyOTUgMjY3LjM4NyA5Mi4yODM3IDI2Ny4zODcgODkuNzkyMSAyNjcuMzg3IDg3LjMwMDUgMjY2LjExNiA4Ni4wNTQ3IDI2My41NzYgODYuMDU0N1oiIGZpbGw9IiNGRkU1MDAiIGZpbGwtcnVsZT0iZXZlbm9kZCIvPjwvZz48L3N2Zz4=) no-repeat 1rem/1.8rem, #b91c1c;
+    padding: 1rem 1rem 1rem 3.7rem;
+    color: white;
+    border-radius: 8px;
+}
+
+.blazor-error-boundary::after {
+    content: "Beklenmeyen bir hata oluştu."
+}
+
+/* Kurulum kartı — tamamlanan adım.
+   Geri çekiliyor ama silinmiyor: bitmiş adımı listede tutmak "ne kaldı" kadar
+   "ne bitti" bilgisini de veriyor, soluklaştırmak ise gözü kalanlara yönlendiriyor. */
+.setup-step-done {
+    opacity: .62;
+}
+
+.setup-step-done:hover {
+    opacity: 1;
+}
+
+/* Yük planlayıcı — düzenlenebilir kalem satırı.
+   Satırın tıklanabilir olduğunu göstermek gerekiyor: aksi hâlde kullanıcı düzenlemek
+   için üstteki ekleme formunu kullanmayı deniyor ve orada yaptığı değişiklik satıra
+   yansımıyor. */
+.loadplan-item-row {
+    cursor: pointer;
+}
+
+.loadplan-item-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+/* ── Sayfa başlığı ────────────────────────────────────────────────
+   Başlık bloğu en az 12rem ister; sığmazsa eylemler kendiliğinden alt satıra
+   iner. Dar ekranda eylemler tam genişliğe yayılır ve içlerindeki arama/süzgeç
+   alanları sabit min-width'lerini bırakıp satırı paylaşır — sayfalar bu alanlara
+   masaüstü için 180–260 px'lik alt sınır yazmış, 375 px'te ekrandan taşıyordu. */
+.app-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 1.5rem;
+}
+
+.app-page-header-title {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    /* 12rem: tek ikonluk eylem (yenile) 375 px'te başlığın yanında kalabilsin;
+       arama kutulu geniş eylem öbekleri yine kendiliğinden alta iner. */
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.app-page-header-text {
+    min-width: 0;
+}
+
+.app-page-header-heading {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.app-page-title {
+    font-weight: 700 !important;
+    letter-spacing: -.015em !important;
+    text-wrap: balance;
+}
+
+.app-page-description {
+    color: var(--mud-palette-text-secondary);
+    max-width: 70ch;
+    text-wrap: pretty;
+}
+
+.app-page-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+/* MudStack bu sürümde "mud-stack" değil "d-flex flex-row" sınıflarını üretiyor. */
+.app-page-header-actions > .d-flex {
+    flex-wrap: wrap;
+}
+
+@media (max-width: 599.98px) {
+    /* Yalnızca arama/süzgeç alanı taşıyan öbek tam genişliğe yayılır; tek bir
+       yenile ikonu başlığın yanında kalır. */
+    .app-page-header-actions:has(.mud-input-control),
+    .app-page-header-actions:has(.mud-input-control) > .d-flex {
+        width: 100%;
+    }
+
+    .app-page-header-actions .mud-input-control {
+        min-width: 0 !important;
+        flex: 1 1 100%;
+    }
+}
+
+/* ── Üst bar marka bağlantısı ─────────────────────────────────────
+   Logo çizgisi currentColor kullanıyor; renk buradan, temanın birincil renginden
+   geliyor — gündüz lacivert, gece açık mavi. */
+.app-brand-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .25rem .5rem .25rem .25rem;
+    border-radius: 8px;
+    color: var(--mud-palette-primary);
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+.app-brand-link:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-brand-link:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.app-brand-name {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    color: var(--mud-palette-text-primary);
+}
+
+/* ── Tipografi ayrıntıları ────────────────────────────────────────
+   Sayfa başlığı genel H5'ten büyük: H5 kart başlıklarında da kullanılıyor, onu
+   büyütmek her kartı şişirirdi. Başlık sayfanın tek "ağır" öğesi. */
+.app-page-title {
+    font-size: 1.5rem !important;
+    line-height: 1.25 !important;
+    letter-spacing: -.025em !important;
+}
+
+@media (max-width: 599.98px) {
+    .app-page-title {
+        font-size: 1.3125rem !important;
+    }
+}
+
+body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+/* Tablolarda rakamlar sabit genişlikte: alt alta tutarlar ve saatler hizalı
+   dursun, "1" ile "8" farklı yer kaplayıp sütunu titretmesin. */
+.mud-table-cell,
+.mud-simple-table td {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Kodlar — plaka, takip no, fatura no, IBAN. Tek bakışta "bu bir kod" dedirtir
+   ve 0/O, 1/l karışmaz. */
+/* !important: MudText/MudLink kendi tipografi sınıfıyla yazı ailesini yeniden
+   veriyor ve sonra yüklendiği için kazanıyordu. */
+.app-mono {
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-size: .92em;
+    letter-spacing: -.01em;
+    font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* ── Durum rozetleri ──────────────────────────────────────────────
+   Tek görsel dil: rengin %12'si zemin, rengin koyulaştırılmış hâli yazı, başta
+   küçük bir nokta. Eskiden dolgulu (yeşil zemin beyaz yazı), gri dolgulu ve
+   kenarlıklı rozetler aynı tabloda yan yana duruyordu; "Teslim edildi" bağırırken
+   "Sipariş alındı" kayboluyordu. Durumun anlamını renk taşır, ağırlığı değil.
+
+   Yazı rengi temanın metin rengiyle karıştırılıyor: saf amber (#d97706) açık
+   zeminde 3:1'in altında kalıyordu; karışım her iki temada 4.5:1'i geçiyor.
+
+   Seçim gruplarındaki (MudChipSet) süzgeç çipleri kapsam dışı — onlar durum değil,
+   tıklanan denetimler. */
+/* Varsayılan renk tek sınıflık seçicide: :not() içindeki bileşik seçici özgüllüğü
+   (0,4,0)'a çıkarıyor, değişken orada tanımlansaydı renk sınıflarını ezerdi. */
+.mud-chip {
+    --app-chip-color: var(--mud-palette-text-secondary);
+}
+
+.mud-chip.mud-chip-filled:not(.mud-chipset .mud-chip) {
+    background-color: color-mix(in srgb, var(--app-chip-color) 12%, transparent) !important;
+    color: color-mix(in srgb, var(--app-chip-color) 72%, var(--mud-palette-text-primary)) !important;
+    border-radius: 6px;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
+.mud-chip.mud-chip-filled:not(.mud-chipset .mud-chip):not(:has(.mud-chip-icon))::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--app-chip-color);
+}
+
+.mud-chip.mud-chip-filled.mud-chip-size-small:not(.mud-chipset .mud-chip) {
+    height: 22px;
+    padding: 0 8px;
+}
+
+.mud-chip.mud-chip-color-primary   { --app-chip-color: var(--mud-palette-primary); }
+.mud-chip.mud-chip-color-secondary { --app-chip-color: var(--mud-palette-secondary); }
+.mud-chip.mud-chip-color-tertiary  { --app-chip-color: var(--mud-palette-tertiary-darken); }
+.mud-chip.mud-chip-color-info      { --app-chip-color: var(--mud-palette-info); }
+.mud-chip.mud-chip-color-success   { --app-chip-color: var(--mud-palette-success); }
+.mud-chip.mud-chip-color-warning   { --app-chip-color: var(--mud-palette-warning); }
+.mud-chip.mud-chip-color-error     { --app-chip-color: var(--mud-palette-error); }
+.mud-chip.mud-chip-color-dark      { --app-chip-color: var(--mud-palette-dark); }
+
+/* ── Tablolar ─────────────────────────────────────────────────────
+   Başlık satırı içerikten sessiz: küçük, ikincil renk, hafif zemin. Göz önce
+   veriye gitmeli. Satır üstüne gelince hafif zemin: uzun satırda hangi değerin
+   hangi kayda ait olduğu kaybolmasın. */
+.mud-table-head .mud-table-cell {
+    font-size: .75rem !important;
+    font-weight: 600;
+    letter-spacing: .01em;
+    color: var(--mud-palette-text-secondary);
+    background: color-mix(in srgb, var(--mud-palette-text-secondary) 5%, var(--mud-palette-surface));
+    white-space: nowrap;
+}
+
+.mud-table-body .mud-table-row {
+    transition: background-color .12s ease;
+}
+
+/* Satır işlemleri sağa yaslı, tek satırda. */
+.app-row-actions {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.app-row-actions > * {
+    display: inline-flex;
+    vertical-align: middle;
+}
+
+/* ── Kullanıcı menüsü ─────────────────────────────────────────────── */
+.app-user-avatar {
+    width: 35px !important;
+    height: 35px !important;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--mud-palette-primary) 14%, var(--mud-palette-surface)) !important;
+    color: var(--mud-palette-primary) !important;
+}
+
+.app-menu-label {
+    display: block;
+    padding: 6px 16px 2px;
+    color: var(--mud-palette-text-secondary);
+    font-weight: 600;
+}
+
+/* ── Düğme geri bildirimi ─────────────────────────────────────────
+   Basılınca 1 px aşağı: fiziksel bir tuşa basmış hissi. Ölçek yerine kaydırma —
+   küçültme metni bulanıklaştırıyor. Devre dışı düğmede yok. */
+.mud-button-root:not(:disabled):not(.mud-disabled):active {
+    transform: translateY(1px);
+}
+
+.mud-button-root {
+    transition: transform .08s ease, background-color .15s ease, box-shadow .15s ease;
+}
+
+/* Birincil dolgulu düğme: düz renk yerine yukarıdan aşağı çok hafif bir ton
+   farkı ve içten ince ışık — yüzey hissi verir, göze "gradient" olarak çarpmaz. */
+.mud-button-filled.mud-button-filled-primary:not(:disabled) {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, 0));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 1px 2px rgba(6, 17, 31, .12);
+}
+
+/* Tema seçenekleri ve tik işareti tek satıra sığsın ("Sistemle aynı" kesiliyordu). */
+.app-user-menu {
+    min-width: 232px;
+}
+
+/* ═══ Bugün (ana sayfa) ════════════════════════════════════════════ */
+.app-today-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.25rem 2rem;
+    margin: .5rem 0 2rem;
+}
+
+.app-today-date {
+    margin: 0 0 .375rem;
+    font-size: .8125rem;
+    font-weight: 500;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-today-greeting {
+    margin: 0;
+    font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -.03em;
+    color: var(--mud-palette-text-primary);
+    text-wrap: balance;
+}
+
+.app-today-summary {
+    margin: .5rem 0 0;
+    max-width: 60ch;
+    font-size: .9375rem;
+    color: var(--mud-palette-text-secondary);
+    text-wrap: pretty;
+}
+
+.app-today-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+/* Canlı sayılar: tek yüzey, ince ayraçlarla bölünmüş dört hücre. */
+.app-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 12px;
+    background: var(--mud-palette-surface);
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+}
+
+.app-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding: 1.125rem 1.25rem 1.25rem;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+.app-kpi + .app-kpi {
+    border-left: 1px solid var(--mud-palette-lines-default);
+}
+
+a.app-kpi:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-kpi-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: .8125rem;
+    font-weight: 500;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-kpi-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dot);
+}
+
+.app-kpi-value {
+    font-size: 2rem;
+    font-weight: 650;
+    line-height: 1.1;
+    letter-spacing: -.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-primary);
+}
+
+.app-kpi-hint {
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+@media (max-width: 959.98px) {
+    .app-kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .app-kpi:nth-child(3) {
+        border-left: 0;
+    }
+
+    .app-kpi:nth-child(n + 3) {
+        border-top: 1px solid var(--mud-palette-lines-default);
+    }
+}
+
+/* Dikkat listesi geniş, hızlı eylemler dar sütunda. */
+.app-today-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+@media (max-width: 959.98px) {
+    .app-today-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.app-panel {
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 12px;
+    background: var(--mud-palette-surface);
+    padding: .5rem;
+}
+
+.app-panel-head {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .625rem .75rem .5rem;
+}
+
+.app-panel-title {
+    margin: 0;
+    font-size: .9375rem;
+    font-weight: 650;
+    letter-spacing: -.01em;
+    color: var(--mud-palette-text-primary);
+}
+
+.app-panel-count {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .75rem;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--mud-palette-primary) 12%, transparent);
+    color: var(--mud-palette-primary);
+}
+
+.app-attention-row {
+    display: flex;
+    align-items: center;
+    gap: .875rem;
+    padding: .75rem;
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+a.app-attention-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+a.app-attention-row:hover .app-attention-chevron {
+    transform: translateX(2px);
+    color: var(--mud-palette-text-primary);
+}
+
+.app-attention-icon {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+    color: var(--tone);
+}
+
+.app-attention-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.app-attention-title {
+    font-weight: 600;
+    font-size: .875rem;
+    color: var(--mud-palette-text-primary);
+}
+
+.app-attention-detail {
+    font-size: .8125rem;
+    color: var(--mud-palette-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-attention-count {
+    font-size: 1.125rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-primary);
+}
+
+.app-attention-chevron {
+    color: var(--mud-palette-text-disabled);
+    transition: transform .15s ease, color .15s ease;
+}
+
+.app-all-clear {
+    display: flex;
+    gap: .875rem;
+    padding: 1rem .75rem 1.25rem;
+}
+
+.app-all-clear-title {
+    margin: 0;
+    font-weight: 600;
+}
+
+.app-all-clear-text {
+    margin: .125rem 0 0;
+    font-size: .8125rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-quick-row {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .625rem .75rem;
+    border-radius: 8px;
+    font-size: .875rem;
+    font-weight: 500;
+    color: var(--mud-palette-text-primary);
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+.app-quick-row .mud-icon-root {
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-quick-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-quick-row:hover .mud-icon-root {
+    color: var(--mud-palette-primary);
+}
+
+.app-quick-hint {
+    margin: .5rem .75rem .5rem;
+    padding-top: .75rem;
+    border-top: 1px solid var(--mud-palette-divider);
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+/* ── Kontrol paneli: durum dağılımı ─────────────────────────────── */
+.app-status-panel {
+    padding: .5rem .5rem .75rem;
+}
+
+.app-stack-bar {
+    display: flex;
+    gap: 3px;
+    height: 12px;
+    margin: .25rem .75rem 1rem;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.app-stack-seg {
+    flex-basis: 0;
+    min-width: 6px;
+    background: var(--seg);
+}
+
+.app-status-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 2px .5rem;
+}
+
+.app-status-legend a {
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+    padding: .625rem .75rem;
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color .15s ease;
+}
+
+.app-status-legend a:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-status-name {
+    flex: 1;
+    font-size: .875rem;
+}
+
+.app-status-count {
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.app-status-share {
+    min-width: 3ch;
+    text-align: right;
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── İlk adımlar ─────────────────────────────────────────────────── */
+.app-guide {
+    max-width: 880px;
+    padding: .75rem;
+    margin-bottom: 1.5rem;
+}
+
+.app-guide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .5rem .5rem 1rem;
+}
+
+.app-guide-sub {
+    margin: .125rem 0 0;
+    font-size: .8125rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-steps,
+.app-flow {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.app-step + .app-step {
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.app-step-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: .875rem;
+    padding: .875rem .5rem;
+    border: 0;
+    background: none;
+    border-radius: 8px;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.app-step-head:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-step-head:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.app-step-marker {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .75rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    border: 1.5px solid var(--mud-palette-lines-inputs);
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-step.is-open:not(.is-done) .app-step-marker {
+    border-color: var(--mud-palette-primary);
+    color: var(--mud-palette-primary);
+}
+
+.app-step.is-done .app-step-marker {
+    border-color: transparent;
+    background: var(--mud-palette-success);
+    color: var(--mud-palette-success-text);
+}
+
+.app-step-title {
+    flex: 1;
+    font-weight: 600;
+    font-size: .9375rem;
+}
+
+.app-step.is-done .app-step-title {
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-step-state {
+    font-size: .75rem;
+    font-weight: 500;
+    color: var(--mud-palette-success);
+}
+
+.app-step-caret {
+    color: var(--mud-palette-text-disabled);
+    transition: transform .2s ease;
+}
+
+.app-step.is-open .app-step-caret {
+    transform: rotate(180deg);
+}
+
+.app-step-body {
+    padding: 0 .5rem 1.125rem calc(.5rem + 26px + .875rem);
+}
+
+.app-step-body p {
+    margin: 0 0 .75rem;
+    max-width: 62ch;
+    font-size: .875rem;
+    line-height: 1.55;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-step-body .app-step-tip {
+    padding-left: .75rem;
+    border-left: 2px solid color-mix(in srgb, var(--mud-palette-info) 60%, transparent);
+}
+
+.app-flow-item {
+    display: flex;
+    align-items: flex-start;
+    gap: .875rem;
+    padding: .875rem .5rem;
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.app-flow-item:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-flow-item:hover .app-attention-chevron {
+    transform: translateX(2px);
+    color: var(--mud-palette-text-primary);
+}
+
+.app-flow-item .app-attention-chevron {
+    align-self: center;
+}
+
+.app-flow-icon {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--mud-palette-primary) 10%, transparent);
+    color: var(--mud-palette-primary);
+}
+
+.app-flow-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: .125rem;
+}
+
+.app-flow-title {
+    font-weight: 600;
+    font-size: .9375rem;
+}
+
+.app-flow-body {
+    max-width: 62ch;
+    font-size: .8125rem;
+    line-height: 1.5;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-tips {
+    max-width: 880px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1.5rem;
+    padding: .5rem .25rem 1rem;
+}
+
+.app-tips h3 {
+    margin: 0 0 .375rem;
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.app-tips p {
+    margin: 0;
+    font-size: .8125rem;
+    line-height: 1.55;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-tips a {
+    color: var(--mud-palette-primary);
+}
+
+/* ── Tablo hücre yardımcıları ───────────────────────────────────── */
+.app-cell-primary {
+    display: block;
+    color: var(--mud-palette-text-primary);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+a.app-cell-primary {
+    color: var(--mud-palette-primary);
+    text-decoration: none;
+}
+
+a.app-cell-primary:hover {
+    text-decoration: underline;
+}
+
+.app-cell-secondary {
+    display: block;
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+}
+
+.app-cell-muted {
+    color: var(--mud-palette-text-disabled);
+}
+
+.app-row-link {
+    cursor: pointer;
+}
+
+.app-route {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    max-width: 100%;
+}
+
+.app-route-end {
+    min-width: 0;
+    max-width: 14rem;
+}
+
+.app-route-arrow {
+    flex: 0 0 auto;
+    color: var(--mud-palette-text-disabled);
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Masaüstü tablo / mobil kart ayrımı (md kırılımı) */
+@media (max-width: 959.98px) {
+    .app-desktop-only { display: none !important; }
+}
+
+@media (min-width: 960px) {
+    .app-mobile-only { display: none !important; }
+}
+
+.app-order-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 12px;
+    background: var(--mud-palette-surface);
+    overflow: hidden;
+}
+
+.app-order-card {
+    position: relative;
+}
+
+.app-order-card + .app-order-card {
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.app-order-card-link {
+    display: flex;
+    flex-direction: column;
+    gap: .375rem;
+    padding: .875rem 3rem .875rem 1rem;
+    color: inherit;
+    text-decoration: none;
+}
+
+.app-order-card-link:active {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-order-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.app-order-card-top .mud-chip {
+    margin: 0;
+}
+
+.app-order-card-customer {
+    font-weight: 600;
+    font-size: .9375rem;
+}
+
+.app-order-card-meta {
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-order-card-menu {
+    position: absolute;
+    top: .5rem;
+    right: .25rem;
+}
+
+.app-order-card .app-route-end {
+    max-width: 9rem;
+}
+
+.app-nowrap {
+    white-space: nowrap;
+}
+
+/* ── Sipariş detayı ─────────────────────────────────────────────── */
+.app-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+@media (max-width: 1279.98px) {
+    .app-detail-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Dar ekranda özet üste: önce kim/ne, sonra ayrıntı. */
+    .app-detail-side {
+        order: -1;
+    }
+}
+
+.app-stage {
+    list-style: none;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.app-stage-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    padding-top: 2rem;
+}
+
+/* Aşamaları bağlayan çizgi; tamamlanan kısım dolu. */
+.app-stage-item::before {
+    content: "";
+    position: absolute;
+    top: 11px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--mud-palette-lines-default);
+}
+
+.app-stage-item:first-child::before {
+    left: 12px;
+}
+
+.app-stage-item:last-child::before {
+    right: auto;
+    width: 12px;
+}
+
+.app-stage-item.is-done::before {
+    background: var(--mud-palette-primary);
+}
+
+.app-stage-dot {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--mud-palette-surface);
+    border: 2px solid var(--mud-palette-lines-inputs);
+}
+
+.app-stage-item.is-done .app-stage-dot {
+    background: var(--mud-palette-primary);
+    border-color: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+.app-stage-item.is-current .app-stage-dot {
+    border-color: var(--mud-palette-primary);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--mud-palette-primary) 18%, transparent);
+}
+
+.app-stage-item.is-current .app-stage-dot::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mud-palette-primary);
+}
+
+.app-stage-label {
+    font-size: .8125rem;
+    font-weight: 600;
+    color: var(--mud-palette-text-primary);
+}
+
+.app-stage-item.is-todo .app-stage-label {
+    color: var(--mud-palette-text-secondary);
+    font-weight: 500;
+}
+
+.app-stage-time {
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+    min-height: 1em;
+}
+
+.app-route-card {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    padding: 1.25rem 1.5rem;
+}
+
+.app-route-card-end {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+.app-route-card-label {
+    font-size: .75rem;
+    font-weight: 500;
+    color: var(--mud-palette-text-secondary);
+}
+
+.app-route-card-place {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    color: var(--mud-palette-text-primary);
+}
+
+@media (max-width: 599.98px) {
+    .app-route-card {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: .75rem;
+    }
+
+    .app-route-card .app-route-arrow {
+        transform: rotate(90deg);
+    }
+
+    .app-stage-label {
+        font-size: .75rem;
+    }
+}
+
+/* ── Sipariş panosu ─────────────────────────────────────────────── */
+.app-board {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(220px, 1fr);
+    gap: 1rem;
+    overflow-x: auto;
+    padding-bottom: .5rem;
+    scroll-snap-type: x proximity;
+}
+
+.app-board-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 60vh;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 3%, transparent);
+    scroll-snap-align: start;
+}
+
+/* Kapalı iptal sütunu: dar bir şerit; bırakma hedefi olarak duruyor. */
+.app-board-col.is-collapsed {
+    width: 56px;
+}
+
+.app-board:has(.app-board-col.is-collapsed) {
+    grid-template-columns: repeat(4, minmax(220px, 1fr)) 56px;
+}
+
+.app-board-head {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .875rem .875rem .625rem;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    text-align: left;
+}
+
+.app-board-toggle {
+    cursor: pointer;
+    border-radius: 12px 12px 0 0;
+}
+
+.app-board-toggle:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.app-board-col.is-collapsed .app-board-head {
+    flex-direction: column;
+    padding: .875rem 0;
+}
+
+.app-board-col.is-collapsed .app-board-title {
+    writing-mode: vertical-rl;
+}
+
+.app-board-title {
+    flex: 1;
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.app-board-count {
+    font-size: .75rem;
+    font-weight: 600;
+    color: var(--mud-palette-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.app-board-zone {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    padding: 0 .5rem .5rem;
+    min-height: 120px;
+    border-radius: 0 0 12px 12px;
+}
+
+.app-board-zone.mud-drop-zone-drag-block,
+.app-board-zone:has(.mud-drop-item-preview-start) {
+    background: color-mix(in srgb, var(--mud-palette-primary) 6%, transparent);
+}
+
+.app-board-card {
+    display: flex;
+    flex-direction: column;
+    gap: .375rem;
+    padding: .75rem .875rem;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 10px;
+    background: var(--mud-palette-surface);
+    box-shadow: 0 1px 2px rgb(0 0 0 / .04);
+    cursor: grab;
+    transition: box-shadow .15s ease, border-color .15s ease;
+}
+
+.app-board-card:hover {
+    border-color: var(--mud-palette-lines-inputs);
+    box-shadow: 0 4px 12px rgb(0 0 0 / .08);
+}
+
+.app-board-card:active {
+    cursor: grabbing;
+}
+
+.app-board-card-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.app-board-card-no {
+    font-size: .8125rem;
+    font-weight: 600;
+    color: var(--mud-palette-primary);
+    text-decoration: none;
+}
+
+.app-board-card-no:hover {
+    text-decoration: underline;
+}
+
+.app-board-card-type {
+    font-size: .6875rem;
+    color: var(--mud-palette-text-secondary);
+    white-space: nowrap;
+}
+
+.app-board-card-customer {
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.app-board-card-route,
+.app-board-card-meta {
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-board-card-meta {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+}
+
+.app-board-card-meta .mud-icon-root {
+    font-size: 1rem;
+}
+
+/* ── Plaka ──────────────────────────────────────────────────────── */
+.app-plate {
+    display: inline-flex;
+    align-items: stretch;
+    height: 22px;
+    border: 1px solid #1F2937;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #FFFFFF;
+    color: #111827;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.app-plate-country {
+    display: inline-flex;
+    align-items: flex-end;
+    padding: 0 3px 2px;
+    background: #1D4ED8;
+    color: #FFFFFF;
+    font-size: .5625rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+}
+
+.app-plate-number {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 .5rem;
+    font-family: "Geist Mono", ui-monospace, monospace;
+    font-size: .8125rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+}
+
+/* ── Canlı harita ───────────────────────────────────────────────── */
+.app-map {
+    height: calc(100dvh - 220px);
+    min-height: 420px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--mud-palette-lines-default);
+}
+
+/* Altlık soluk: renkli OSM katmanı araç işaretlerini bastırıyordu. Katman kaynağı
+   aynı kalıyor (CSP ve kullanım şartları değişmesin), yalnızca görünümü sakinleşiyor. */
+.app-map .leaflet-tile-pane {
+    filter: grayscale(.85) contrast(.92) brightness(1.04);
+}
+
+.app-theme-dark .app-map .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) grayscale(.85) brightness(.82) contrast(.9);
+}
+
+.app-theme-dark .app-map .leaflet-container {
+    background: var(--mud-palette-background);
+}
+
+/* ── Dokunmatik hedefler ────────────────────────────────────────────
+   Küçük ikon düğmeleri (satır işlemleri, sil, düzenle) ~30px. Fareyle yeterli ama
+   parmakla yan yana iki düğmeden yanlışına basılıyordu. Yalnızca dokunmatik
+   cihazda büyüyor; masaüstündeki sıkı tablo düzeni değişmiyor. */
+@media (pointer: coarse) {
+    .mud-icon-button.mud-icon-button-size-small {
+        min-width: 40px;
+        min-height: 40px;
+    }
+
+    .mud-table-row .app-row-actions {
+        white-space: nowrap;
+    }
+}
+
+/* ── Mobil tablo kartları ───────────────────────────────────────────
+   MudBlazor dar ekranda tablo satırını "etiket: değer" listesine çeviriyor. Varsayılan
+   hâlinde etiketler değerlerle aynı kalınlıkta ve renkteydi, her satır tablo satırı
+   yüksekliğindeydi: bir sürücü kartı ekranın yarısını kaplıyor, göz neyin başlık
+   neyin değer olduğunu ayıramıyordu. Burada etiket ikincil, satırlar sıkı, ilk hücre
+   (genellikle ad) etiketsiz bir kart başlığı. Medya sorguları MudBlazor'ınkilerle aynı. */
+@media (max-width: 600px) {
+    .mud-xs-table .mud-table-body .mud-table-cell {
+        min-height: 34px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        border-bottom: 0;
+        gap: .75rem;
+    }
+
+    .mud-xs-table .mud-table-body .mud-table-cell::before {
+        flex: 0 0 auto;
+        font-size: .8125rem;
+        font-weight: 400;
+        color: var(--mud-palette-text-secondary);
+    }
+
+    .mud-xs-table .mud-table-body .mud-table-cell:first-child {
+        padding-top: 14px;
+        font-weight: 600;
+    }
+
+    .mud-xs-table .mud-table-body .mud-table-cell:first-child::before {
+        display: none;
+    }
+
+    .mud-xs-table .mud-table-body .mud-table-cell:last-child {
+        padding-bottom: 12px;
+    }
+
+    .mud-xs-table .mud-table-body .mud-table-row {
+        border-bottom: 1px solid var(--mud-palette-table-lines);
+    }
+}
+
+@media (max-width: 960px) {
+    .mud-sm-table .mud-table-body .mud-table-cell {
+        min-height: 34px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        border-bottom: 0;
+        gap: .75rem;
+    }
+
+    .mud-sm-table .mud-table-body .mud-table-cell::before {
+        flex: 0 0 auto;
+        font-size: .8125rem;
+        font-weight: 400;
+        color: var(--mud-palette-text-secondary);
+    }
+
+    .mud-sm-table .mud-table-body .mud-table-cell:first-child {
+        padding-top: 14px;
+        font-weight: 600;
+    }
+
+    .mud-sm-table .mud-table-body .mud-table-cell:first-child::before {
+        display: none;
+    }
+
+    .mud-sm-table .mud-table-body .mud-table-cell:last-child {
+        padding-bottom: 12px;
+    }
+
+    .mud-sm-table .mud-table-body .mud-table-row {
+        border-bottom: 1px solid var(--mud-palette-table-lines);
+    }
+}
+
+@media (max-width: 1280px) {
+    .mud-md-table .mud-table-body .mud-table-cell {
+        min-height: 34px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        border-bottom: 0;
+        gap: .75rem;
+    }
+
+    .mud-md-table .mud-table-body .mud-table-cell::before {
+        flex: 0 0 auto;
+        font-size: .8125rem;
+        font-weight: 400;
+        color: var(--mud-palette-text-secondary);
+    }
+
+    .mud-md-table .mud-table-body .mud-table-cell:first-child {
+        padding-top: 14px;
+        font-weight: 600;
+    }
+
+    .mud-md-table .mud-table-body .mud-table-cell:first-child::before {
+        display: none;
+    }
+
+    .mud-md-table .mud-table-body .mud-table-cell:last-child {
+        padding-bottom: 12px;
+    }
+
+    .mud-md-table .mud-table-body .mud-table-row {
+        border-bottom: 1px solid var(--mud-palette-table-lines);
+    }
+}
+
+/* Kartın işlem satırı: etiketsiz hücrede boş ::before düğmeleri ortaya itiyordu. */
+@media (max-width: 1280px) {
+    .mud-table-body .mud-table-cell.app-row-actions {
+        justify-content: flex-end;
+        gap: .25rem;
+    }
+
+    .mud-table-body .mud-table-cell.app-row-actions::before {
+        display: none;
+    }
+}

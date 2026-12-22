@@ -1,0 +1,340 @@
+@page "/"
+@using Rota.ClientApp.Components.Design
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Identity
+@implements IDisposable
+@inject AnalyticsService Analytics
+@inject DelayService DelayApi
+@inject ComplianceClientService ComplianceApi
+@inject AlertService AlertApi
+@inject LedgerInvoiceService InvoiceApi
+
+@*
+    Ana sayfa — "Bugün".
+
+    Eskiden altı eşit modül kartıydı: menünün bir kopyası. Giriş yapan kişinin ilk
+    sorusu "hangi modüller var" değil, "şu an ne oluyor ve benden ne bekleniyor". Bu
+    sayfa o iki soruyu yanıtlıyor: üstte operasyonun canlı sayıları, altında dikkat
+    isteyen işler, yanda en sık yapılan işlere kısayol. Modüller zaten kenar çubuğunda
+    ve ⌘K'da.
+
+    Her "dikkat" satırı kendi isteğini atıyor ve kendi hatasını yutuyor: kullanıcının
+    muhasebe yetkisi yoksa fatura satırı sessizce görünmüyor, sayfanın geri kalanı
+    etkilenmiyor.
+*@
+
+<PageTitle>Bugün · Rota</PageTitle>
+
+<PageShell>
+    <header class="app-today-header">
+        <div>
+            <p class="app-today-date">@TodayLabel</p>
+            <h1 class="app-today-greeting">@Greeting@(string.IsNullOrWhiteSpace(FirstName) ? "" : $", {FirstName}")</h1>
+            <p class="app-today-summary">@Summary</p>
+        </div>
+        <div class="app-today-actions">
+            <MudButton Variant="Variant.Outlined" Color="Color.Default" Href="/live-map"
+                       StartIcon="@Icons.Material.Outlined.Map">Canlı harita</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/orders/new"
+                       StartIcon="@Icons.Material.Filled.Add">Yeni sipariş</MudButton>
+        </div>
+    </header>
+
+    @if (_setup is { IsComplete: false })
+    {
+        <SetupChecklist Status="_setup" />
+    }
+
+    @* ── Canlı sayılar ─────────────────────────────────────────────
+       Dört ayrı kart yerine tek şerit: sayılar aynı anın fotoğrafı, birlikte
+       okunmalılar. Her sayı kendi ekranına bağlantı. *@
+    <section class="app-kpi-strip" aria-label="Operasyonun anlık durumu">
+        @if (_overview is null)
+        {
+            @for (var i = 0; i < 4; i++)
+            {
+                <div class="app-kpi">
+                    <MudSkeleton Width="60%" Height="14px" />
+                    <MudSkeleton Width="40%" Height="36px" Class="mt-2" />
+                </div>
+            }
+        }
+        else
+        {
+            @foreach (var kpi in Kpis())
+            {
+                <a class="app-kpi" href="@kpi.Href">
+                    <span class="app-kpi-label">
+                        <span class="app-kpi-dot" style="--dot:@kpi.Dot"></span>@kpi.Label
+                    </span>
+                    <span class="app-kpi-value">@kpi.Value</span>
+                    <span class="app-kpi-hint">@kpi.Hint</span>
+                </a>
+            }
+        }
+    </section>
+
+    <div class="app-today-grid">
+        @* ── Dikkat isteyenler ────────────────────────────────────── *@
+        <section class="app-panel" aria-labelledby="attention-title">
+            <div class="app-panel-head">
+                <h2 id="attention-title" class="app-panel-title">Dikkat isteyenler</h2>
+                @if (_attentionLoaded && OpenItems.Any())
+                {
+                    <span class="app-panel-count">@OpenItems.Count()</span>
+                }
+            </div>
+
+            @if (!_attentionLoaded)
+            {
+                @for (var i = 0; i < 4; i++)
+                {
+                    <div class="app-attention-row">
+                        <MudSkeleton SkeletonType="SkeletonType.Circle" Width="32px" Height="32px" />
+                        <div style="flex:1"><MudSkeleton Width="45%" /><MudSkeleton Width="70%" Height="12px" /></div>
+                    </div>
+                }
+            }
+            else if (!OpenItems.Any())
+            {
+                <div class="app-all-clear">
+                    <MudIcon Icon="@Icons.Material.Outlined.TaskAlt" Color="Color.Success" />
+                    <div>
+                        <p class="app-all-clear-title">Bekleyen iş yok</p>
+                        <p class="app-all-clear-text">Gecikme, vadesi geçen fatura, süresi dolan belge ya da açık uyarı bulunmuyor.</p>
+                    </div>
+                </div>
+            }
+            else
+            {
+                @foreach (var item in OpenItems)
+                {
+                    <a class="app-attention-row" href="@item.Href">
+                        <span class="app-attention-icon" style="--tone:@item.Tone">
+                            <MudIcon Icon="@item.Icon" Size="Size.Small" />
+                        </span>
+                        <span class="app-attention-text">
+                            <span class="app-attention-title">@item.Title</span>
+                            <span class="app-attention-detail">@item.Detail</span>
+                        </span>
+                        <span class="app-attention-count">@item.Count</span>
+                        <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" Class="app-attention-chevron" />
+                    </a>
+                }
+            }
+        </section>
+
+        @* ── Hızlı eylemler ───────────────────────────────────────── *@
+        <section class="app-panel" aria-labelledby="quick-title">
+            <div class="app-panel-head">
+                <h2 id="quick-title" class="app-panel-title">Hızlı eylemler</h2>
+            </div>
+            @foreach (var action in QuickActions)
+            {
+                <a class="app-quick-row" href="@action.Href">
+                    <MudIcon Icon="@action.Icon" Size="Size.Small" />
+                    <span>@action.Label</span>
+                </a>
+            }
+            <p class="app-quick-hint">
+                Her ekrana <span class="app-kbd">@(_isApple ? "⌘K" : "Ctrl K")</span> ile ulaşabilirsiniz.
+            </p>
+        </section>
+    </div>
+</PageShell>
+
+@code {
+    private AnalyticsOverviewDto? _overview;
+    private SetupStatusDto? _setup;
+
+    private bool _attentionLoaded;
+    private bool _isApple;
+
+    private int? _openDelays;
+    private (int Count, long Balance)? _overdueInvoices;
+    private FleetComplianceDto? _compliance;
+    private AlertSummaryDto? _alerts;
+
+    private sealed record Kpi(string Label, string Value, string Hint, string Href, string Dot);
+
+    private sealed record AttentionItem(
+        string Title, string Detail, int Count, string Href, string Icon, string Tone);
+
+    private sealed record QuickAction(string Label, string Href, string Icon);
+
+    private static readonly QuickAction[] QuickActions =
+    [
+        new("Sipariş oluştur", "/orders/new", Icons.Material.Outlined.AddBox),
+        new("Siparişleri sürücülere dağıt", "/dispatch", Icons.Material.Outlined.AltRoute),
+        new("Yükü araca yerleştir", "/load-planning", Icons.Material.Outlined.ViewInAr),
+        new("Fatura kes", "/ledger/invoices", Icons.Material.Outlined.ReceiptLong),
+        new("Akıllı rapora sor", "/reports/ai", Icons.Material.Outlined.AutoAwesome),
+    ];
+
+    private static readonly string[] Months =
+        ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+         "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+    private static readonly string[] Days =
+        ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+
+    /// <summary>
+    /// "17 Aralık, Perşembe". Uygulama tüm kültür verisini yüklemiyor
+    /// (BlazorWebAssemblyLoadAllGlobalizationData=false); ay ve gün adları elle.
+    /// </summary>
+    private static string TodayLabel
+    {
+        get
+        {
+            var now = DateTime.Now;
+            return $"{now.Day} {Months[now.Month - 1]}, {Days[(int)now.DayOfWeek]}";
+        }
+    }
+
+    private static string Greeting => DateTime.Now.Hour switch
+    {
+        < 5 => "İyi geceler",
+        < 12 => "Günaydın",
+        < 18 => "İyi günler",
+        _ => "İyi akşamlar",
+    };
+
+    private string? FirstName
+    {
+        get
+        {
+            var p = UserProfileStore.Profile;
+            if (!string.IsNullOrWhiteSpace(p?.FirstName)) return p.FirstName;
+            return null;
+        }
+    }
+
+    /// <summary>Selamlamanın altındaki tek cümle: sayıları okumadan durumu söyler.</summary>
+    private string Summary
+    {
+        get
+        {
+            if (_overview is null) return "Operasyonun durumu yükleniyor…";
+
+            var waiting = _attentionLoaded ? OpenItems.Count() : 0;
+            var active = _overview.ActiveOrders;
+
+            var orders = active == 0 ? "Şu an aktif sipariş yok" : $"{active} sipariş yolda ya da hazırlıkta";
+            var attention = !_attentionLoaded ? ""
+                : waiting == 0 ? "; bekleyen iş görünmüyor."
+                : $"; {waiting} konu dikkatinizi bekliyor.";
+
+            return orders + (attention.Length == 0 ? "." : attention);
+        }
+    }
+
+    private int CountOf(string status) =>
+        _overview?.OrdersByStatus.FirstOrDefault(s => s.Status == status)?.Count ?? 0;
+
+    private IEnumerable<Kpi> Kpis()
+    {
+        var o = _overview!;
+        yield return new("Aktif sipariş", o.ActiveOrders.ToString(), $"toplam {o.TotalOrders}",
+            "/orders", "var(--mud-palette-primary)");
+        yield return new("Yolda", CountOf("started").ToString(), $"{CountOf("dispatched")} sevke hazır",
+            "/orders/board", "var(--mud-palette-info)");
+        yield return new("Çevrimiçi sürücü", o.OnlineDrivers.ToString(), $"{o.Drivers} sürücüden",
+            "/live-map", "var(--mud-palette-success)");
+        yield return new("Araç", o.Vehicles.ToString(), "filoda",
+            "/vehicles", "var(--mud-palette-tertiary)");
+    }
+
+    /// <summary>Sıfır olmayan dikkat satırları, önem sırasıyla.</summary>
+    private IEnumerable<AttentionItem> OpenItems
+    {
+        get
+        {
+            if (_alerts is { Critical: > 0 } a)
+                yield return new("Kritik uyarı", "Kural motorunun açtığı kritik olaylar",
+                    a.Critical, "/alerts", Icons.Material.Outlined.Report, "var(--mud-palette-error)");
+
+            if (_openDelays is int d && d > 0)
+                yield return new("Geciken teslimat", "Planlanan saatin geçtiği duraklar",
+                    d, "/delays", Icons.Material.Outlined.Schedule, "var(--mud-palette-warning)");
+
+            if (_compliance is { ExpiredCount: > 0 } ce)
+                yield return new("Süresi dolmuş belge", "Muayene, sigorta ya da SRC — araç veya sürücü yola çıkamaz",
+                    ce.ExpiredCount, "/fleet/compliance", Icons.Material.Outlined.GppBad, "var(--mud-palette-error)");
+
+            if (_overdueInvoices is { Count: > 0 } inv)
+                yield return new("Vadesi geçen fatura", $"Tahsil edilmemiş {Money(inv.Balance)}",
+                    inv.Count, "/ledger/invoices", Icons.Material.Outlined.RequestQuote, "var(--mud-palette-error)");
+
+            var unassigned = CountOf("created");
+            if (unassigned > 0)
+                yield return new("Atanmayı bekleyen sipariş", "Sürücüsü henüz belli olmayan siparişler",
+                    unassigned, "/dispatch", Icons.Material.Outlined.AltRoute, "var(--mud-palette-primary)");
+
+            if (_compliance is { ExpiringCount: > 0 } cs)
+                yield return new("Süresi yaklaşan belge", "Önümüzdeki 30 gün içinde yenilenmesi gerekenler",
+                    cs.ExpiringCount, "/fleet/compliance", Icons.Material.Outlined.EventNote, "var(--mud-palette-warning)");
+
+            if (_alerts is { Warning: > 0 } w)
+                yield return new("Uyarı", "Gözden geçirilmesi gereken olaylar",
+                    w.Warning, "/alerts", Icons.Material.Outlined.NotificationsActive, "var(--mud-palette-warning)");
+        }
+    }
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N0") + " ₺";
+
+    protected override async Task OnInitializedAsync()
+    {
+        UserProfileStore.OnChange += OnProfileChanged;
+
+        try
+        {
+            _overview = await Analytics.GetOverviewAsync();
+            _setup = await Analytics.GetSetupStatusAsync();
+        }
+        catch
+        {
+            // Özet gelmezse şerit iskelette kalmasın: sıfırlarla değil, boş bir özetle çiz.
+            _overview = new AnalyticsOverviewDto(0, [], 0, 0, 0, 0);
+        }
+
+        StateHasChanged();
+
+        await Task.WhenAll(
+            Try(async () => _openDelays = (await DelayApi.GetOpenAsync(limit: 100))?.Count),
+            Try(async () =>
+            {
+                var page = await InvoiceApi.GetInvoicesAsync(pageSize: 100, status: "Overdue");
+                if (page is not null)
+                    _overdueInvoices = (page.TotalItems, page.Items.Sum(i => i.Balance));
+            }),
+            Try(async () => _compliance = await ComplianceApi.GetFleetAsync(30)),
+            Try(async () => _alerts = await AlertApi.GetSummaryAsync()));
+
+        _attentionLoaded = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _isApple = await JS.InvokeAsync<bool>("rotaCommandPalette.isApplePlatform");
+            StateHasChanged();
+        }
+        catch (JSException)
+        {
+            // Betik yoksa ipucu Ctrl K kalır.
+        }
+    }
+
+    /// <summary>Tek bir kaynağın hatası (403, ağ) sayfanın geri kalanını götürmesin.</summary>
+    private static async Task Try(Func<Task> load)
+    {
+        try { await load(); }
+        catch { /* satır gizlenir */ }
+    }
+
+    private void OnProfileChanged(object? sender, UserProfileStoreEvent e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => UserProfileStore.OnChange -= OnProfileChanged;
+}

@@ -1,0 +1,455 @@
+@page "/hr/payroll"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject PayrollClientService PayrollApi
+@inject ApiLinkService Links
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Bordro</PageTitle>
+
+<PageShell Title="Bordro" Description="Gelir vergisi aylık kazanca değil, yıl başından beri biriken matraha uygulanır. Aynı maaş ocakta %15, kasımda %27 vergilenebilir — çalışan üst dilime geçmiştir. Bu yüzden bordro sırayla üretilir ve kümülatif matrah aydan aya taşınır.">
+    <ChildContent>
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+        SGK oranları, vergi dilimleri ve asgari ücret <b>her yıl değişir</b> ve yazılıma
+        gömülü değildir. Aşağıdaki değerleri siz girersiniz; yürürlükteki oranları mali
+        müşavirinize teyit ettirin. Parametre girilmeden bordro üretilmez.
+    </MudAlert>
+
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Dönem">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+                <MudNumericField @bind-Value="_year" Label="Yıl" Dense="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:120px" />
+                <MudNumericField @bind-Value="_month" Label="Ay" Dense="true" Min="1" Max="12"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:100px" />
+                <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="LoadPeriodAsync">
+                    Getir
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="PreviewAsync">
+                    Hesapla
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(_busy || _run is null || _run.Processed == 0)"
+                           OnClick="RunAsync">
+                    Bordroyu üret
+                </MudButton>
+            </MudStack>
+
+            @if (_run is { } run)
+            {
+                <MudAlert Severity="@(run.Processed > 0 ? Severity.Info : Severity.Warning)"
+                          Dense="true" Class="mb-3">
+                    @run.Processed personel · brüt @Money(run.TotalGross) ·
+                    net @Money(run.TotalNet) · işveren maliyeti @Money(run.TotalEmployerCost)
+                    @if (run.Skipped.Count > 0)
+                    {
+                        <div class="mt-1">Atlananlar: @string.Join(" ", run.Skipped)</div>
+                    }
+                </MudAlert>
+
+                @if (run.CostBreakdown is { Count: > 0 } breakdown)
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                        <MudText Typo="Typo.subtitle2">Maliyet dağılımı</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Sürücü ve depo ücreti 740 Hizmet Üretim Maliyeti'ne yazılır; tamamı
+                            770'te toplanırsa brüt kâr yapay şişer ve taşeronla öz filo
+                            karşılaştırması yanlış çıkar.
+                        </MudText>
+
+                        <MudSimpleTable Dense="true" Elevation="0" Class="mt-2">
+                            <thead>
+                                <tr>
+                                    <th>Hesap</th>
+                                    <th style="text-align:right">Personel</th>
+                                    <th style="text-align:right">İşveren maliyeti</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in breakdown)
+                                {
+                                    <tr>
+                                        <td>@line.AccountLabel</td>
+                                        <td style="text-align:right">@line.Headcount</td>
+                                        <td style="text-align:right">@Money(line.Cost)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    </MudPaper>
+                }
+            }
+
+            @if (_period is { } period)
+            {
+                @if (!period.HasParameters)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">
+                        @period.Year yılının parametreleri tanımlı değil. "Parametreler"
+                        sekmesinden oranları ve vergi dilimlerini girin.
+                    </MudAlert>
+                }
+
+                @if (period.PayslipCount > 0)
+                {
+                    <MudGrid Class="mb-3">
+                        <MudItem xs="6" md="3">
+                            <StatCard Label="Brüt toplam" Value="@Money(period.TotalGross)" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <StatCard Label="Net ödenecek (335)" Value="@Money(period.TotalNet)" ValueColor="Color.Primary" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <StatCard Label="Ödenecek vergi (360)" Value="@Money(period.TotalTaxes)" />
+                        </MudItem>
+                        <MudItem xs="6" md="3">
+                            <StatCard Label="Ödenecek SGK (361)" Value="@Money(period.TotalSocialSecurity)" />
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudTable Breakpoint="Breakpoint.Md" Items="period.Payslips" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                        <HeaderContent>
+                            <MudTh>Personel</MudTh>
+                            <MudTh Style="text-align:right">Brüt</MudTh>
+                            <MudTh Style="text-align:right">SGK + işsizlik</MudTh>
+                            <MudTh Style="text-align:right">Gelir vergisi</MudTh>
+                            <MudTh Style="text-align:right">Damga</MudTh>
+                            <MudTh Style="text-align:right">Net</MudTh>
+                            <MudTh Style="text-align:right">İşveren maliyeti</MudTh>
+                            <MudTh Style="text-align:right">Kümülatif matrah</MudTh>
+                            <MudTh Style="width:1%">Zarf</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Personel">
+                                @context.EmployeeName
+                                @if (context.Posted)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Success" Class="d-block">
+                                        muhasebeleşti
+                                    </MudText>
+                                }
+                            </MudTd>
+                            <MudTd Style="text-align:right">@Money(context.Gross)</MudTd>
+                            <MudTd Style="text-align:right">
+                                @Money(context.SgkEmployee + context.UnemploymentEmployee)
+                            </MudTd>
+                            <MudTd Style="text-align:right">
+                                @Money(context.IncomeTax)
+                                @if (context.IncomeTaxExemption > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                        @Money(context.IncomeTaxExemption) istisna
+                                    </MudText>
+                                }
+                            </MudTd>
+                            <MudTd Style="text-align:right">@Money(context.StampDuty)</MudTd>
+                            <MudTd Style="text-align:right"><b>@Money(context.NetPay)</b></MudTd>
+                            <MudTd Style="text-align:right">@Money(context.EmployerCost)</MudTd>
+                            <MudTd Style="text-align:right">@Money(context.CumulativeTaxBase)</MudTd>
+                            <MudTd>
+                                @* Ücret pusulası personele verilmesi gereken bir evrak;
+                                   ekrandaki tablo onun yerini tutmuyor. *@
+                                <MudTooltip Text="Ücret pusulasını indir">
+                                    <MudIconButton aria-label="Ücret pusulasını indir" Size="Size.Small"
+                                                   Icon="@Icons.Material.Filled.PictureAsPdf"
+                                                   Href="@Links.PayslipPdf(context.Id)"
+                                                   Target="_blank" />
+                                </MudTooltip>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+                else if (period.HasParameters)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Bu dönem için üretilmiş bordro yok. "Hesapla" ile önizleyip
+                        "Bordroyu üret" ile muhasebeleştirebilirsiniz.
+                    </MudAlert>
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Parametreler">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudNumericField @bind-Value="_paramYear" Label="Yıl" Dense="true"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:120px" />
+                <MudButton Variant="Variant.Outlined" OnClick="LoadParametersAsync">Getir</MudButton>
+                <MudSpacer />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveParametersAsync">
+                    Kaydet
+                </MudButton>
+            </MudStack>
+
+            @if (_parametersMissing)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    @_paramYear yılı için kayıtlı parametre yok. Aşağıdaki alanları doldurup
+                    kaydedin.
+                </MudAlert>
+            }
+
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudNumericField @bind-Value="_minimumWage" Label="Brüt asgari ücret (₺)"
+                                     Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudNumericField @bind-Value="_sgkCeilingMultiplier" Label="SGK tavan katsayısı"
+                                     Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Format="F2" />
+                </MudItem>
+                <MudItem xs="12" md="6" Class="d-flex align-center">
+                    <MudSwitch @bind-Value="_applyExemption" Color="Color.Primary"
+                               Label="Asgari ücret istisnası uygulansın" />
+                </MudItem>
+            </MudGrid>
+
+            <MudText Typo="Typo.subtitle2" Class="mt-3 mb-1">Kesinti oranları</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                Oranlar yüzde olarak girilir (örnek: 14 = %14, 0,759 = binde 7,59).
+            </MudText>
+            <MudGrid Class="mt-1">
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_sgkEmployee" Label="SGK işçi %" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Format="F3" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_unemploymentEmployee" Label="İşsizlik işçi %"
+                                     Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Format="F3" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_sgkEmployer" Label="SGK işveren %" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Format="F3" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_unemploymentEmployer" Label="İşsizlik işveren %"
+                                     Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                     Format="F3" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_stampDuty" Label="Damga vergisi %" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Format="F3" />
+                </MudItem>
+            </MudGrid>
+
+            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-1">Gelir vergisi dilimleri</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                Sınır, dilimin üst değeridir; son dilim boş bırakılır (üstü yok). Dilimler
+                kümülatif matraha sırayla uygulanır.
+            </MudText>
+
+            @foreach (var bracket in _brackets)
+            {
+                <MudGrid Class="mt-1">
+                    <MudItem xs="6" md="3">
+                        <MudNumericField @bind-Value="bracket.UpperLimit" Label="Üst sınır (₺)"
+                                         Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Clearable="true" />
+                    </MudItem>
+                    <MudItem xs="4" md="2">
+                        <MudNumericField @bind-Value="bracket.Rate" Label="Oran %" Dense="true"
+                                         Variant="Variant.Outlined" Margin="Margin.Dense" Format="F2" />
+                    </MudItem>
+                    <MudItem xs="2" md="1" Class="d-flex align-center">
+                        <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                       OnClick="@(() => _brackets.Remove(bracket))" />
+                    </MudItem>
+                </MudGrid>
+            }
+
+            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Class="mt-2"
+                       OnClick="@(() => _brackets.Add(new BracketDraft()))">
+                Dilim ekle
+            </MudButton>
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private sealed class BracketDraft
+    {
+        public decimal? UpperLimit { get; set; }
+        public decimal Rate { get; set; }
+    }
+
+    private PayrollPeriodDto? _period;
+    private PayrollRunDto? _run;
+    private bool _busy;
+
+    private int _year = DateTime.Today.Year;
+    private int _month = DateTime.Today.Month;
+
+    private int _paramYear = DateTime.Today.Year;
+    private bool _parametersMissing;
+
+    private decimal _minimumWage;
+    private decimal _sgkCeilingMultiplier = 7.5m;
+    private bool _applyExemption = true;
+    private decimal _sgkEmployee;
+    private decimal _unemploymentEmployee;
+    private decimal _sgkEmployer;
+    private decimal _unemploymentEmployer;
+    private decimal _stampDuty;
+    private readonly List<BracketDraft> _brackets = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadParametersAsync();
+        await LoadPeriodAsync();
+    }
+
+    private async Task LoadPeriodAsync()
+    {
+        _busy = true;
+        try
+        {
+            _period = await PayrollApi.GetPeriodAsync(_year, _month);
+            _run = null;
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PreviewAsync()
+    {
+        _busy = true;
+        try
+        {
+            _run = await PayrollApi.PreviewAsync(_year, _month);
+
+            if (_run is null) Snackbar.Add("Bordro hesaplanamadı.", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task RunAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Bordroyu üret",
+            Message = $"{_year}/{_month:00} dönemi için bordrolar üretilecek ve muhasebeye "
+                      + "yazılacak (770 gider, 335 net, 360 vergi, 361 SGK). Kayıt geri alınmaz.",
+            YesText = "Üret",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var result = await PayrollApi.RunAsync(_year, _month);
+
+            if (result is null)
+            {
+                Snackbar.Add("Bordro üretilemedi.", Severity.Error);
+                return;
+            }
+
+            _run = result;
+            Snackbar.Add($"{result.Processed} bordro üretildi.", Severity.Success);
+
+            await LoadPeriodAsync();
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadParametersAsync()
+    {
+        var parameters = await PayrollApi.GetParametersAsync(_paramYear);
+        _parametersMissing = parameters is null;
+
+        if (parameters is null)
+        {
+            // Boş form: değerleri kullanıcı girer, varsayılan oran önerilmez.
+            _brackets.Clear();
+            _brackets.Add(new BracketDraft());
+            return;
+        }
+
+        _minimumWage = parameters.MinimumWageGross / 100m;
+        _sgkCeilingMultiplier = parameters.SgkCeilingMultiplier;
+        _applyExemption = parameters.ApplyMinimumWageExemption;
+        _sgkEmployee = parameters.SgkEmployeeRate * 100;
+        _unemploymentEmployee = parameters.UnemploymentEmployeeRate * 100;
+        _sgkEmployer = parameters.SgkEmployerRate * 100;
+        _unemploymentEmployer = parameters.UnemploymentEmployerRate * 100;
+        _stampDuty = parameters.StampDutyRate * 100;
+
+        _brackets.Clear();
+
+        foreach (var bracket in parameters.TaxBrackets)
+            _brackets.Add(new BracketDraft
+            {
+                UpperLimit = bracket.UpperLimit is { } limit ? limit / 100m : null,
+                Rate = bracket.Rate * 100,
+            });
+    }
+
+    private async Task SaveParametersAsync()
+    {
+        if (_minimumWage <= 0)
+        {
+            Snackbar.Add("Brüt asgari ücret zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var brackets = _brackets
+            .Where(b => b.Rate > 0)
+            .Select(b => new TaxBracketDto(
+                b.UpperLimit is { } limit ? Kurus(limit) : null, b.Rate / 100))
+            .ToList();
+
+        if (brackets.Count == 0)
+        {
+            Snackbar.Add("En az bir vergi dilimi girin.", Severity.Warning);
+            return;
+        }
+
+        // Son dilimin üstü olmamalı; aksi hâlde tavanı aşan matrah hiç vergilenmez.
+        if (brackets[^1].UpperLimit is not null)
+        {
+            Snackbar.Add("Son dilimin üst sınırı boş bırakılmalı.", Severity.Warning);
+            return;
+        }
+
+        if (!await PayrollApi.SaveParametersAsync(
+                _paramYear, Kurus(_minimumWage), _sgkEmployee / 100, _unemploymentEmployee / 100,
+                _sgkEmployer / 100, _unemploymentEmployer / 100, _stampDuty / 100,
+                brackets, _sgkCeilingMultiplier, _applyExemption))
+        {
+            Snackbar.Add("Parametreler kaydedilemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"{_paramYear} parametreleri kaydedildi.", Severity.Success);
+        await LoadParametersAsync();
+    }
+
+    private static long Kurus(decimal lira) =>
+        (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

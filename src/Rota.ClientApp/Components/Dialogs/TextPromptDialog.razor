@@ -1,0 +1,59 @@
+@*
+    Tek satırlık metin soran diyalog.
+
+    MudBlazor'ın ShowMessageBox'ı yalnızca evet/hayır sorabiliyor; gerekçe ya da kimlik
+    gibi serbest metin isteyen yerler için bu kullanılıyor. Boş metinle onaylanamıyor:
+    zorunlu bir gerekçeyi boş geçirmek, çağıran tarafta ikinci bir kontrol gerektirirdi.
+*@
+<MudDialog>
+    <DialogContent>
+        @* Uyarı alanın üstünde: kullanıcı yazmaya başlamadan önce sonucunu bilmeli. *@
+        @if (!string.IsNullOrWhiteSpace(Hint))
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@Hint</MudAlert>
+        }
+
+        <MudTextField @bind-Value="_value" Label="@Label" Lines="@Lines"
+                      HelperText="@HelperText"
+                      Immediate="true" AutoFocus="true" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="Submit" Disabled="@(!AllowEmpty && string.IsNullOrWhiteSpace(_value))">
+            Tamam
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [Parameter] public string Label { get; set; } = "";
+
+    [Parameter] public int Lines { get; set; } = 1;
+
+    /// <summary>Alanın başlangıç değeri — mevcut bir değeri düzenletirken doldurulur.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Alanın altındaki açıklama (biçim kuralı gibi).</summary>
+    [Parameter] public string? HelperText { get; set; }
+
+    /// <summary>Alanın üstünde gösterilen uyarı — geri alınamayan işlemler için.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>
+    /// Boş değerle onaylanabilsin mi. Varsayılan hayır: zorunlu bir gerekçeyi boş
+    /// geçirmek çağıran tarafta ikinci bir kontrol gerektirirdi. Bir alanı
+    /// <b>kaldırmak</b> için boş gönderim anlamlıysa açılıyor.
+    /// </summary>
+    [Parameter] public bool AllowEmpty { get; set; }
+
+    private string _value = "";
+
+    protected override void OnInitialized() => _value = Value ?? "";
+
+    private void Submit() => Dialog.Close(DialogResult.Ok(_value.Trim()));
+
+    private void Cancel() => Dialog.Cancel();
+}

@@ -1,0 +1,121 @@
+@page "/register"
+@page "/{StoreSlug}/register"
+@inject StoreAuthStateProvider Auth
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject StoreOptions Store
+
+<PageTitle>Hesap oluştur</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="pb-10">
+    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-6 mt-4">
+        <MudStack Spacing="4">
+            <div>
+                <MudText Typo="Typo.h5">Hesap oluştur</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Siparişlerinizi takip edin, bilgilerinizi her seferinde yeniden yazmayın.
+                </MudText>
+            </div>
+
+            @if (_error is { } error)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true"
+                          ShowCloseIcon="true" CloseIconClicked="@(() => _error = null)">
+                    @error
+                </MudAlert>
+            }
+
+            <EditForm Model="@this" OnValidSubmit="SubmitAsync">
+                <MudStack Spacing="4">
+                    <MudTextField @bind-Value="_name" Label="Ad soyad"
+                                  Required="true" RequiredError="Ad soyad zorunlu."
+                                  UserAttributes="@(new() { ["autocomplete"] = "name" })" />
+
+                    <MudTextField @bind-Value="_email" Label="E-posta" InputType="InputType.Email"
+                                  Required="true" RequiredError="E-posta zorunlu."
+                                  UserAttributes="@(new() { ["autocomplete"] = "email" })" />
+
+                    @* Telefon isteğe bağlı ama sürücünün ulaşabilmesi için sipariş
+                       sırasında zaten isteniyor; burada girmek o adımı kısaltıyor. *@
+                    <MudTextField @bind-Value="_phone" Label="Telefon (isteğe bağlı)"
+                                  InputType="InputType.Telephone" Placeholder="05xx xxx xx xx"
+                                  UserAttributes="@(new() { ["autocomplete"] = "tel" })" />
+
+                    <MudTextField @bind-Value="_password" Label="Parola" InputType="InputType.Password"
+                                  Required="true" RequiredError="Parola zorunlu."
+                                  HelperText="En az 6 karakter."
+                                  UserAttributes="@(new() { ["autocomplete"] = "new-password" })" />
+
+                    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled"
+                               Color="Color.Primary" Size="Size.Large" FullWidth="true"
+                               Disabled="_busy">
+                        @if (_busy)
+                        {
+                            <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                            <span>Oluşturuluyor…</span>
+                        }
+                        else
+                        {
+                            <span>Hesap oluştur</span>
+                        }
+                    </MudButton>
+                </MudStack>
+            </EditForm>
+
+            <MudDivider />
+
+            <MudStack Row Justify="Justify.Center" Spacing="1" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Zaten hesabınız var mı?</MudText>
+                <MudLink Href="@LoginLink" Typo="Typo.body2">Giriş yapın</MudLink>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    /// <summary>Adresteki mağaza yolu. Rota bağlar; çözümlemeyi Program.cs yapıyor.</summary>
+    [Parameter] public string? StoreSlug { get; set; }
+    private string _name = "";
+    private string _email = "";
+    private string _password = "";
+    private string? _phone;
+    private bool _busy;
+    private string? _error;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string LoginLink =>
+        string.IsNullOrWhiteSpace(ReturnUrl)
+            ? Store.Url("login")
+            : $"{Store.Url("login")}?returnUrl={Uri.EscapeDataString(ReturnUrl)}";
+
+    private async Task SubmitAsync()
+    {
+        if (_busy) return;
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await Auth.RegisterAsync(
+                _name.Trim(), _email.Trim(), _password,
+                string.IsNullOrWhiteSpace(_phone) ? null : _phone.Trim());
+
+            if (!result.Ok)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            // Kayıt oturumu da açıyor; kullanıcı aynı bilgileri giriş ekranında
+            // ikinci kez yazmıyor.
+            Snackbar.Add("Hesabınız oluşturuldu.", Severity.Success);
+            Navigation.NavigateTo(string.IsNullOrWhiteSpace(ReturnUrl) ? "/orders" : ReturnUrl!, replace: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

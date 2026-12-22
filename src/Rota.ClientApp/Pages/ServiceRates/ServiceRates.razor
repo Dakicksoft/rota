@@ -1,0 +1,146 @@
+@page "/service-rates"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ServiceRateService ServiceRateService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Tarifeler</PageTitle>
+
+<PageShell Title="Tarifeler" Description="Teslimat ücreti buradaki tarifeye göre hesaplanır: tarife yoksa sipariş fiyatlanamaz.">
+    <ChildContent>
+
+    <div class="d-flex justify-end mb-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="CreateAsync">
+            Tarife ekle
+        </MudButton>
+    </div>
+
+    @if (_loading) { <ContentLoader Rows="5" /> }
+    else if (_items.Count == 0)
+    {
+        @* Kurulum rehberi "Tarife tanımlayın" adımıyla buraya yönlendiriyor; boş ekran
+           kullanıcıyı yönlendirmeden bırakmamalı. *@
+        <MudAlert Severity="Severity.Info">
+            Henüz tarife yok. "Tarife ekle" ile ilk tarifenizi tanımlayın — teslimat ücreti bunsuz hesaplanamaz.
+        </MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true">
+            <HeaderContent><MudTh>Hizmet</MudTh><MudTh>Yöntem</MudTh><MudTh>Ücret</MudTh><MudTh>Kapıda ödeme</MudTh><MudTh>Yoğun saat</MudTh><MudTh /></HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Hizmet">@context.ServiceName</MudTd>
+                <MudTd DataLabel="Yöntem"><MudChip T="string" Size="Size.Small" Color="Color.Default">@context.MethodText</MudChip></MudTd>
+                @* Taban değil kesilen ücret: yalnızca tabanı göstermek, mesafe başına
+                   ücretli tarifede operatöre gerçeğin çok altında bir rakam söyletiyordu. *@
+                <MudTd DataLabel="Ücret">@context.FeeSummary</MudTd>
+                @* "Var" demek yetmiyordu: ne kadar kesildiğini görmeden operatör
+                   müşteriye toplam fiyatı söyleyemiyordu. *@
+                <MudTd DataLabel="Kapıda ödeme">@context.CodSummary</MudTd>
+                <MudTd DataLabel="Yoğun saat">@context.PeakSummary</MudTd>
+                <MudTd Style="text-align:right">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                               OnClick="() => EditAsync(context)">
+                        Düzenle
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                               OnClick="() => DeleteAsync(context)">
+                        Sil
+                    </MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<ServiceRateDto> _items = new();
+    private bool _loading = true;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _items = (await ServiceRateService.GetServiceRatesAsync())?.Items ?? new(); }
+        catch { Snackbar.Add("Tarifeler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        var dialog = await DialogService.ShowAsync<ServiceRateDialog>("Yeni tarife");
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled || result.Data is not NewServiceRate rate) return;
+
+        if (await ServiceRateService.CreateAsync(rate) is { } error)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"{rate.ServiceName} tarifesi eklendi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task EditAsync(ServiceRateDto rate)
+    {
+        // Kademeler liste ucunda gelmiyor; detay çekilmeden düzenlemek, kaydetmede
+        // mevcut kademelerin hepsini silerdi.
+        var detail = await ServiceRateService.GetDetailAsync(rate.Id);
+
+        var parameters = new DialogParameters<ServiceRateDialog>
+        {
+            { x => x.Existing, rate },
+            { x => x.ExistingFees, detail?.Fees },
+            { x => x.ExistingParcelFees, detail?.ParcelFees },
+        };
+
+        var dialog = await DialogService.ShowAsync<ServiceRateDialog>("Tarifeyi düzenle", parameters);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled || result.Data is not NewServiceRate updated) return;
+
+        if (await ServiceRateService.UpdateAsync(rate.Id, updated) is { } error)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"{updated.ServiceName} tarifesi güncellendi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Tarifeyi siler. Onay şart: silinen tarife yeni siparişlerde kullanılamaz.
+    /// Fiyat değişikliği için silmeye gerek yok — "Düzenle" yerinde günceller.
+    /// </summary>
+    private async Task DeleteAsync(ServiceRateDto rate)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Tarifeyi sil",
+            Message = $"\"{rate.ServiceName}\" silinecek. Bu tarifeyle fiyatlanmış siparişler "
+                      + "etkilenmez, ama yeni siparişler bu tarifeyi kullanamaz. "
+                      + "Yalnızca fiyatı değiştirecekseniz silmeyin — \"Düzenle\" yeter.",
+            YesText = "Sil",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        if (!await ServiceRateService.DeleteAsync(rate.Id))
+        {
+            Snackbar.Add("Tarife silinemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add($"{rate.ServiceName} tarifesi silindi.", Severity.Success);
+        await LoadAsync();
+    }
+}

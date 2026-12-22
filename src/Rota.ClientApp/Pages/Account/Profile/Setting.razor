@@ -1,0 +1,82 @@
+@page "/profile/setting"
+
+<PageTitle>Hesap Ayarları</PageTitle>
+
+<PageShell Title="Hesap Ayarları"
+           Description="Bilgilerinizi güncelleyin, hesabınızı güvende tutun ve planınızı yönetin."
+           Icon="@Icons.Material.Outlined.Settings">
+    <ChildContent>
+        <!-- Masaüstü: yan gezinme + içerik -->
+        <MudHidden Breakpoint="Breakpoint.MdAndDown">
+            <MudStack Row Spacing="6" AlignItems="AlignItems.Start">
+                <div style="width:240px;flex:0 0 240px;">
+                    <MudList T="string" Class="pa-0">
+                        @foreach (var item in Sections)
+                        {
+                            <MudListItem T="string"
+                                         Icon="@item.Icon"
+                                         Class="@(item.Key == _active ? "rounded-lg mud-primary-text" : "rounded-lg")"
+                                         Style="@(item.Key == _active ? "background:var(--mud-palette-primary-hover);" : "")"
+                                         OnClick="@(() => _active = item.Key)">
+                                <MudStack Spacing="0">
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">@item.Title</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@item.Subtitle</MudText>
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                </div>
+
+                <div style="flex:1 1 auto;min-width:0;">
+                    @RenderActive()
+                </div>
+            </MudStack>
+        </MudHidden>
+
+        <!-- Mobil/tablet: sekmeler -->
+        <MudHidden Breakpoint="Breakpoint.LgAndUp">
+            <MudTabs Rounded="true" ApplyEffectsToContainer="true" PanelClass="pt-4" ScrollIconColor="Color.Primary">
+                @foreach (var item in Sections)
+                {
+                    <MudTabPanel Text="@item.Title" Icon="@item.Icon">
+                        @RenderSection(item.Key)
+                    </MudTabPanel>
+                }
+            </MudTabs>
+        </MudHidden>
+    </ChildContent>
+</PageShell>
+@code {
+    private string _active = "profile";
+
+    private record SectionItem(string Key, string Title, string Subtitle, string Icon);
+
+    private static readonly SectionItem[] Sections =
+    [
+        new("profile",      "Kişisel Bilgiler", "Ad, fotoğraf, kullanıcı adı", Icons.Material.Outlined.Person),
+        new("account",      "E-posta ve Hesap", "Giriş adresi ve hesap silme", Icons.Material.Outlined.AlternateEmail),
+        new("security",     "Güvenlik",         "İki adımlı doğrulama",        Icons.Material.Outlined.Shield),
+        new("subscription", "Üyelik ve Plan",   "Kullanım ve faturalandırma",  Icons.Material.Outlined.WorkspacePremium)
+    ];
+
+    private RenderFragment RenderActive() => RenderSection(_active);
+
+    private RenderFragment RenderSection(string key) => __builder =>
+    {
+        switch (key)
+        {
+            case "account":
+                <AccountSetting />
+                break;
+            case "security":
+                <TwofactorSetting />
+                break;
+            case "subscription":
+                <SubscriptionSetting />
+                break;
+            default:
+                <ProfileSetting />
+                break;
+        }
+    };
+}

@@ -1,0 +1,623 @@
+@page "/inventory"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject InventoryClientService InventoryApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Depo ve Stok</PageTitle>
+
+<PageShell Title="Depo ve Stok" Description="Maliyet ağırlıklı ortalamayla izlenir: giriş ortalamayı yeniden hesaplar, çıkış o anki ortalamadan düşer.">
+    <ChildContent>
+    @if (_overview is { } overview)
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="6" md="3">
+                <StatCard Label="Stok kalemi" Value="@overview.ItemCount" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Depo" Value="@overview.WarehouseCount" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Stok değeri (153)" Value="@Money(overview.TotalValue)" ValueColor="Color.Primary" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <StatCard Label="Kritik seviyede" Value="@overview.ReorderCount" ValueColor="@(overview.ReorderCount > 0 ? Color.Warning : Color.Default)" />
+            </MudItem>
+        </MudGrid>
+    }
+
+    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3" Wrap="Wrap.Wrap">
+        <MudSelect T="Guid?" Value="_warehouseFilter" ValueChanged="OnWarehouseChangedAsync"
+                   Label="Depo" Dense="true" Variant="Variant.Outlined" Style="max-width:220px">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tümü</MudSelectItem>
+            @foreach (var warehouse in _warehouses ?? [])
+            {
+                <MudSelectItem T="Guid?" Value="@warehouse.Id">
+                    @warehouse.Code — @warehouse.Name
+                </MudSelectItem>
+            }
+        </MudSelect>
+        <MudSwitch @bind-Value="_reorderOnly" Color="Color.Warning" Label="Yalnızca kritik seviye" />
+        <MudButton Size="Size.Small" OnClick="LoadAsync">Yenile</MudButton>
+        <MudSpacer />
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Warehouse"
+                   OnClick="@(() => _showWarehouseForm = !_showWarehouseForm)">
+            Depo ekle
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showItemForm = !_showItemForm)">
+            Stok kartı
+        </MudButton>
+    </MudStack>
+
+    @if (_showWarehouseForm)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+            <MudStack Row Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                <MudTextField @bind-Value="_newWarehouseCode" Label="Kod" Dense="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:140px" />
+                <MudTextField @bind-Value="_newWarehouseName" Label="Depo adı" Dense="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width:280px" />
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="CreateWarehouseAsync">
+                    Kaydet
+                </MudButton>
+            </MudStack>
+
+            @* Depolar başka hiçbir yerde yönetilemiyordu — süzgeç listesi dışında
+               görünmüyorlardı bile. Ekleme formuyla aynı panelde duruyorlar. *@
+            @if (_warehouses is { Count: > 0 })
+            {
+                <MudDivider Class="my-3" />
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Tanımlı depolar</MudText>
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <tbody>
+                        @foreach (var warehouse in _warehouses)
+                        {
+                            <tr>
+                                <td style="width:100px"><b>@warehouse.Code</b></td>
+                                <td>
+                                    @warehouse.Name
+                                    @if (!warehouse.IsActive)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ms-2">Pasif</MudChip>
+                                    }
+                                </td>
+                                <td style="width:110px" class="mud-text-secondary">@warehouse.ItemCount kalem</td>
+                                <td style="width:1%">
+                                    <MudStack Row Spacing="0">
+                                        <MudTooltip Text="Düzenle">
+                                            <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                                           OnClick="@(() => OpenWarehouseEdit(warehouse))" />
+                                        </MudTooltip>
+                                        <MudTooltip Text="@(warehouse.IsActive ? "Pasife al" : "Yeniden aç")">
+                                            <MudIconButton aria-label="@(warehouse.IsActive ? "Pasife al" : "Yeniden aç")" Size="Size.Small"
+                                                           Icon="@(warehouse.IsActive ? Icons.Material.Filled.PauseCircle : Icons.Material.Filled.PlayArrow)"
+                                                           OnClick="@(() => ToggleWarehouseActiveAsync(warehouse))" />
+                                        </MudTooltip>
+                                        <MudTooltip Text="Sil">
+                                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                                           Color="Color.Error"
+                                                           OnClick="@(() => DeleteWarehouseAsync(warehouse))" />
+                                        </MudTooltip>
+                                    </MudStack>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        </MudPaper>
+    }
+
+    @* Depo ve stok kartı düzenleme — ikisi de yalnızca değiştirilebilir alanları gösteriyor.
+       Kod, kategori ve üst depo bilinçli olarak dışarıda: hareket geçmişi ve muhasebe
+       hesabı onlara bağlı. *@
+    <MudDialog @bind-Visible="_warehouseEditOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6">Depoyu düzenle</MudText></TitleContent>
+        <DialogContent>
+            <MudTextField Value="@_editWarehouseCode" Label="Kod" Disabled="true" Class="mb-3"
+                          HelperText="Kod değiştirilemez: hareket geçmişi ona göre okunuyor." />
+            <MudTextField @bind-Value="_editWarehouseName" Label="Depo adı" Required="true" Immediate="true" />
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _warehouseEditOpen = false)">Vazgeç</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveWarehouseAsync"
+                       Disabled="@string.IsNullOrWhiteSpace(_editWarehouseName)">Kaydet</MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    <MudDialog @bind-Visible="_itemEditOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+        <TitleContent><MudText Typo="Typo.h6">Stok kartını düzenle</MudText></TitleContent>
+        <DialogContent>
+            <MudTextField Value="@_editItemCode" Label="Stok kodu" Disabled="true" Class="mb-3"
+                          HelperText="Kod ve kategori değiştirilemez: muhasebe hesabını belirliyorlar." />
+            <MudTextField @bind-Value="_editItemName" Label="Ad" Required="true" Immediate="true" Class="mb-3" />
+            <MudTextField @bind-Value="_editItemUnit" Label="Birim" Class="mb-3" />
+            <MudNumericField T="decimal?" @bind-Value="_editItemReorder" Label="Kritik seviye" Min="0"
+                             HelperText="Boş bırakılırsa uyarı verilmez." />
+        </DialogContent>
+        <DialogActions>
+            <MudButton OnClick="@(() => _itemEditOpen = false)">Vazgeç</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveItemAsync"
+                       Disabled="@string.IsNullOrWhiteSpace(_editItemName)">Kaydet</MudButton>
+        </DialogActions>
+    </MudDialog>
+
+    @if (_showItemForm)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+            <MudGrid>
+                <MudItem xs="6" md="2">
+                    <MudTextField @bind-Value="_newItemCode" Label="Stok kodu" Dense="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudTextField @bind-Value="_newItemName" Label="Ad" Dense="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudSelect T="string" @bind-Value="_newItemCategory" Label="Tür" Dense="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var pair in Categories)
+                        {
+                            <MudSelectItem T="string" Value="@pair.Key">@pair.Value</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudTextField @bind-Value="_newItemUnit" Label="Birim" Dense="true"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_newItemReorder" Label="Kritik seviye" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Spacing="2" Class="mt-2" Justify="Justify.FlexEnd">
+                <MudButton Size="Size.Small" OnClick="@(() => _showItemForm = false)">Vazgeç</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="CreateItemAsync">
+                    Kaydet
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+
+    @if (_overview is null)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_overview.Items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">
+            Bu süzgeçte stok kalemi yok. Önce depo ve stok kartı tanımlayın.
+        </MudAlert>
+    }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_overview.Items" Dense="true" Hover="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Kalem</MudTh>
+                <MudTh Style="text-align:right">Miktar</MudTh>
+                <MudTh Style="text-align:right">Birim maliyet</MudTh>
+                <MudTh Style="text-align:right">Değer</MudTh>
+                <MudTh>Depo dağılımı</MudTh>
+                <MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Kalem">
+                    @context.Code
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @context.Name
+                    </MudText>
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    <MudText Color="@(context.NeedsReorder ? Color.Warning : Color.Default)">
+                        <b>@Quantity(context.TotalQuantity)</b> @context.Unit
+                    </MudText>
+                    @if (context.NeedsReorder)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">
+                            kritik seviye
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd Style="text-align:right">@Money(context.UnitCost)</MudTd>
+                <MudTd Style="text-align:right">@Money(context.TotalValue)</MudTd>
+                <MudTd DataLabel="Depo dağılımı">
+                    @foreach (var line in context.ByWarehouse)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block">
+                            @line.WarehouseCode: @Quantity(line.Quantity)
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd Style="text-align:right">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                               OnClick="() => OpenMoveAsync(context)">
+                        Hareket
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                               OnClick="() => LoadMovementsAsync(context)">
+                        Geçmiş
+                    </MudButton>
+                    <MudTooltip Text="Düzenle">
+                        <MudIconButton aria-label="Düzenle" Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                       OnClick="@(() => OpenItemEdit(context))" />
+                    </MudTooltip>
+                    <MudTooltip Text="@(context.IsActive ? "Pasife al" : "Yeniden aç")">
+                        <MudIconButton aria-label="@(context.IsActive ? "Pasife al" : "Yeniden aç")" Size="Size.Small"
+                                       Icon="@(context.IsActive ? Icons.Material.Filled.PauseCircle : Icons.Material.Filled.PlayArrow)"
+                                       OnClick="@(() => ToggleItemActiveAsync(context))" />
+                    </MudTooltip>
+                    <MudTooltip Text="Sil">
+                        <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                       OnClick="@(() => DeleteItemAsync(context))" />
+                    </MudTooltip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+
+    @if (_moveItem is { } moveItem)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">
+                @moveItem.Code — hareket gir
+            </MudText>
+            <MudGrid>
+                <MudItem xs="6" md="2">
+                    <MudSelect T="string" @bind-Value="_moveAction" Label="İşlem" Dense="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="string" Value="@("receive")">Giriş</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("issue")">Çıkış</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("transfer")">Transfer</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("count")">Sayım</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="3">
+                    <MudSelect T="Guid?" @bind-Value="_moveWarehouseId" Label="Depo" Dense="true"
+                               Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var warehouse in _warehouses ?? [])
+                        {
+                            <MudSelectItem T="Guid?" Value="@warehouse.Id">@warehouse.Code</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                @if (_moveAction == "transfer")
+                {
+                    <MudItem xs="6" md="3">
+                        <MudSelect T="Guid?" @bind-Value="_moveTargetId" Label="Hedef depo" Dense="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense">
+                            @foreach (var warehouse in _warehouses ?? [])
+                            {
+                                <MudSelectItem T="Guid?" Value="@warehouse.Id">@warehouse.Code</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+                <MudItem xs="6" md="2">
+                    <MudNumericField @bind-Value="_moveQuantity" Label="Miktar" Dense="true"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense" Format="F3" />
+                </MudItem>
+                @if (_moveAction == "receive")
+                {
+                    <MudItem xs="6" md="2">
+                        <MudNumericField @bind-Value="_moveUnitCost" Label="Birim maliyet (₺)"
+                                         Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                }
+            </MudGrid>
+            <MudStack Row Spacing="2" Class="mt-2" Justify="Justify.FlexEnd">
+                <MudButton Size="Size.Small" OnClick="@(() => _moveItem = null)">Kapat</MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="SubmitMoveAsync">
+                    Uygula
+                </MudButton>
+            </MudStack>
+            @if (_moveAction == "count")
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Sayımda bulunan miktarı girin; fark kadar giriş ya da fire hareketi oluşur.
+                </MudText>
+            }
+        </MudPaper>
+    }
+
+    @if (_movements is { Count: > 0 } movements)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">@_movementsTitle — hareket geçmişi</MudText>
+            <MudTable Breakpoint="Breakpoint.Md" Items="movements" Dense="true" Elevation="0">
+                <HeaderContent>
+                    <MudTh>Tarih</MudTh>
+                    <MudTh>Hareket</MudTh>
+                    <MudTh>Depo</MudTh>
+                    <MudTh Style="text-align:right">Miktar</MudTh>
+                    <MudTh Style="text-align:right">Birim maliyet</MudTh>
+                    <MudTh Style="text-align:right">Kalan</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@context.MovementDate.ToString("dd.MM.yyyy")</MudTd>
+                    <MudTd>@context.TypeLabel</MudTd>
+                    <MudTd>@context.WarehouseCode</MudTd>
+                    <MudTd Style="text-align:right">
+                        <MudText Color="@(context.Quantity > 0 ? Color.Success : Color.Error)">
+                            @(context.Quantity > 0 ? "+" : "")@Quantity(context.Quantity)
+                        </MudText>
+                    </MudTd>
+                    <MudTd Style="text-align:right">@Money(context.UnitCost)</MudTd>
+                    <MudTd Style="text-align:right">@Quantity(context.BalanceAfter)</MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly Dictionary<string, string> Categories = new()
+    {
+        ["SparePart"] = "Yedek parça",
+        ["Tyre"] = "Lastik",
+        ["Fuel"] = "Akaryakıt ve yağ",
+        ["Packaging"] = "Ambalaj",
+        ["Consumable"] = "Sarf malzemesi",
+        ["CustomerGoods"] = "Müşteri malı (emanet)",
+    };
+
+    private InventoryOverviewDto? _overview;
+    private List<WarehouseDto>? _warehouses;
+    private List<StockMovementDto>? _movements;
+
+    // ── Tanım düzenleme ──────────────────────────────────────────────────────
+    private bool _warehouseEditOpen, _itemEditOpen;
+    private Guid _editWarehouseId, _editItemId;
+    private string _editWarehouseCode = "", _editWarehouseName = "";
+    private string _editItemCode = "", _editItemName = "", _editItemUnit = "adet";
+
+    /// <summary>Kritik seviye kullanıcıya birim olarak gösteriliyor; sunucuya binde gidiyor.</summary>
+    private decimal? _editItemReorder;
+    private string _movementsTitle = "";
+
+    private Guid? _warehouseFilter;
+    private bool _reorderOnly;
+
+    private bool _showWarehouseForm;
+    private string _newWarehouseCode = "";
+    private string _newWarehouseName = "";
+
+    private bool _showItemForm;
+    private string _newItemCode = "";
+    private string _newItemName = "";
+    private string _newItemCategory = "SparePart";
+    private string _newItemUnit = "adet";
+    private decimal _newItemReorder;
+
+    private StockOnHandDto? _moveItem;
+    private string _moveAction = "receive";
+    private Guid? _moveWarehouseId;
+    private Guid? _moveTargetId;
+    private decimal _moveQuantity;
+    private decimal _moveUnitCost;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _warehouses = await InventoryApi.GetWarehousesAsync() ?? [];
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _overview = null;
+        _overview = await InventoryApi.GetAsync(_warehouseFilter, _reorderOnly);
+    }
+
+    private async Task OnWarehouseChangedAsync(Guid? value)
+    {
+        _warehouseFilter = value;
+        await LoadAsync();
+    }
+
+    private async Task CreateWarehouseAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newWarehouseCode) || string.IsNullOrWhiteSpace(_newWarehouseName))
+        {
+            Snackbar.Add("Kod ve ad zorunlu.", Severity.Warning);
+            return;
+        }
+
+        if (!await InventoryApi.CreateWarehouseAsync(_newWarehouseCode, _newWarehouseName))
+        {
+            Snackbar.Add("Depo eklenemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Depo eklendi.", Severity.Success);
+        _showWarehouseForm = false;
+        _newWarehouseCode = _newWarehouseName = "";
+
+        _warehouses = await InventoryApi.GetWarehousesAsync() ?? [];
+        await LoadAsync();
+    }
+
+    private async Task CreateItemAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newItemCode) || string.IsNullOrWhiteSpace(_newItemName))
+        {
+            Snackbar.Add("Stok kodu ve ad zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var reorder = _newItemReorder > 0 ? Scale(_newItemReorder) : (long?)null;
+
+        if (!await InventoryApi.CreateItemAsync(
+                _newItemCode, _newItemName, _newItemCategory, _newItemUnit, reorder))
+        {
+            Snackbar.Add("Stok kartı eklenemedi.", Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Stok kartı açıldı.", Severity.Success);
+        _showItemForm = false;
+        _newItemCode = _newItemName = "";
+        _newItemReorder = 0;
+
+        await LoadAsync();
+    }
+
+    private Task OpenMoveAsync(StockOnHandDto item)
+    {
+        _moveItem = item;
+        _moveWarehouseId = item.ByWarehouse.FirstOrDefault()?.WarehouseId
+                           ?? _warehouses?.FirstOrDefault()?.Id;
+
+        _moveQuantity = 0;
+        _moveUnitCost = item.UnitCost / 100m;
+
+        return Task.CompletedTask;
+    }
+
+    private async Task SubmitMoveAsync()
+    {
+        if (_moveItem is not { } item || _moveWarehouseId is not { } warehouseId)
+        {
+            Snackbar.Add("Depo seçin.", Severity.Warning);
+            return;
+        }
+
+        if (_moveQuantity <= 0 && _moveAction != "count")
+        {
+            Snackbar.Add("Miktar sıfırdan büyük olmalı.", Severity.Warning);
+            return;
+        }
+
+        var error = await InventoryApi.MoveAsync(
+            _moveAction, item.StockItemId, warehouseId, Scale(_moveQuantity),
+            (long)Math.Round(_moveUnitCost * 100, MidpointRounding.AwayFromZero),
+            _moveAction == "transfer" ? _moveTargetId : null);
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Hareket işlendi.", Severity.Success);
+        _moveItem = null;
+
+        await LoadAsync();
+    }
+
+    private async Task LoadMovementsAsync(StockOnHandDto item)
+    {
+        _movementsTitle = $"{item.Code} · {item.Name}";
+        _movements = await InventoryApi.GetMovementsAsync(item.StockItemId) ?? [];
+    }
+
+    // ── Depo tanımı ──────────────────────────────────────────────────────────
+
+    private void OpenWarehouseEdit(WarehouseDto warehouse)
+    {
+        _editWarehouseId = warehouse.Id;
+        _editWarehouseCode = warehouse.Code;
+        _editWarehouseName = warehouse.Name;
+        _warehouseEditOpen = true;
+    }
+
+    private async Task SaveWarehouseAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editWarehouseName)) return;
+
+        if (await InventoryApi.UpdateWarehouseAsync(_editWarehouseId, _editWarehouseName))
+        {
+            Snackbar.Add("Depo güncellendi.", Severity.Success);
+            _warehouseEditOpen = false;
+            await LoadAsync();
+        }
+        else Snackbar.Add("Depo güncellenemedi.", Severity.Error);
+    }
+
+    private async Task ToggleWarehouseActiveAsync(WarehouseDto warehouse)
+    {
+        if (await InventoryApi.SetWarehouseActiveAsync(warehouse.Id, !warehouse.IsActive))
+        {
+            Snackbar.Add(warehouse.IsActive ? "Depo pasife alındı." : "Depo yeniden açıldı.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+    }
+
+    private async Task DeleteWarehouseAsync(WarehouseDto warehouse)
+    {
+        var (ok, error) = await InventoryApi.DeleteWarehouseAsync(warehouse.Id);
+
+        if (ok)
+        {
+            Snackbar.Add("Depo silindi.", Severity.Success);
+            await LoadAsync();
+        }
+        // Engellenme mesajı ne yapılması gerektiğini söylüyor (transfer / çıkış),
+        // o yüzden kendiliğinden kapanmıyor.
+        else Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+    }
+
+    // ── Stok kartı tanımı ────────────────────────────────────────────────────
+
+    private void OpenItemEdit(StockOnHandDto item)
+    {
+        _editItemId = item.StockItemId;
+        _editItemCode = item.Code;
+        _editItemName = item.Name;
+        _editItemUnit = item.Unit;
+        _editItemReorder = item.ReorderLevel is { } level
+            ? level / (decimal)InventoryClientService.QuantityScale
+            : null;
+        _itemEditOpen = true;
+    }
+
+    private async Task SaveItemAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editItemName)) return;
+
+        var reorder = _editItemReorder is { } value ? Scale(value) : (long?)null;
+
+        if (await InventoryApi.UpdateItemAsync(_editItemId, _editItemName, _editItemUnit, reorder))
+        {
+            Snackbar.Add("Stok kartı güncellendi.", Severity.Success);
+            _itemEditOpen = false;
+            await LoadAsync();
+        }
+        else Snackbar.Add("Stok kartı güncellenemedi.", Severity.Error);
+    }
+
+    private async Task ToggleItemActiveAsync(StockOnHandDto item)
+    {
+        if (await InventoryApi.SetItemActiveAsync(item.StockItemId, !item.IsActive))
+        {
+            Snackbar.Add(item.IsActive ? "Stok kartı pasife alındı." : "Stok kartı yeniden açıldı.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+    }
+
+    private async Task DeleteItemAsync(StockOnHandDto item)
+    {
+        var (ok, error) = await InventoryApi.DeleteItemAsync(item.StockItemId);
+
+        if (ok)
+        {
+            Snackbar.Add("Stok kartı silindi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+    }
+
+    private static long Scale(decimal quantity) =>
+        (long)Math.Round(quantity * InventoryClientService.QuantityScale, MidpointRounding.AwayFromZero);
+
+    private static string Quantity(long scaled) =>
+        (scaled / (decimal)InventoryClientService.QuantityScale).ToString("0.###");
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

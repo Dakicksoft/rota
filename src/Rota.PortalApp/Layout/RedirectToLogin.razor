@@ -1,0 +1,18 @@
+@inject NavigationManager Navigation
+
+@*
+    Yetkisiz erişimde giriş ekranına yönlendirir. Gidilmek istenen adres saklanıyor:
+    e-postadaki bir sevkiyat bağlantısına tıklayan müşteri, giriş yaptıktan sonra
+    ana sayfaya değil o sevkiyata ulaşmalı.
+*@
+@code {
+    protected override void OnInitialized()
+    {
+        var returnUrl = Uri.EscapeDataString(
+            Navigation.ToBaseRelativePath(Navigation.Uri));
+
+        Navigation.NavigateTo(
+            string.IsNullOrWhiteSpace(returnUrl) ? "/login" : $"/login?returnUrl={returnUrl}",
+            replace: true);
+    }
+}

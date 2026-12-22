@@ -1,0 +1,251 @@
+@page "/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Components.Reporting
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject AnalyticsService Analytics
+@inject AiReportingService Reporting
+@inject ISnackbar Snackbar
+
+<PageTitle>Kontrol Paneli</PageTitle>
+
+<PageShell Title="Kontrol Paneli" Description="Operasyonun bugünkü özeti.">
+    <Actions>
+        <MudTooltip Text="Yenile">
+            <MudIconButton aria-label="Yenile" Icon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync" Disabled="_loading" />
+        </MudTooltip>
+    </Actions>
+    <ChildContent>
+        @if (_loading)
+        {
+            <ContentLoader Variant="LoaderVariant.Cards" Rows="4" />
+            <div class="mt-6">
+                <ContentLoader Variant="LoaderVariant.Table" Rows="4" />
+            </div>
+        }
+        else if (_data is null)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.CloudOff"
+                        Title="Özet yüklenemedi"
+                        Description="Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.">
+                <Actions>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                        Tekrar dene
+                    </MudButton>
+                </Actions>
+            </EmptyState>
+        }
+        else
+        {
+            @* Kurulum kartı ana sayfada ("Bugün") duruyor; burada tekrarlamak aynı kartı
+               iki ekranda bakmak demekti. Panel yalnızca sayılarla ilgileniyor. *@
+
+            @* Öncelik sırası: önce iş yükü (sipariş), sonra kapasite (sürücü, araç).
+               Dört ayrı kart yerine tek şerit — aynı anın fotoğrafı birlikte okunur. *@
+            <section class="app-kpi-strip" aria-label="Özet ölçütler">
+                @foreach (var stat in Stats())
+                {
+                    <div class="app-kpi">
+                        <span class="app-kpi-label">
+                            <span class="app-kpi-dot" style="--dot:@stat.Dot"></span>@stat.Label
+                        </span>
+                        <span class="app-kpi-value">@stat.Value</span>
+                        <span class="app-kpi-hint">@(stat.Hint ?? "\u00a0")</span>
+                    </div>
+                }
+            </section>
+
+            <section class="app-panel app-status-panel" aria-labelledby="status-title">
+                <div class="app-panel-head">
+                    <h2 id="status-title" class="app-panel-title">Duruma göre siparişler</h2>
+                    <span class="app-panel-count">@_data.TotalOrders</span>
+                </div>
+
+                @if (_data.OrdersByStatus.Count == 0)
+                {
+                    <EmptyState Icon="@Icons.Material.Outlined.Inbox"
+                                Title="Henüz sipariş yok"
+                                Description="İlk siparişi oluşturduğunuzda dağılım burada görünecek.">
+                        <Actions>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/orders/new"
+                                       StartIcon="@Icons.Material.Filled.Add">
+                                Sipariş oluştur
+                            </MudButton>
+                        </Actions>
+                    </EmptyState>
+                }
+                else
+                {
+                    @* Tek yığılmış çubuk: dört ayrı ilerleme çubuğu her durumu kendi %100'üne
+                       göre çiziyordu ve payları karşılaştırmak için sayıları okumak gerekiyordu.
+                       Burada bütün tek bakışta görünüyor; altındaki satırlar sayıyı veriyor. *@
+                    <div class="app-stack-bar" role="img"
+                         aria-label="@string.Join(", ", _data.OrdersByStatus.Select(r => $"{r.StatusLabel} {r.Count}"))">
+                        @foreach (var row in _data.OrdersByStatus)
+                        {
+                            <span class="app-stack-seg"
+                                  style="flex-grow:@row.Count;--seg:@ColorVar(row.Status)"
+                                  title="@($"{row.StatusLabel}: {row.Count}")"></span>
+                        }
+                    </div>
+
+                    <ul class="app-status-legend">
+                        @foreach (var row in _data.OrdersByStatus)
+                        {
+                            var share = _data.TotalOrders == 0 ? 0d : (double)row.Count / _data.TotalOrders * 100;
+                            <li>
+                                <a href="@($"/orders?status={row.Status}")">
+                                    <span class="app-kpi-dot" style="--dot:@ColorVar(row.Status)"></span>
+                                    <span class="app-status-name">@row.StatusLabel</span>
+                                    <span class="app-status-count">@row.Count</span>
+                                    <span class="app-status-share">%@share.ToString("0")</span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            @* ── Panele sabitlenen akıllı raporlar ───────────────────────────
+               Sabit metriklerin altında: bunlar şirkete özel sorular ve her
+               şirkette farklı. Sabitlenmiş kart yoksa bölüm hiç görünmüyor. *@
+            @if (_pinned is { Count: > 0 })
+            {
+                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mt-8 mb-3">
+                    <MudText Typo="Typo.h6">Sabitlenen raporlar</MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                               EndIcon="@Icons.Material.Filled.ChevronRight" Href="/reports/ai">
+                        Akıllı raporlar
+                    </MudButton>
+                </MudStack>
+
+                <MudGrid>
+                    @foreach (var card in _pinned)
+                    {
+                        <MudItem xs="12" md="6">
+                            <MudPaper Elevation="0" Outlined="true" Class="pa-3 rounded-lg" Style="height:100%">
+                                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                                    <MudText Typo="Typo.subtitle2">@card.Report.Title</MudText>
+                                    @if (card.Result?.RangeLabel is { Length: > 0 } range)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@range</MudText>
+                                    }
+                                </MudStack>
+
+                                @if (card.Result is null)
+                                {
+                                    <ContentLoader Variant="LoaderVariant.Table" Rows="3" />
+                                }
+                                else
+                                {
+                                    <ReportView Result="card.Result" ChartOverride="@card.Report.Chart"
+                                                ShowTable="@(card.Report.Chart == "table")" Height="220px" />
+                                }
+                            </MudPaper>
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+        }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private AnalyticsOverviewDto? _data;
+    private bool _loading = true;
+
+    /// <summary>Sabitlenen rapor ve (yüklendiyse) sonucu.</summary>
+    private sealed record PinnedCard(SavedReportDto Report)
+    {
+        public ReportResultDto? Result { get; set; }
+    }
+
+    private List<PinnedCard>? _pinned;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+
+        // Kartlar özet metriklerden sonra yükleniyor: her biri kendi sorgusunu çalıştırıyor
+        // ve panelin ilk görünmesini geciktirmemeleri gerekiyor.
+        await LoadPinnedAsync();
+    }
+
+    /// <summary>
+    /// Sabitlenen raporları çalıştırır.
+    ///
+    /// <para>Kartlar sırayla değil paralel çalışıyor; ama her biri kendi hatasını yutuyor —
+    /// tek bir raporun bozulması panelin geri kalanını götürmemeli.</para>
+    /// </summary>
+    private async Task LoadPinnedAsync()
+    {
+        List<SavedReportDto>? reports;
+        try
+        {
+            reports = await Reporting.GetSavedAsync(pinnedOnly: true);
+        }
+        catch
+        {
+            // Raporlama izni olmayan kullanıcıda uç 403 döner; bölüm sessizce gizlenir.
+            return;
+        }
+
+        if (reports is not { Count: > 0 }) return;
+
+        _pinned = reports.Take(4).Select(r => new PinnedCard(r)).ToList();
+        StateHasChanged();
+
+        await Task.WhenAll(_pinned.Select(async card =>
+        {
+            try
+            {
+                card.Result = await Reporting.RunSavedAsync(card.Report.Id);
+            }
+            catch
+            {
+                card.Result = new ReportResultDto(false, ErrorMessage: "Rapor çalıştırılamadı.");
+            }
+        }));
+
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _data = await Analytics.GetOverviewAsync();
+        }
+        catch
+        {
+            Snackbar.Add("Özet yüklenemedi.", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Panelin ölçütleri. Aktif sipariş önde: panele bakan kişinin ilk sorusu "şu an kaç
+    /// iş dönüyor", toplam sipariş ise geçmişi anlatan bir sayı.
+    /// </summary>
+    private IEnumerable<(string Label, int Value, string Dot, string? Hint)> Stats()
+    {
+        yield return ("Aktif sipariş", _data!.ActiveOrders, "var(--mud-palette-primary)",
+            $"{_data.TotalOrders} siparişin içinde");
+
+        yield return ("Çevrimiçi sürücü", _data.OnlineDrivers, "var(--mud-palette-success)",
+            $"{_data.Drivers} sürücüden");
+
+        yield return ("Araç", _data.Vehicles, "var(--mud-palette-tertiary)", "filoda");
+
+        yield return ("Toplam sipariş", _data.TotalOrders, "var(--mud-palette-secondary)", "tüm zamanlar");
+    }
+
+    private static string ColorVar(string status) => OrderStatusColors.CssVar(status);
+
+    private static Color StatusColor(string status) => OrderStatusColors.For(status);
+}

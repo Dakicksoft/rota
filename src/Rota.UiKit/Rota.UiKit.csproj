@@ -1,0 +1,34 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <!--
+        Ortak arayüz kütüphanesi.
+
+        Konsol (Rota.ClientApp), kurumsal müşteri portalı ve e-ticaret vitrini ayrı
+        WebAssembly uygulamaları ama aynı ürünün yüzleri. Tema, sayfa iskeleti ve
+        durum bileşenleri burada tek kaynakta duruyor; aksi hâlde kontrast, tipografi
+        ve yerleşim düzeltmeleri üç yerde ayrı ayrı yapılırdı — ve zamanla üçü de
+        birbirinden ayrışırdı.
+
+        Buraya yalnızca uygulamadan bağımsız olanlar giriyor. İş verisine dokunan
+        bileşenler (ör. kurulum kontrol listesi) kendi uygulamasında kalır.
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <IsPackable>false</IsPackable>
+        <RootNamespace>Rota.UiKit</RootNamespace>
+        <AssemblyName>Rota.UiKit</AssemblyName>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <SupportedPlatform Include="browser" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
+        <PackageReference Include="MudBlazor" Version="9.16.0" />
+    </ItemGroup>
+
+</Project>

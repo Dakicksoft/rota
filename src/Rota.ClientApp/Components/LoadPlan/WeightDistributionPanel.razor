@@ -1,0 +1,306 @@
+@* Ağırlık dağılımı — aks yüklerini rakam yerine araç üzerinde gösterir. Veri planla birlikte
+   dondurulmuş değerlerden gelir; burada hesap yapılmaz, yalnız okunur. *@
+@using Rota.ClientApp.Services.FleetOps
+
+<MudPaper Outlined="true" Elevation="0" Class="pa-4">
+    <MudText Typo="Typo.subtitle1" Class="mb-3">Ağırlık Dağılımı Analizi</MudText>
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-2 mb-4"
+              Style="background:var(--mud-palette-background-gray)">
+        <svg viewBox="0 0 @Num(CargoBodyArt.ViewWidth) 152" width="100%" style="display:block; max-height:280px"
+             role="img" aria-label="@AltText">
+            <CargoBodySilhouette Shape="@_shape" Compact="@_compact" />
+
+            @* Zemin çizgisi — tekerleklerin oturduğu hat. *@
+            <line x1="8" y1="@Num(_anchors.GroundY)" x2="@Num(CargoBodyArt.ViewWidth - 8)" y2="@Num(_anchors.GroundY)"
+                  stroke="var(--mud-palette-text-secondary)" stroke-width="1.2" opacity="0.6" />
+
+            @* Yükün kasa boyunca ağırlık merkezi — hangi aksın neden yüklendiğini bu açıklar. *@
+            @if (Plan.LongitudinalPositionPercent is { } longitudinal)
+            {
+                var cx = _anchors.BayLeftX + (_anchors.BayRightX - _anchors.BayLeftX)
+                         * Math.Clamp(longitudinal, 0, 100) / 100;
+
+                @* Sarmalayan <g> zorunlu: Razor, kod bloğunun doğrudan altındaki <text> etiketini
+                   kendi ham-içerik etiketi sanıyor ve özniteliklere izin vermiyor. *@
+                <g>
+                    <line x1="@Num(cx)" y1="@Num(_anchors.BayTopY - 4)" x2="@Num(cx)" y2="@Num(_anchors.GroundY)"
+                          stroke="#ff3355" stroke-width="1.1" stroke-dasharray="3 3" opacity="0.85" />
+                    <polygon points="@Num(cx - 5),@Num(_anchors.BayTopY - 13) @Num(cx + 5),@Num(_anchors.BayTopY - 13) @Num(cx),@Num(_anchors.BayTopY - 4)"
+                             fill="#ff3355" />
+                    <text x="@Num(cx)" y="@Num(_anchors.BayTopY - 17)" text-anchor="middle"
+                          font-size="7.5" fill="#ff3355">ağırlık merkezi</text>
+                </g>
+            }
+
+            @Marker(_anchors.FrontX, _front)
+            @Marker(_anchors.RearX, _rear)
+        </svg>
+    </MudPaper>
+
+    @if (Axles is { Zones.Count: > 0 } zoned)
+    {
+        var bay = (double)zoned.Zones[^1].ToMm;
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Dingil bölgeleri</MudText>
+        <div style="display:flex; gap:2px" class="mb-4">
+            @foreach (var zone in zoned.Zones)
+            {
+                var percent = zone.MaxLoadKg > 0 ? zone.LoadKg / zone.MaxLoadKg * 100 : zone.LoadKg > 0 ? 101 : 0;
+                var status = percent > 100 ? LoadStatus.Over : percent >= WarnThreshold ? LoadStatus.Near : LoadStatus.Ok;
+                <div style="flex:@Num((zone.ToMm - zone.FromMm) / bay * 100); min-width:0">
+                    <div style="height:28px; border-radius:4px; overflow:hidden; background:var(--mud-palette-background-gray)"
+                         title="@($"{zone.LoadKg:N0} / {zone.MaxLoadKg:N0} kg")">
+                        <div style="height:100%; width:@Num(Math.Clamp(percent, 0, 100))%; background:@BarColor(status)"></div>
+                    </div>
+                    <MudText Typo="Typo.caption" Style="display:block">
+                        <b>@CargoBodyArt.Tonnes(zone.LoadKg)</b> / @CargoBodyArt.Tonnes(zone.MaxLoadKg) t
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary" Style="display:block">
+                        @((zone.FromMm / 1_000.0).ToString("0.0"))–@((zone.ToMm / 1_000.0).ToString("0.0")) m
+                    </MudText>
+                </div>
+            }
+        </div>
+    }
+
+    <MudGrid Class="mb-2">
+        @foreach (var row in _rows)
+        {
+            <MudItem xs="12" md="4">
+                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Spacing="1">
+                    <MudText Typo="Typo.body2">@row.Label</MudText>
+                    <MudText Typo="Typo.body2" Style="font-variant-numeric:tabular-nums">
+                        @(row.Percent is { } p ? $"%{p:0}" : "—")
+                    </MudText>
+                </MudStack>
+
+                <div style="position:relative; height:8px; border-radius:4px; margin:4px 0 2px;
+                            background:var(--mud-palette-background-gray); overflow:hidden">
+                    <div style="width:@Num(Math.Clamp(row.Percent ?? 0, 0, 100))%; height:100%;
+                                border-radius:4px; background:@BarColor(row.Status)"></div>
+                    @if (row.MaxKg is > 0)
+                    {
+                        @* Uyarı eşiği: sınıra yaklaşan yük, sınırı aşandan önce görülmeli. *@
+                        <div style="position:absolute; left:@(WarnThreshold)%; top:0; width:2px; height:100%;
+                                    background:var(--mud-palette-warning); opacity:0.8"></div>
+                    }
+                </div>
+
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    @CargoBodyArt.Tonnes(row.Kg) / @(row.MaxKg is { } max ? CargoBodyArt.Tonnes(max) + " t" : "sınır girilmemiş")
+                </MudText>
+            </MudItem>
+        }
+    </MudGrid>
+
+    <MudSimpleTable Dense="true" Class="mt-3">
+        <thead>
+            <tr><th>Yük Noktası</th><th>Mevcut</th><th>Maksimum</th><th>Durum</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var row in _rows)
+            {
+                <tr>
+                    <td>@row.Label</td>
+                    <td style="font-variant-numeric:tabular-nums">@CargoBodyArt.Tonnes(row.Kg, 2) t</td>
+                    <td style="font-variant-numeric:tabular-nums">
+                        @(row.MaxKg is { } max ? CargoBodyArt.Tonnes(max) + " t" : "—")
+                    </td>
+                    <td>
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                            <MudIcon Icon="@StatusIcon(row.Status)" Size="Size.Small" Color="@StatusColor(row.Status)" />
+                            <MudText Typo="Typo.body2" Color="@StatusColor(row.Status)">@StatusText(row.Status)</MudText>
+                        </MudStack>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+
+    <MudAlert Severity="@OverallSeverity" Dense="true" Class="mt-3">
+        @OverallText
+        @if (Axles?.SuggestedShiftMm is { } shift)
+        {
+            <div>
+                Yükün tamamı @(shift / 10) cm kapıya doğru kayarsa bütün sınırlar sağlanır.
+                @if (ShiftRequested.HasDelegate)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" Class="ml-2"
+                               OnClick="@(() => ShiftRequested.InvokeAsync(shift))">Yükü kaydır</MudButton>
+                }
+            </div>
+        }
+    </MudAlert>
+
+    @if (Axles is null)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 d-block">
+            Araçta aks geometrisi yok: yük, kasanın iki ucuna uzaklığıyla paylaştırıldı. Gerçek aks yükleri
+            için Yük Planlama'daki "Aks ayarları"nı doldurup planı yeniden üretin.
+        </MudText>
+    }
+
+    @if (_rows.Any(r => r.Status is LoadStatus.Unknown))
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 d-block">
+            Sınırı girilmemiş noktalar denetlenmedi — araç kaydındaki aks yükü sınırlarını doldurun.
+        </MudText>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public LoadPlanDto Plan { get; set; } = null!;
+
+    /// <summary>Gerçek geometriyle hesaplanmış aks ve bölge yükleri; yoksa plandaki basit değerler gösterilir.</summary>
+    [Parameter] public AxleReportDto? Axles { get; set; }
+
+    /// <summary>Önerilen kaydırma (mm) istendiğinde; dinleyen yoksa düğme çıkmaz.</summary>
+    [Parameter] public EventCallback<int> ShiftRequested { get; set; }
+
+    /// <summary>Sınıra bu orandan sonra yaklaşılmış sayılır; çubuktaki uyarı çizgisi buradadır.</summary>
+    private const int WarnThreshold = 90;
+
+    /// <summary>
+    /// Sıra kötüden iyiye <b>artan</b> şekilde tanımlı: özet satırı en kötü durumu
+    /// <c>Max()</c> ile bulur, denetlenmemiş bir nokta aşılmış bir sınırın önüne geçmemeli.
+    /// </summary>
+    private enum LoadStatus { Unknown, Ok, Near, Over }
+
+    private sealed record Row(string Label, double Kg, int? MaxKg, bool ForceOver = false)
+    {
+        public double? Percent => MaxKg is > 0 ? Kg / MaxKg.Value * 100 : null;
+
+        // Havaya kalkan mesnet yüzdeyle görünmez; sunucunun kararı önce gelir.
+        public LoadStatus Status => ForceOver ? LoadStatus.Over : Percent switch
+        {
+            null => LoadStatus.Unknown,
+            > 100 => LoadStatus.Over,
+            >= WarnThreshold => LoadStatus.Near,
+            _ => LoadStatus.Ok,
+        };
+    }
+
+    private CargoBodyShape _shape;
+    private bool _compact;
+    private CargoBodyArt.BodyAnchors _anchors = CargoBodyArt.AnchorsFor(CargoBodyShape.SemiTrailer);
+    private Row _front = null!, _rear = null!;
+    private Row[] _rows = [];
+
+    protected override void OnParametersSet()
+    {
+        _shape = CargoBodyArt.ShapeFor(Plan.BodyType);
+        _compact = CargoBodyArt.IsCompact(Plan.BodyType);
+        _anchors = CargoBodyArt.AnchorsFor(_shape, _compact);
+
+        _front = new(CargoBodyArt.FrontPointLabel(_shape), Plan.FrontAxleLoadKg, Plan.MaxFrontAxleLoadKg);
+        _rear = new("Arka Aks", Plan.RearAxleLoadKg, Plan.MaxRearAxleLoadKg);
+
+        // Azami yük sıfırsa araca kapasite girilmemiş demektir; "0 t sınır" yazmak yerine
+        // denetlenmemiş saymak doğru.
+        _rows = [_front, _rear, new("Toplam Ağırlık", Plan.TotalWeightKg,
+            Plan.MaxPayloadKg > 0 ? Plan.MaxPayloadKg : null)];
+
+        if (Axles is { Points.Count: > 0 } report)
+        {
+            var hasTractor = report.Points.Any(p => p.Key == "tractorRear");
+            _rows = report.Points.Select(p => ToRow(p, hasTractor)).ToArray();
+            _front = _rows[report.Points.FindIndex(p => p.Key == "front")];
+            _rear = _rows[report.Points.FindIndex(p => p.Key == "rear")];
+        }
+    }
+
+    /// <summary>İki sınırdan (yük payı, dara dahil) daha dolu olanı gösterilir: önce o aşılır.</summary>
+    private static Row ToRow(AxlePointDto p, bool hasTractor)
+    {
+        var label = p.Key switch
+        {
+            "front" => hasTractor ? "Kingpin" : "Ön Aks",
+            "rear" => hasTractor ? "Dorse Aksları" : "Arka Aks",
+            "tractorFront" => "Çekici Ön Aks",
+            "tractorRear" => "Çekiş Aksı",
+            _ => "Toplam Ağırlık",
+        };
+
+        var loadShare = p.MaxLoadKg is > 0 ? p.LoadKg / p.MaxLoadKg.Value : -1;
+        var grossShare = p.MaxGrossKg is > 0 ? p.GrossKg / p.MaxGrossKg.Value : -1;
+        var gross = grossShare > loadShare;
+        return new Row(gross ? $"{label} (dara dahil)" : label,
+            gross ? p.GrossKg : p.LoadKg, gross ? p.MaxGrossKg : p.MaxLoadKg, p.IsOver);
+    }
+
+    /// <summary>Yük noktası işaretçisi — durum rengiyle nokta, altında ad ve mevcut/sınır.</summary>
+    private RenderFragment Marker(double x, Row row) =>@<g>
+        <circle cx="@Num(x)" cy="94" r="5.5" fill="@BarColor(row.Status)"
+                stroke="var(--mud-palette-surface)" stroke-width="1.5" />
+        <text x="@Num(x)" y="@Num(_anchors.GroundY + 16)" text-anchor="middle"
+              font-size="8.5" fill="var(--mud-palette-text-primary)">@row.Label</text>
+        <text x="@Num(x)" y="@Num(_anchors.GroundY + 28)" text-anchor="middle"
+              font-size="8.5" font-weight="600" fill="@BarColor(row.Status)">
+            @CargoBodyArt.Tonnes(row.Kg)@(row.MaxKg is { } max ? $" / {CargoBodyArt.Tonnes(max)} t" : " t")
+        </text>
+    </g>;
+
+    private bool ZoneOver => Axles?.Zones.Any(z => z.IsOver) == true;
+
+    private Severity OverallSeverity => (ZoneOver ? LoadStatus.Over : _rows.Max(r => r.Status)) switch
+    {
+        LoadStatus.Over => Severity.Error,
+        LoadStatus.Near => Severity.Warning,
+        LoadStatus.Unknown => Severity.Info,
+        _ => Severity.Success,
+    };
+
+    private string OverallText
+    {
+        get
+        {
+            var over = _rows.Where(r => r.Status is LoadStatus.Over).Select(r => r.Label).ToList();
+            if (ZoneOver) over.Add("dingil bölgesi");
+            if (over.Count > 0) return $"Sınır aşıldı: {string.Join(", ", over)} — yükü öne/arkaya kaydırın.";
+
+            var near = _rows.Where(r => r.Status is LoadStatus.Near).Select(r => r.Label).ToList();
+            if (near.Count > 0) return $"Sınıra yaklaşıldı: {string.Join(", ", near)}.";
+
+            return _rows.All(r => r.Status is LoadStatus.Unknown)
+                ? "Aks yükü sınırları girilmediği için denetim yapılamadı."
+                : "Ağırlık dağılımı uygun.";
+        }
+    }
+
+    private static string BarColor(LoadStatus status) => status switch
+    {
+        LoadStatus.Over => "var(--mud-palette-error)",
+        LoadStatus.Near => "var(--mud-palette-warning)",
+        LoadStatus.Unknown => "var(--mud-palette-text-disabled)",
+        _ => "var(--mud-palette-success)",
+    };
+
+    private static Color StatusColor(LoadStatus status) => status switch
+    {
+        LoadStatus.Over => Color.Error,
+        LoadStatus.Near => Color.Warning,
+        LoadStatus.Unknown => Color.Default,
+        _ => Color.Success,
+    };
+
+    private static string StatusIcon(LoadStatus status) => status switch
+    {
+        LoadStatus.Over => Icons.Material.Filled.Error,
+        LoadStatus.Near => Icons.Material.Filled.Warning,
+        LoadStatus.Unknown => Icons.Material.Filled.RemoveCircleOutline,
+        _ => Icons.Material.Filled.CheckCircle,
+    };
+
+    private static string StatusText(LoadStatus status) => status switch
+    {
+        LoadStatus.Over => "Limit dışı",
+        LoadStatus.Near => "Sınırda",
+        LoadStatus.Unknown => "Denetlenmedi",
+        _ => "Uygun",
+    };
+
+    private string AltText =>
+        $"{_front.Label} {CargoBodyArt.Tonnes(_front.Kg)} t, arka aks {CargoBodyArt.Tonnes(_rear.Kg)} t";
+
+    private static string Num(double value) => IsoView.Fmt(value);
+}

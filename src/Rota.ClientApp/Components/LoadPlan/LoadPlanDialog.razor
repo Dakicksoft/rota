@@ -1,0 +1,148 @@
+@* Sipariş veya sefer planı için yük planı penceresi: mevcut planı gösterir, yoksa araç seçip üretir. *@
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@inject LoadPlanService LoadPlans
+@inject VehicleService VehicleService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Yük Planı — @Title</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+        }
+        else if (_plan is null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                Bu @(Source == "Order" ? "sipariş" : "sefer planı") için henüz yükleme planı üretilmemiş.
+            </MudAlert>
+
+            <MudGrid>
+                <MudItem xs="12" md="8">
+                    <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="Araç" Dense="true"
+                               HelperText="Yalnızca kasa ölçüsü tanımlı araçlarda plan üretilebilir.">
+                        @foreach (var v in _vehicles)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)v.Id)">
+                                @v.Name @(string.IsNullOrWhiteSpace(v.PlateNumber) ? "" : $"({v.PlateNumber})")
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4" Class="d-flex align-center">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ViewInAr"
+                               Disabled="@(_busy || (_vehicleId is null && Source == "Order"))"
+                               OnClick="GenerateAsync">Plan Üret</MudButton>
+                </MudItem>
+            </MudGrid>
+
+            @if (Source == "Manifest")
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                    Araç seçilmezse sefere atanmış araç kullanılır. Duraklar teslim sırasını belirler:
+                    ilk durak yükü kapıya en yakın istiflenir.
+                </MudText>
+            }
+        }
+        else
+        {
+            <SplitPlanBar Plan="_plan" OnSelect="@(async id => { _plan = await LoadPlans.GetPlanAsync(id); })" />
+            <LoadPlanViewer Plan="_plan" Height="clamp(380px, 60vh, 760px)" Editable="true"
+                            PlanUpdated="@((LoadPlanDetailDto p) => _plan = p)" />
+        }
+    </DialogContent>
+
+    <DialogActions>
+        @if (_plan is not null)
+        {
+            <MudButton StartIcon="@Icons.Material.Filled.Refresh" Disabled="_busy" OnClick="RegenerateAsync">
+                Yeniden Üret
+            </MudButton>
+        }
+        <MudButton OnClick="Close">Kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    /// <summary>Kaynak türü: <c>Order</c> veya <c>Manifest</c>.</summary>
+    [Parameter] public string Source { get; set; } = "Order";
+
+    [Parameter] public Guid SourceId { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+
+    /// <summary>Sefer planına atanmış araç — verilirse araç seçimi gerekmez.</summary>
+    [Parameter] public Guid? DefaultVehicleId { get; set; }
+
+    private LoadPlanDetailDto? _plan;
+    private List<VehicleDto> _vehicles = new();
+    private Guid? _vehicleId;
+    private bool _loading = true, _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Mevcut planı göstermek, yeniden üretmekten hem hızlı hem de doğru: sürücü zaten
+            // bu yerleşime göre yüklemiş olabilir.
+            _plan = await LoadPlans.GetPlanForSourceAsync(Source, SourceId);
+
+            if (_plan is null)
+            {
+                var vehicles = await VehicleService.GetVehiclesAsync(pageSize: 200);
+                _vehicles = vehicles?.Items ?? new();
+                _vehicleId = DefaultVehicleId ?? _vehicles.FirstOrDefault()?.Id;
+            }
+        }
+        catch { Snackbar.Add("Plan bilgisi alınamadı.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task GenerateAsync()
+    {
+        _busy = true;
+        try
+        {
+            var planId = Source == "Manifest"
+                ? await LoadPlans.CreateFromManifestAsync(SourceId, _vehicleId)
+                : _vehicleId is { } vehicleId
+                    ? await LoadPlans.CreateFromOrderAsync(SourceId, vehicleId)
+                    : null;
+
+            if (planId is null)
+            {
+                Snackbar.Add(
+                    "Plan üretilemedi — aracın kasa ölçüsü tanımlı mı, kolilerin ölçüsü girilmiş mi?",
+                    Severity.Error);
+                return;
+            }
+
+            _plan = await LoadPlans.GetPlanAsync(planId.Value);
+
+            if (_plan is { } detail)
+                Snackbar.Add(
+                    detail.Plan.UnplacedCount > 0
+                        ? $"Plan hazır — {detail.Plan.UnplacedCount} parça sığmadı."
+                        : $"Plan hazır — hacim %{detail.Plan.VolumeUtilizationPercent:0.0}",
+                    detail.Plan.UnplacedCount > 0 ? Severity.Warning : Severity.Success);
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Araç veya koli bilgisi değiştiyse planı baştan üretir.</summary>
+    private async Task RegenerateAsync()
+    {
+        var vehicles = await VehicleService.GetVehiclesAsync(pageSize: 200);
+        _vehicles = vehicles?.Items ?? new();
+        _vehicleId = _plan?.Plan.VehicleId ?? DefaultVehicleId ?? _vehicles.FirstOrDefault()?.Id;
+
+        await GenerateAsync();
+    }
+
+    private void Close() => MudDialog.Close();
+}

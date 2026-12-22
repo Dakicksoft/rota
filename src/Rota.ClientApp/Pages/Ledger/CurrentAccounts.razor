@@ -1,0 +1,305 @@
+@page "/ledger/current-accounts"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.JsInterop
+@attribute [Authorize]
+@inject CurrentAccountService AccountApi
+@inject DownloadFileInterop Download
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Cari Hesaplar</PageTitle>
+
+<PageShell Title="Cari Hesaplar" Description="'Bu müşteri bana ne kadar borçlu, hangi faturadan' sorusu tek ekrandan cevaplanır. Bakiye muhasebe kuralıyla hesaplanır: açılış + borç − alacak. Müşteride borç bakiye bize borçlu, tedarikçide alacak bakiye biz borçluyuz demektir.">
+    <ChildContent>
+    <MudGrid>
+        <MudItem xs="12" md="4">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-2" Style="height:72vh;overflow-y:auto">
+                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="px-2 mb-2">
+                    <MudSelect T="string" Value="_kind" ValueChanged="@(v => FilterAsync(kind: v))"
+                               Label="Taraf" Dense="true" Margin="Margin.Dense" Clearable="true"
+                               Style="min-width:130px">
+                        <MudSelectItem T="string" Value="@("Customer")">Müşteri</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Vendor")">Tedarikçi</MudSelectItem>
+                    </MudSelect>
+                    <MudSwitch T="bool" Value="_openOnly" ValueChanged="@(v => FilterAsync(openOnly: v))"
+                               Color="Color.Primary" Label="Bakiyeli" />
+                </MudStack>
+
+                @if (_loading)
+                {
+                    <ContentLoader Rows="5" />
+                }
+                else if (_accounts.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true">Bakiyesi olan cari yok.</MudAlert>
+                }
+                else
+                {
+                    <MudList T="CurrentAccountSummaryDto" Dense="true">
+                        @foreach (var account in _accounts)
+                        {
+                            <MudListItem T="CurrentAccountSummaryDto" OnClick="@(() => SelectAsync(account))"
+                                         Class="@(account.PartyId == _selected?.PartyId ? "mud-selected-item" : "")">
+                                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                    <div>
+                                        <MudText Typo="Typo.body2">@account.PartyName</MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            @(account.Kind == "Customer" ? "Müşteri" : "Tedarikçi")
+                                            @if (account.LastMovementAt is { } last)
+                                            {
+                                                <span> · son hareket @last.ToString("dd.MM.yyyy")</span>
+                                            }
+                                        </MudText>
+                                    </div>
+                                    <div style="text-align:right">
+                                        <MudText Typo="Typo.body2">@FormatMoney(account.BalanceAmount)</MudText>
+                                        <MudText Typo="Typo.caption" Color="@BalanceColor(account.BalanceLabel)">
+                                            @account.BalanceLabel
+                                        </MudText>
+                                    </div>
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3" Style="height:72vh;overflow-y:auto">
+                @if (_statement is not { } statement)
+                {
+                    <MudAlert Severity="Severity.Normal" Dense="true">
+                        Ekstreyi görmek için soldan bir cari seçin.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                        <div>
+                            <MudText Typo="Typo.subtitle1">@statement.PartyName</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @statement.From.ToString("dd.MM.yyyy") – @statement.To.ToString("dd.MM.yyyy")
+                            </MudText>
+                        </div>
+                        <MudStack Row Spacing="2">
+                            @* Devir olmadan başka programdan geçen şirketin her carisi
+                               sıfırdan başlıyor ve müşteriye "borcunuz yok" diyen bir
+                               ekstre çıkıyordu. *@
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.Start"
+                                       OnClick="OpeningAsync">Devir</MudButton>
+                            @* İade, ıskonto, silme: bakiyeyi tahsilattan başka bir şeyle
+                               değiştirmenin yolu yoktu. *@
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.EditNote"
+                                       OnClick="AdjustmentAsync">Dekont</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                                       OnClick="@(() => ExportAsync("Pdf"))">PDF</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.TableView"
+                                       OnClick="@(() => ExportAsync("Excel"))">Excel</MudButton>
+                        </MudStack>
+                    </MudStack>
+
+                    <MudTable Items="statement.Lines" Dense="true" Hover="true" Elevation="0"
+                              Outlined="true" Breakpoint="Breakpoint.None">
+                        <HeaderContent>
+                            <MudTh>Tarih</MudTh><MudTh>Belge</MudTh><MudTh>Açıklama</MudTh>
+                            <MudTh Style="text-align:right">Borç</MudTh>
+                            <MudTh Style="text-align:right">Alacak</MudTh>
+                            <MudTh Style="text-align:right">Bakiye</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.Date.ToString("dd.MM.yyyy")</MudTd>
+                            <MudTd>
+                                <span class="app-mono">
+                                    @context.DocumentNo
+                                </span>
+                            </MudTd>
+                            <MudTd>
+                                @context.KindLabel
+                                @* Yabancı para belgesinde müşteri kendi rakamını görmeli;
+                                   yoksa çevrilmiş tutarı tanımaz ve mutabakat tartışmaya döner. *@
+                                @if (context.IsForeignCurrency)
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                        @context.OriginalText
+                                    </MudText>
+                                }
+                            </MudTd>
+                            <MudTd Style="text-align:right">
+                                @(context.Debit > 0 ? FormatMoney(context.Debit) : "—")
+                            </MudTd>
+                            <MudTd Style="text-align:right">
+                                @(context.Credit > 0 ? FormatMoney(context.Credit) : "—")
+                            </MudTd>
+                            <MudTd Style="text-align:right">@FormatMoney(context.RunningBalance)</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-3">
+                        <MudGrid>
+                            <MudItem xs="6" md="3">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Devir</MudText>
+                                <MudText Typo="Typo.body1">@FormatMoney(statement.OpeningBalance)</MudText>
+                            </MudItem>
+                            <MudItem xs="6" md="3">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Toplam borç</MudText>
+                                <MudText Typo="Typo.body1">@FormatMoney(statement.TotalDebit)</MudText>
+                            </MudItem>
+                            <MudItem xs="6" md="3">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Toplam alacak</MudText>
+                                <MudText Typo="Typo.body1">@FormatMoney(statement.TotalCredit)</MudText>
+                            </MudItem>
+                            <MudItem xs="6" md="3">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Bakiye</MudText>
+                                <MudText Typo="Typo.h6" Color="@BalanceColor(statement.BalanceLabel)">
+                                    @FormatMoney(statement.BalanceAmount)
+                                    <MudText Typo="Typo.caption" Class="ml-1">@statement.BalanceLabel</MudText>
+                                </MudText>
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<CurrentAccountSummaryDto> _accounts = new();
+    private CurrentAccountSummaryDto? _selected;
+    private CurrentAccountStatementDto? _statement;
+
+    private string? _kind;
+    private bool _openOnly = true;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _accounts = await AccountApi.GetAccountsAsync(_kind, _openOnly) ?? new();
+        }
+        catch { Snackbar.Add("Cari listesi yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task FilterAsync(string? kind = null, bool? openOnly = null)
+    {
+        if (kind is not null) _kind = string.IsNullOrEmpty(kind) ? null : kind;
+        if (openOnly is { } o) _openOnly = o;
+
+        await LoadAsync();
+    }
+
+    private async Task SelectAsync(CurrentAccountSummaryDto account)
+    {
+        _selected = account;
+        try
+        {
+            _statement = await AccountApi.GetStatementAsync(account.PartyId, account.Kind);
+        }
+        catch { Snackbar.Add("Ekstre yüklenemedi.", Severity.Error); }
+    }
+
+    private async Task ExportAsync(string format)
+    {
+        if (_selected is not { } account) return;
+
+        _busy = true;
+        try
+        {
+            var file = await AccountApi.ExportAsync(account.PartyId, account.Kind, format);
+            if (file is null) { Snackbar.Add("Ekstre üretilemedi.", Severity.Error); return; }
+
+            await using var stream = file.Content;
+            using var reference = new DotNetStreamReference(stream);
+            await Download.DownloadFileFromStream(file.FileName, reference);
+        }
+        catch { Snackbar.Add("İndirme başarısız.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// Devri girer ya da düzeltir. Mevcut devir forma yükleniyor: boş bir alanla açmak,
+    /// kullanıcıya var olan açılışı yeniden yazdırmak olurdu.
+    /// </summary>
+    private async Task OpeningAsync()
+    {
+        if (_selected is not { } account) return;
+
+        var current = await AccountApi.GetOpeningAsync(account.PartyId, account.Kind);
+
+        var parameters = new DialogParameters<OpeningDialog>
+        {
+            { x => x.PartyName, account.PartyName },
+            { x => x.Amount, (current?.Amount ?? 0) / 100m },
+            { x => x.AsOf, current?.AsOf ?? new DateOnly(DateTime.Today.Year, 1, 1) },
+            { x => x.Notes, current?.Notes },
+        };
+
+        var dialog = await DialogService.ShowAsync<OpeningDialog>("Cari devri", parameters);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled || result.Data is not OpeningDialog.Opening entered)
+            return;
+
+        var saved = await AccountApi.SetOpeningAsync(
+            account.PartyId, account.Kind,
+            (long)Math.Round(entered.Amount * 100), entered.AsOf, entered.Notes);
+
+        if (!saved) { Snackbar.Add("Devir kaydedilemedi.", Severity.Error); return; }
+
+        Snackbar.Add("Devir kaydedildi.", Severity.Success);
+
+        // Hem ekstre hem soldaki bakiye değişiyor.
+        await LoadAsync();
+        await SelectAsync(account);
+    }
+
+    /// <summary>Dekont girer — iade, ıskonto, silme gibi faturaya bağlı olmayan düzeltmeler.</summary>
+    private async Task AdjustmentAsync()
+    {
+        if (_selected is not { } account) return;
+
+        var parameters = new DialogParameters<AdjustmentDialog>
+        {
+            { x => x.PartyName, account.PartyName },
+        };
+
+        var dialog = await DialogService.ShowAsync<AdjustmentDialog>("Cari dekontu", parameters);
+        var result = await dialog.Result;
+
+        if (result is null || result.Canceled
+            || result.Data is not AdjustmentDialog.Adjustment entered) return;
+
+        var saved = await AccountApi.CreateAdjustmentAsync(
+            account.PartyId, account.Kind, (long)Math.Round(entered.Amount * 100),
+            entered.EntryDate, entered.Description, entered.CounterAccountCode);
+
+        if (!saved) { Snackbar.Add("Dekont kaydedilemedi.", Severity.Error); return; }
+
+        Snackbar.Add("Dekont kaydedildi.", Severity.Success);
+
+        await LoadAsync();
+        await SelectAsync(account);
+    }
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static Color BalanceColor(string label) => label switch
+    {
+        "Borç" => Color.Error,
+        "Alacak" => Color.Warning,
+        _ => Color.Success,
+    };
+}

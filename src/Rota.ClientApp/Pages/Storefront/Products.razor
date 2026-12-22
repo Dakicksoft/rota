@@ -1,0 +1,194 @@
+@page "/storefront/products"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ProductService ProductService
+@inject StoreService StoreService
+@inject ISnackbar Snackbar
+
+<PageTitle>Ürünler</PageTitle>
+
+<PageShell Title="Ürünler" Description="Mağaza kataloğu — fiyatlar KDV dâhil, TL">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        Disabled="_stores.Count == 0" OnClick="@(() => _createOpen = !_createOpen)">Yeni Ürün</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudGrid Class="mb-3">
+        <MudItem xs="12" md="4">
+            <MudSelect T="Guid?" Value="_storeId" ValueChanged="OnStoreChanged" Label="Mağaza" Dense="true">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Tüm mağazalar</MudSelectItem>
+                @foreach (var s in _stores)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)s.Id)">@s.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudTextField @bind-Value="_search" Label="Ara (ad, SKU)" Immediate="true" DebounceInterval="400"
+                          OnDebounceIntervalElapsed="LoadAsync" Adornment="Adornment.End"
+                          AdornmentIcon="@Icons.Material.Filled.Search" />
+        </MudItem>
+    </MudGrid>
+
+    <MudCollapse Expanded="_createOpen">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="Guid?" @bind-Value="_newStoreId" Label="Mağaza" Required="true" Dense="true">
+                        @foreach (var s in _stores)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)s.Id)">@s.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3"><MudTextField @bind-Value="_name" Label="Ürün adı" Required="true" Immediate="true" /></MudItem>
+                <MudItem xs="6" md="2"><MudNumericField @bind-Value="_priceTl" Label="Fiyat (TL)" Min="0" Format="F2" /></MudItem>
+                <MudItem xs="6" md="2"><MudTextField @bind-Value="_sku" Label="SKU" /></MudItem>
+                <MudItem xs="6" md="2"><MudNumericField @bind-Value="_weight" Label="Ağırlık (kg)" Min="0" Format="F2" /></MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-3">
+                <MudButton OnClick="@(() => _createOpen = false)">Vazgeç</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_name) || _newStoreId is null)"
+                           OnClick="CreateAsync">Oluştur</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudTable Breakpoint="Breakpoint.Md" Items="_products" Dense="true" Hover="true" Loading="_loading" Elevation="0" Outlined="true">
+        <HeaderContent>
+            <MudTh>Ürün</MudTh>
+            <MudTh>SKU</MudTh>
+            <MudTh Style="text-align:right">Fiyat</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>Stokta</MudTh>
+            <MudTh Style="text-align:right">İşlem</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ürün">
+                <MudText Typo="Typo.body2">@context.Name</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.PublicId</MudText>
+            </MudTd>
+            <MudTd DataLabel="SKU">@(context.Sku ?? "—")</MudTd>
+            <MudTd DataLabel="Fiyat" Style="text-align:right">
+                @if (context.IsOnSale)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="text-decoration:line-through">@Tl(context.Price)</MudText>
+                }
+                <MudText Typo="Typo.body2">@Tl(context.EffectivePrice)</MudText>
+            </MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">@StatusLabel(context.Status)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Stokta">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsAvailable ? Color.Success : Color.Default)">
+                    @(context.IsAvailable ? "Var" : "Yok")
+                </MudChip>
+            </MudTd>
+            <MudTd Style="text-align:right">
+                <MudTooltip Text="@(context.Status == "Published" ? "Yayından kaldır" : "Yayınla")">
+                    <MudIconButton aria-label="@(context.Status == "Published" ? "Yayından kaldır" : "Yayınla")" Size="Size.Small"
+                                   Icon="@(context.Status == "Published" ? Icons.Material.Filled.Unpublished : Icons.Material.Filled.Publish)"
+                                   OnClick="@(() => TogglePublishAsync(context))" />
+                </MudTooltip>
+                <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
+                               OnClick="@(() => DeleteAsync(context))" />
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent><MudText Typo="Typo.body2">Ürün bulunamadı.</MudText></NoRecordsContent>
+    </MudTable>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<ProductDto> _products = new();
+    private List<StoreDto> _stores = new();
+    private bool _loading = true, _busy, _createOpen;
+    private Guid? _storeId, _newStoreId;
+    private string _name = string.Empty;
+    private string? _search, _sku;
+    private decimal _priceTl;
+    private double _weight;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var stores = await StoreService.GetStoresAsync();
+        _stores = stores?.Items ?? new();
+        _newStoreId = _stores.FirstOrDefault()?.Id;
+        await LoadAsync();
+    }
+
+    private async Task OnStoreChanged(Guid? storeId)
+    {
+        _storeId = storeId;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await ProductService.GetProductsAsync(storeId: _storeId, search: _search);
+            _products = result?.Items ?? new();
+        }
+        catch { Snackbar.Add("Ürünler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_newStoreId is not { } storeId) return;
+
+        _busy = true;
+        try
+        {
+            // Fiyat kullanıcıya TL, API'ye kuruş (long) gider.
+            var ok = await ProductService.CreateProductAsync(
+                storeId, _name, (long)Math.Round(_priceTl * 100), null, null, _sku,
+                _weight > 0 ? _weight : null, "Draft");
+
+            if (!ok) { Snackbar.Add("Ürün oluşturulamadı.", Severity.Error); return; }
+
+            _name = string.Empty; _sku = null; _priceTl = 0; _weight = 0; _createOpen = false;
+            Snackbar.Add("Ürün oluşturuldu (taslak).", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task TogglePublishAsync(ProductDto p)
+    {
+        var status = p.Status == "Published" ? "Draft" : "Published";
+        var ok = await ProductService.UpdateProductAsync(
+            p.Id, p.Name, p.Price, p.Description, p.CategoryId, p.Sku, p.SalePrice,
+            p.IsAvailable, p.IsRecommended, p.CanPickup, status);
+
+        if (ok) await LoadAsync();
+        else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+    }
+
+    private async Task DeleteAsync(ProductDto p)
+    {
+        if (await ProductService.DeleteProductAsync(p.Id)) await LoadAsync();
+        else Snackbar.Add("Ürün silinemedi.", Severity.Error);
+    }
+
+    private static string Tl(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Published" => Color.Success,
+        "Archived" => Color.Default,
+        _ => Color.Warning,
+    };
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Published" => "Yayında",
+        "Archived" => "Arşiv",
+        _ => "Taslak",
+    };
+}

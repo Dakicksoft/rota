@@ -1,0 +1,194 @@
+@page "/feedback"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject FeedbackService FeedbackApi
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Geri Bildirim</PageTitle>
+
+<PageShell Title="Geri Bildirim" Description="Öneriniz, isteğiniz veya karşılaştığınız bir hata — hepsini buradan iletebilirsiniz.">
+    <ChildContent>
+    <MudGrid>
+        <MudItem xs="12" md="5">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-3">Yeni bildirim</MudText>
+
+                <MudSelect T="string" @bind-Value="_type" Label="Tür" Dense="true" Class="mb-3">
+                    @foreach (var (value, label, _) in Types)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudTextField @bind-Value="_subject" Label="Konu" Required="true" MaxLength="200" Class="mb-3" />
+
+                <MudTextField @bind-Value="_message" Label="Açıklama" Required="true" Lines="6"
+                              Variant="Variant.Outlined" MaxLength="4000" Class="mb-3"
+                              HelperText="Hata bildiriyorsanız hangi adımlardan sonra oluştuğunu yazın." />
+
+                <MudCheckBox @bind-Value="_attachPage" Color="Color.Primary" Dense="true" Class="mb-2">
+                    <MudText Typo="Typo.body2">Bulunduğum sayfanın adresini ekle</MudText>
+                </MudCheckBox>
+
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                           OnClick="SubmitAsync" Disabled="_busy">Gönder</MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
+                <MudText Typo="Typo.subtitle2">Gönderilenler</MudText>
+                <MudChipSet T="string" SelectedValue="@_statusFilter" SelectedValueChanged="FilterAsync"
+                            SelectionMode="SelectionMode.SingleSelection">
+                    <MudChip T="string" Value="@("")" Text="Tümü" Size="Size.Small" />
+                    @foreach (var (value, label, _) in Statuses)
+                    {
+                        <MudChip T="string" Value="@value" Text="@label" Size="Size.Small" />
+                    }
+                </MudChipSet>
+            </MudStack>
+
+            @if (_loading)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_items.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu filtrede kayıt yok.</MudAlert>
+            }
+            else
+            {
+                @foreach (var item in _items)
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-2">
+                        <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Start">
+                            <div style="min-width:0">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-1">
+                                    <MudChip T="string" Size="Size.Small" Color="@TypeColor(item.Type)">@TypeLabel(item.Type)</MudChip>
+                                    <MudText Typo="Typo.body1"><b>@item.Subject</b></MudText>
+                                </MudStack>
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Message</MudText>
+
+                                @if (!string.IsNullOrWhiteSpace(item.Response))
+                                {
+                                    <MudAlert Severity="Severity.Success" Dense="true" Class="mt-2">
+                                        <MudText Typo="Typo.body2">@item.Response</MudText>
+                                    </MudAlert>
+                                }
+
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+                                    @(item.Created?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—")
+                                    @if (!string.IsNullOrWhiteSpace(item.PageUrl)) { <text> · @item.PageUrl</text> }
+                                </MudText>
+                            </div>
+
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Style="flex:none">
+                                <MudChip T="string" Size="Size.Small" Color="@StatusColor(item.Status)">
+                                    @StatusLabel(item.Status)
+                                </MudChip>
+                                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                                    @foreach (var (value, label, _) in Statuses.Where(s => s.Value != item.Status))
+                                    {
+                                        <MudMenuItem OnClick="@(() => SetStatusAsync(item.Id, value))">@label olarak işaretle</MudMenuItem>
+                                    }
+                                </MudMenu>
+                            </MudStack>
+                        </MudStack>
+                    </MudPaper>
+                }
+            }
+        </MudItem>
+    </MudGrid>
+    </ChildContent>
+</PageShell>
+
+@code {
+    // Değerler sunucudaki FeedbackType/FeedbackStatus enum adlarıyla birebir eşleşir.
+    private static readonly (string Value, string Label, Color Color)[] Types =
+    [
+        ("Suggestion", "Öneri", Color.Info),
+        ("Request", "İstek", Color.Primary),
+        ("BugReport", "Hata", Color.Error),
+        ("Other", "Diğer", Color.Default),
+    ];
+
+    private static readonly (string Value, string Label, Color Color)[] Statuses =
+    [
+        ("New", "Yeni", Color.Warning),
+        ("InReview", "İnceleniyor", Color.Info),
+        ("Resolved", "Çözüldü", Color.Success),
+    ];
+
+    private List<FeedbackDto> _items = new();
+    private bool _loading = true, _busy, _attachPage = true;
+    private string _type = "Suggestion", _subject = "", _message = "", _statusFilter = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task FilterAsync(string status)
+    {
+        _statusFilter = status ?? "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = (await FeedbackApi.GetFeedbacksAsync(
+                status: string.IsNullOrEmpty(_statusFilter) ? null : _statusFilter))?.Items ?? new();
+        }
+        catch { Snackbar.Add("Geri bildirimler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_subject) || string.IsNullOrWhiteSpace(_message))
+        {
+            Snackbar.Add("Konu ve açıklama zorunludur.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            // Sayfa adresi yalnızca kullanıcı onaylarsa gönderilir.
+            var pageUrl = _attachPage ? Navigation.Uri : null;
+
+            if (await FeedbackApi.CreateAsync(_type, _subject, _message, pageUrl))
+            {
+                Snackbar.Add("Geri bildiriminiz alındı — teşekkürler.", Severity.Success);
+                _subject = ""; _message = "";
+                await LoadAsync();
+            }
+            else Snackbar.Add("Gönderilemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SetStatusAsync(Guid id, string status)
+    {
+        if (await FeedbackApi.UpdateStatusAsync(id, status))
+        {
+            await LoadAsync();
+        }
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private static string StatusLabel(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status).Label ?? status;
+
+    private static Color StatusColor(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status) is { Label: not null } match ? match.Color : Color.Default;
+
+    private static string TypeLabel(string type) =>
+        Types.FirstOrDefault(t => t.Value == type).Label ?? type;
+
+    private static Color TypeColor(string type) =>
+        Types.FirstOrDefault(t => t.Value == type) is { Label: not null } match ? match.Color : Color.Default;
+}

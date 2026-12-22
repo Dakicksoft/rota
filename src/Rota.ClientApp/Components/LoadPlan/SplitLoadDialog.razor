@@ -1,0 +1,42 @@
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@* Yükü birden çok araca bölerken hangi araçların kullanılabileceği. Kaç araç gerektiğini motor bulur. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Kullanılabilecek araçları işaretleyin. Yük en az sayıda araca bölünür; gerekmeyen araç boş kalır.
+            Hiçbirini işaretlemezseniz kasa ölçüsü girilmiş bütün filo denenir.
+        </MudText>
+        <div style="max-height:40vh; overflow:auto">
+            @foreach (var vehicle in Vehicles)
+            {
+                <MudCheckBox T="bool" Value="@_selected.Contains(vehicle.Id)" Dense="true" Class="d-block"
+                             ValueChanged="@(on => Toggle(vehicle.Id, on))"
+                             Label="@(string.IsNullOrWhiteSpace(vehicle.PlateNumber) ? vehicle.Name : $"{vehicle.Name} ({vehicle.PlateNumber})")" />
+            }
+        </div>
+        <MudSwitch @bind-Value="_keepTogether" Color="Color.Primary" Class="mt-3"
+                   Label="Bir siparişin yükünü mümkünse tek araçta tut" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                   OnClick="@(() => Dialog.Close(DialogResult.Ok(new SplitLoadChoice(_selected.ToList(), _keepTogether))))">
+            Araçlara böl
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public List<VehicleDto> Vehicles { get; set; } = new();
+
+    private readonly HashSet<Guid> _selected = new();
+    private bool _keepTogether = true;
+
+    private void Toggle(Guid id, bool on)
+    {
+        if (on) _selected.Add(id);
+        else _selected.Remove(id);
+    }
+}

@@ -1,0 +1,277 @@
+@page "/storefront/stores"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@using Rota.ClientApp.Components.Dialogs
+@inject StoreService StoreService
+@inject ISnackbar Snackbar
+@inject ClientAppSettings Settings
+@inject IJSRuntime JS
+@inject IDialogService DialogService
+
+<PageTitle>Mağazalar</PageTitle>
+
+<PageShell Title="Mağazalar" Description="E-ticaret mağazalarınız ve vitrin bağlantı anahtarları">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        OnClick="@(() => _createOpen = !_createOpen)">Yeni Mağaza</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_createOpen">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudGrid>
+                <MudItem xs="12" md="4">
+                    <MudTextField @bind-Value="_name" Label="Mağaza adı" Required="true" Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" md="5">
+                    <MudTextField @bind-Value="_description" Label="Açıklama" />
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudTextField @bind-Value="_currency" Label="Para birimi" />
+                </MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-3">
+                <MudButton OnClick="@(() => _createOpen = false)">Vazgeç</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_name))" OnClick="CreateAsync">Oluştur</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    @if (_newKey is not null)
+    {
+        <MudAlert Severity="Severity.Success" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _newKey = null)">
+            <MudText Typo="Typo.body2"><b>Mağaza anahtarı:</b> <code>@_newKey</code></MudText>
+            <MudText Typo="Typo.caption">Bu anahtar müşteri uygulamasının <code>/storefront/v1</code> isteklerinde taşıyıcı jeton olarak kullanılır. Sır değildir ama mağazayı temsil eder.</MudText>
+        </MudAlert>
+    }
+
+    <MudTable Breakpoint="Breakpoint.Md" Items="_stores" Dense="true" Hover="true" Loading="_loading" Elevation="0" Outlined="true">
+        <HeaderContent>
+            <MudTh>Mağaza</MudTh>
+            <MudTh>Vitrin adresi</MudTh>
+            <MudTh>Anahtar</MudTh>
+            <MudTh>Para</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh Style="text-align:right">İşlem</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Mağaza">
+                <MudText Typo="Typo.body2">@context.Name</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.PublicId</MudText>
+            </MudTd>
+            @* Mağaza sahibinin müşterilerine vereceği bağlantı. Ekranda yalnızca kayıt
+               kimliği (PublicId) görünüyordu ve o adreste kullanılmıyor; sahip kendi
+               vitrininin adresini hiçbir yerde göremiyordu. *@
+            <MudTd DataLabel="Vitrin adresi">
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                    <MudLink Href="@StorefrontUrl(context)" Target="_blank" Typo="Typo.body2">
+                        @StorefrontUrl(context)
+                    </MudLink>
+                    <MudTooltip Text="Bağlantıyı kopyala">
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ContentCopy"
+                                       OnClick="@(() => CopyAsync(StorefrontUrl(context)))"
+                                       aria-label="Vitrin adresini kopyala" />
+                    </MudTooltip>
+                    <MudTooltip Text="Kısa adı değiştir">
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                       OnClick="@(() => EditSlugAsync(context))"
+                                       aria-label="Vitrin kısa adını değiştir" />
+                    </MudTooltip>
+                    <MudTooltip Text="@(string.IsNullOrWhiteSpace(context.Host)
+                                        ? "Kendi alan adını tanımla"
+                                        : $"Alan adı: {context.Host}")">
+                        <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Language"
+                                       Color="@(string.IsNullOrWhiteSpace(context.Host) ? Color.Default : Color.Primary)"
+                                       OnClick="@(() => EditHostAsync(context))"
+                                       aria-label="Vitrin alan adını tanımla" />
+                    </MudTooltip>
+                </MudStack>
+            </MudTd>
+
+            @* Anahtar gizli bir sır değil: vitrin sayfasıyla birlikte her ziyaretçinin
+               tarayıcısına iniyor ve yalnızca hangi mağaza olduğunu söylüyor. Kendi
+               vitrinini yazan ya da API'ye doğrudan bağlanan geliştiriciler için burada. *@
+            <MudTd DataLabel="Anahtar"><code>@context.Key</code></MudTd>
+            <MudTd DataLabel="Para">@context.Currency</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@(context.Online ? Color.Success : Color.Default)">
+                    @(context.Online ? "Açık" : "Kapalı")
+                </MudChip>
+            </MudTd>
+            <MudTd Style="text-align:right">
+                <MudTooltip Text="@(context.Online ? "Mağazayı kapat" : "Mağazayı aç")">
+                    <MudIconButton aria-label="@(context.Online ? "Mağazayı kapat" : "Mağazayı aç")" Size="Size.Small"
+                                   Icon="@(context.Online ? Icons.Material.Filled.ToggleOn : Icons.Material.Filled.ToggleOff)"
+                                   OnClick="@(() => ToggleOnlineAsync(context))" />
+                </MudTooltip>
+                <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete" Color="Color.Error"
+                               OnClick="@(() => DeleteAsync(context))" />
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent><MudText Typo="Typo.body2">Henüz mağaza yok.</MudText></NoRecordsContent>
+    </MudTable>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<StoreDto> _stores = new();
+    private bool _loading = true, _busy, _createOpen;
+    private string _name = string.Empty, _currency = "TRY";
+    private string? _description, _newKey;
+
+    /// <summary>
+    /// Mağaza sahibinin müşterileriyle paylaşacağı adres.
+    ///
+    /// <para>Adreste <b>slug</b> kullanılıyor, PublicId değil: slug insanın okuyabileceği
+    /// ve mağazanın adından türeyen kısa ad, PublicId ise kayıt kimliği. Vitrin de
+    /// mağazayı slug'dan çözüyor.</para>
+    /// </summary>
+    private string StorefrontUrl(StoreDto store) =>
+        $"{Settings.StorefrontBaseUrl.TrimEnd('/')}/{store.Slug}";
+
+    /// <summary>
+    /// Kısa adı düzenler. Uyarı açıkça yazılıyor: adres müşteriye gönderiliyor ve
+    /// değiştirmek gönderilmiş bağlantıları kırıyor — bu, geri alınamayan bir karar.
+    /// </summary>
+    private async Task EditSlugAsync(StoreDto store)
+    {
+        var parameters = new DialogParameters<TextPromptDialog>
+        {
+            { x => x.Label, "Kısa ad" },
+            { x => x.Value, store.Slug },
+            { x => x.HelperText, "Küçük harf, rakam ve tire. Adres: "
+                                 + $"{Settings.StorefrontBaseUrl.TrimEnd('/')}/…" },
+            // Uyarı diyaloğun içinde: ikinci bir onay penceresi açmak yerine kullanıcı
+            // sonucunu yazmaya başlamadan önce görüyor.
+            { x => x.Hint, "Adresi değiştirmek, eskisiyle paylaştığınız bağlantıları kırar." },
+        };
+
+        var dialog = await DialogService.ShowAsync<TextPromptDialog>(
+            $"{store.Name} — vitrin adresi", parameters);
+
+        var result = await dialog.Result;
+        if (result is not { Canceled: false } || result.Data as string is not { } slug) return;
+
+        slug = slug.Trim();
+        if (string.IsNullOrEmpty(slug) || slug == store.Slug) return;
+
+        var error = await StoreService.ChangeSlugAsync(store.Id, slug);
+
+        if (error is not null)
+        {
+            // Sunucunun gerekçesi olduğu gibi gösteriliyor: "bu ad alınmış" ile "biçim
+            // yanlış" kullanıcının farklı şeyler yapmasını gerektiriyor.
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+
+        Snackbar.Add("Vitrin adresi güncellendi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    /// <summary>
+    /// Mağazanın kendi vitrin alan adını tanımlar ya da kaldırır.
+    ///
+    /// <para>Alan adı tanımlıyken vitrin mağazayı doğrudan ondan çözüyor; kısa adlı yol
+    /// da çalışmaya devam ediyor. Boş bırakılırsa yalnızca yol kalıyor.</para>
+    /// </summary>
+    private async Task EditHostAsync(StoreDto store)
+    {
+        var parameters = new DialogParameters<TextPromptDialog>
+        {
+            { x => x.Label, "Alan adı" },
+            { x => x.Value, store.Host ?? "" },
+            { x => x.HelperText, "Örn. magaza.firmaniz.com — boş bırakırsanız kaldırılır." },
+            { x => x.Hint, "Bu alan adının DNS kaydı vitrin sunucusuna yönlendirilmiş olmalı; "
+                           + "aksi hâlde adres açılmaz." },
+            // Boş gönderim alan adını kaldırmak demek; diyalog boş metinle
+            // onaylanamadığı için bu izin açıkça veriliyor.
+            { x => x.AllowEmpty, true },
+        };
+
+        var dialog = await DialogService.ShowAsync<TextPromptDialog>(
+            $"{store.Name} — vitrin alan adı", parameters);
+
+        var result = await dialog.Result;
+        if (result is not { Canceled: false }) return;
+
+        var host = (result.Data as string ?? "").Trim();
+        if (host == (store.Host ?? "")) return;
+
+        var error = await StoreService.ChangeHostAsync(store.Id, string.IsNullOrEmpty(host) ? null : host);
+
+        if (error is not null)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+
+        Snackbar.Add(string.IsNullOrEmpty(host)
+            ? "Alan adı kaldırıldı."
+            : $"Alan adı tanımlandı: {host}", Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task CopyAsync(string value)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
+            Snackbar.Add("Vitrin adresi kopyalandı.", Severity.Success);
+        }
+        catch
+        {
+            // Pano izni yoksa bağlantı zaten ekranda ve seçilebilir.
+            Snackbar.Add("Kopyalanamadı — adresi bağlantıdan seçebilirsiniz.", Severity.Warning);
+        }
+    }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await StoreService.GetStoresAsync();
+            _stores = result?.Items ?? new();
+        }
+        catch { Snackbar.Add("Mağazalar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        try
+        {
+            var created = await StoreService.CreateStoreAsync(_name, _description, _currency);
+            if (created is null) { Snackbar.Add("Mağaza oluşturulamadı.", Severity.Error); return; }
+
+            _newKey = created.Key;
+            _name = string.Empty; _description = null; _createOpen = false;
+            Snackbar.Add("Mağaza oluşturuldu.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleOnlineAsync(StoreDto store)
+    {
+        var ok = await StoreService.UpdateStoreAsync(
+            store.Id, store.Name, store.Description, store.Currency, store.TimeZoneId,
+            store.PodMethod, !store.Online);
+
+        if (ok) await LoadAsync();
+        else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+    }
+
+    private async Task DeleteAsync(StoreDto store)
+    {
+        if (await StoreService.DeleteStoreAsync(store.Id)) await LoadAsync();
+        else Snackbar.Add("Mağaza silinemedi.", Severity.Error);
+    }
+}

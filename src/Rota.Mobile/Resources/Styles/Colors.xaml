@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+    Rota Sürücü — renk paleti.
+
+    Değerler Rota.UiKit/Themes/Theme.cs'ten birebir alındı. Sürücü, dispeçerle telefonda
+    konuşurken aynı şeyi görmeli: konsolda "sarı" olan bir durum burada da sarı olmalı.
+    Renkleri elle "yaklaşık" tutturmak, iki taraf farklı şey tarif ettiği için operasyonu
+    yavaşlatırdı.
+
+    Durum renkleri (Success/Info/Warning/Error) UiKit'te WCAG kontrastı için ayrıca
+    düzeltilmişti; buradaki değerler o düzeltilmiş hâlleri — eski, okunmayan tonlar değil.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+
+    <!-- ── Marka ──────────────────────────────────────────────────────────── -->
+    <!-- Sefer Laciverti -->
+    <Color x:Key="Primary">#14375F</Color>
+    <Color x:Key="PrimaryDark">#0C2340</Color>
+    <Color x:Key="PrimaryLight">#1E4E85</Color>
+    <!-- Koyu temada zemin lacivert olduğu için birincil renk açık maviye dönüyor. -->
+    <Color x:Key="PrimaryOnDark">#6BA5E7</Color>
+
+    <!-- Amber: markanın varış noktası rengi. Vurgu burada, başka yerde değil. -->
+    <Color x:Key="Accent">#F59E0B</Color>
+    <Color x:Key="AccentDark">#B45309</Color>
+    <Color x:Key="AccentLight">#FBBF24</Color>
+    <Color x:Key="OnAccent">#0C2340</Color>
+
+    <Color x:Key="Secondary">#64748B</Color>
+    <Color x:Key="SecondaryLight">#94A3B8</Color>
+
+    <!-- ── Durum ──────────────────────────────────────────────────────────── -->
+    <Color x:Key="Success">#047857</Color>
+    <Color x:Key="SuccessOnDark">#34D399</Color>
+    <Color x:Key="Info">#0369A1</Color>
+    <Color x:Key="InfoOnDark">#38BDF8</Color>
+    <Color x:Key="Warning">#D97706</Color>
+    <Color x:Key="WarningOnDark">#FBBF24</Color>
+    <!-- Beyaz yazılı dolu rozet için: #D97706 üstünde beyaz 12pt yazı 3,2:1 kalıyordu
+         (WCAG 4,5:1 istiyor). Bir ton koyusu 5:1; renk hâlâ amber, anlam değişmiyor. -->
+    <Color x:Key="WarningStrong">#B45309</Color>
+    <Color x:Key="Error">#DC2626</Color>
+    <Color x:Key="ErrorOnDark">#F87171</Color>
+
+    <!-- ── Zemin ve yüzey ─────────────────────────────────────────────────── -->
+    <Color x:Key="PageBackground">#F7F9FC</Color>
+    <Color x:Key="PageBackgroundDark">#06111F</Color>
+    <Color x:Key="Surface">#FFFFFF</Color>
+    <Color x:Key="SurfaceDark">#0F1E33</Color>
+    <Color x:Key="Divider">#E2E8F0</Color>
+    <Color x:Key="DividerDark">#1E3050</Color>
+
+    <!-- ── Yazı ───────────────────────────────────────────────────────────── -->
+    <Color x:Key="TextPrimary">#0F1E33</Color>
+    <Color x:Key="TextPrimaryDark">#E6EDF7</Color>
+    <Color x:Key="TextSecondary">#5A6B82</Color>
+    <Color x:Key="TextSecondaryDark">#93A6BF</Color>
+    <Color x:Key="OnPrimary">#FFFFFF</Color>
+
+    <Color x:Key="White">#FFFFFF</Color>
+    <Color x:Key="Black">#06111F</Color>
+    <Color x:Key="Transparent">Transparent</Color>
+
+    <!-- Girdi alanlarının pasif/etkin kenarlıkları -->
+    <Color x:Key="FieldBorder">#CBD5E1</Color>
+    <Color x:Key="FieldBorderDark">#2A4266</Color>
+
+    <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Primary}" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource Accent}" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource Surface}" />
+
+</ResourceDictionary>

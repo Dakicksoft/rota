@@ -1,0 +1,40 @@
+@* Hakediş ödemesi. Kalan tutarı aşan ödeme sunucu tarafından reddedilir. *@
+
+<MudDialog>
+    <DialogContent>
+        <MudNumericField @bind-Value="_amount" Label="Ödeme tutarı (TL)" Min="0" Format="N2"
+                         HelperText="@($"Kalan: {(Outstanding / 100m):N2} ₺")" Class="mb-3" />
+
+        <MudSelect T="bool" @bind-Value="_fromBank" Label="Kaynak" Dense="true" Class="mb-3">
+            <MudSelectItem T="bool" Value="true">Banka (102)</MudSelectItem>
+            <MudSelectItem T="bool" Value="false">Kasa (100)</MudSelectItem>
+        </MudSelect>
+
+        <MudTextField @bind-Value="_reference" Label="Referans" HelperText="EFT/havale dekont numarası" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Submit">Öde</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>Diyalogdan dönen ödeme bilgisi. Tutar TL cinsindendir; kuruşa çağıran çevirir.</summary>
+    public sealed record Result(decimal Amount, bool FromBank, string? Reference);
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter] public long Outstanding { get; set; }
+
+    private decimal _amount;
+    private bool _fromBank = true;
+    private string? _reference;
+
+    protected override void OnInitialized() => _amount = Outstanding / 100m;
+
+    private void Submit()
+    {
+        if (_amount <= 0) return;
+        Dialog.Close(DialogResult.Ok(new Result(_amount, _fromBank, _reference)));
+    }
+}

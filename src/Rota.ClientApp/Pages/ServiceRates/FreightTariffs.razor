@@ -1,0 +1,708 @@
+@page "/freight-tariffs"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject FreightTariffService FreightApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Navlun Tarifeleri</PageTitle>
+
+<PageShell Title="Navlun Tarife Matrisi" Description="Tarife şehir çiftine yazılır — mesafe aynı olsa bile dolu dönüş ihtimali fiyatı değiştirir.">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+
+        <MudTabPanel Text="Tarifeler" Icon="@Icons.Material.Filled.TableChart">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Yeni tarife</MudText>
+                <MudGrid>
+                    <MudItem xs="12" md="4">
+                        <MudTextField T="string" @bind-Value="_newName" Label="Tarife adı"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Placeholder="2026 genel liste" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <MudDatePicker @bind-Date="_newValidFrom" Label="Geçerlilik başlangıcı"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <MudDatePicker @bind-Date="_newValidTo" Label="Bitiş"
+                                       Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                    </MudItem>
+                    <MudItem xs="12" md="2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                                   Disabled="_busy" OnClick="CreateTariffAsync">Ekle</MudButton>
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+
+            @if (_loading)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_tariffs.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Henüz tarife tanımlanmadı.</MudAlert>
+            }
+            else
+            {
+                <TableFrame>
+                <MudTable Items="_tariffs" Hover="true" Dense="true" Elevation="0" Outlined="true"
+                          T="FreightTariffDto" Breakpoint="Breakpoint.Md"
+                          OnRowClick="@(e => SelectTariffAsync(e.Item))"
+                          RowClass="cursor-pointer">
+                    <HeaderContent>
+                        <MudTh>Tarife</MudTh><MudTh>Geçerlilik</MudTh>
+                        <MudTh Style="text-align:right">Güzergâh</MudTh>
+                        <MudTh Style="text-align:right">Öncelik</MudTh>
+                        <MudTh Style="text-align:center">Aktif</MudTh>
+                        <MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Tarife">
+                            @context.Name
+                            @if (context.CustomerId is not null)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Class="ml-2">
+                                    müşteriye özel
+                                </MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Geçerlilik">
+                            @FormatRange(context.ValidFrom, context.ValidTo)
+                        </MudTd>
+                        <MudTd DataLabel="Güzergâh" Style="text-align:right">@context.LaneCount</MudTd>
+                        <MudTd DataLabel="Öncelik" Style="text-align:right">@context.Priority</MudTd>
+                        <MudTd Style="text-align:center">
+                            <MudSwitch T="bool" Value="context.IsActive" Color="Color.Success"
+                                       ValueChanged="@(v => ToggleTariffAsync(context, v))" />
+                        </MudTd>
+                        <MudTd>
+                            <MudStack Row Spacing="0">
+                                <MudTooltip Text="Düzenle">
+                                    <MudIconButton aria-label="Düzenle" Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                                   OnClick="@(() => OpenTariffEdit(context))" />
+                                </MudTooltip>
+                                <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete"
+                                               Color="Color.Error" OnClick="@(() => DeleteTariffAsync(context))" />
+                            </MudStack>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+                </TableFrame>
+
+                @if (_selected is { } selected)
+                {
+                    <MudDivider Class="my-4" />
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">
+                        @selected.Name — güzergâh satırları
+                    </MudText>
+
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-3">
+                        <MudGrid>
+                            <MudItem xs="6" md="2">
+                                <MudTextField T="string" @bind-Value="_laneOrigin" Label="Kalkış ili"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                                              HelperText="* = tümü" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudTextField T="string" @bind-Value="_laneDestination" Label="Varış ili"
+                                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                                              HelperText="* = tümü" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudSelect T="string" @bind-Value="_laneBasis" Label="Ücret esası"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var (value, label) in Bases)
+                                    {
+                                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudSelect T="string" @bind-Value="_laneMode" Label="Taşıma modu"
+                                           Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                                    @foreach (var (value, label) in Modes)
+                                    {
+                                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudNumericField T="decimal" @bind-Value="_laneMinimum" Label="Asgari ücret (TL)"
+                                                 Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                                           Disabled="_busy" OnClick="AddLaneAsync">Satır ekle</MudButton>
+                            </MudItem>
+                        </MudGrid>
+                    </MudPaper>
+
+                    @if (_lanes.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            Bu tarifede güzergâh yok.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        @foreach (var lane in _lanes)
+                        {
+                            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-2">
+                                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                                    <div>
+                                        <MudText Typo="Typo.subtitle2">
+                                            @lane.OriginCity → @lane.DestinationCity
+                                            <span class="mud-text-secondary">
+                                                · @BasisLabel(lane.Basis)@(lane.Mode is null ? "" : $" · {ModeLabel(lane.Mode)}")
+                                            </span>
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            Asgari ücret @FormatMoney(lane.MinimumCharge)
+                                            @if (lane.TransitDays is { } days) { <span> · @days gün transit</span> }
+                                        </MudText>
+                                    </div>
+                                    <MudStack Row Spacing="0">
+                                        <MudTooltip Text="Düzenle">
+                                            <MudIconButton aria-label="Düzenle" Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                                           OnClick="@(() => OpenLaneEdit(lane))" />
+                                        </MudTooltip>
+                                        <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete"
+                                                       Color="Color.Error" OnClick="@(() => DeleteLaneAsync(lane))" />
+                                    </MudStack>
+                                </MudStack>
+
+                                <MudTable Items="lane.Brackets" Dense="true" Elevation="0" Class="mt-2"
+                                          Breakpoint="Breakpoint.None">
+                                    <HeaderContent>
+                                        <MudTh>Kademe</MudTh>
+                                        <MudTh Style="text-align:right">Birim ücret</MudTh>
+                                        <MudTh Style="text-align:right">Götürü</MudTh>
+                                        <MudTh Style="width:1%"></MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd>@FormatBracketRange(context)</MudTd>
+                                        <MudTd Style="text-align:right">
+                                            @(context.UnitPrice > 0 ? FormatMoney(context.UnitPrice) : "—")
+                                        </MudTd>
+                                        <MudTd Style="text-align:right">
+                                            @(context.FlatPrice is { } flat ? FormatMoney(flat) : "—")
+                                        </MudTd>
+                                        <MudTd>
+                                            <MudStack Row Spacing="0">
+                                                <MudTooltip Text="Düzenle">
+                                                    <MudIconButton aria-label="Düzenle" Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                                                   OnClick="@(() => OpenBracketEdit(lane, context))" />
+                                                </MudTooltip>
+                                                <MudIconButton aria-label="Kapat" Size="Size.Small" Icon="@Icons.Material.Filled.Close"
+                                                               OnClick="@(() => DeleteBracketAsync(context))" />
+                                            </MudStack>
+                                        </MudTd>
+                                    </RowTemplate>
+                                </MudTable>
+
+                                <MudGrid Class="mt-1">
+                                    <MudItem xs="6" md="2">
+                                        <MudNumericField T="double" @bind-Value="_bracketMin" Label="Alt sınır"
+                                                         Min="0" Margin="Margin.Dense" />
+                                    </MudItem>
+                                    <MudItem xs="6" md="2">
+                                        <MudNumericField T="double?" @bind-Value="_bracketMax" Label="Üst sınır"
+                                                         Min="0" Margin="Margin.Dense" Clearable="true" />
+                                    </MudItem>
+                                    <MudItem xs="6" md="3">
+                                        <MudNumericField T="decimal" @bind-Value="_bracketUnit" Label="Birim ücret (TL)"
+                                                         Min="0" Margin="Margin.Dense" />
+                                    </MudItem>
+                                    <MudItem xs="6" md="3">
+                                        <MudNumericField T="decimal" @bind-Value="_bracketFlat" Label="Götürü (TL)"
+                                                         Min="0" Margin="Margin.Dense" />
+                                    </MudItem>
+                                    <MudItem xs="12" md="2">
+                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" FullWidth="true"
+                                                   Disabled="_busy" OnClick="@(() => AddBracketAsync(lane))">
+                                            Kademe ekle
+                                        </MudButton>
+                                    </MudItem>
+                                </MudGrid>
+                            </MudPaper>
+                        }
+                    }
+                }
+                else
+                {
+                    <MudAlert Severity="Severity.Normal" Dense="true" Class="mt-3">
+                        Güzergâh satırlarını görmek için bir tarife satırına tıklayın.
+                    </MudAlert>
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Fiyat sorgula" Icon="@Icons.Material.Filled.Calculate">
+            <MudGrid>
+                <MudItem xs="6" md="2">
+                    <MudTextField T="string" @bind-Value="_quoteOrigin" Label="Kalkış ili"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudTextField T="string" @bind-Value="_quoteDestination" Label="Varış ili"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudSelect T="string" @bind-Value="_quoteMode" Label="Mod"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+                        @foreach (var (value, label) in Modes)
+                        {
+                            <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField T="double" @bind-Value="_quoteWeight" Label="Ağırlık (kg)"
+                                     Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField T="double" @bind-Value="_quoteDesi" Label="Desi"
+                                     Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                               Disabled="_busy" OnClick="QuoteAsync">Sorgula</MudButton>
+                </MudItem>
+            </MudGrid>
+
+            @if (_quote is { } quote)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-4 mt-4">
+                    @if (!quote.Matched)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true">
+                            Bu güzergâh için yürürlükte tarife satırı bulunamadı.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.h4">@FormatMoney(quote.Amount) @quote.Currency</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@quote.Description</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+                            @quote.TariffName
+                            @if (quote.TransitDays is { } days) { <span> · @days gün transit</span> }
+                        </MudText>
+                        @if (quote.MinimumApplied)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                                Hesaplanan tutar asgari ücretin altında kaldığı için asgari ücret uygulandı.
+                            </MudAlert>
+                        }
+                    }
+                </MudPaper>
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+
+@* Düzenleme diyalogları. Sunucu tarafı bunları baştan destekliyordu: şerit ve kademe
+   uçları kimlik verilirse güncelliyor, verilmezse ekliyor — ekran yalnızca hiç kimlik
+   göndermediği için düzenleme yapılamıyordu. *@
+<MudDialog @bind-Visible="_tariffEditOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Tarifeyi düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_editTariffName" Label="Ad" Required="true" Immediate="true" Class="mb-3" />
+        <MudGrid>
+            <MudItem xs="6"><MudTextField @bind-Value="_editTariffCurrency" Label="Para birimi" /></MudItem>
+            <MudItem xs="6">
+                <MudNumericField T="int" @bind-Value="_editTariffPriority" Label="Öncelik" Min="0"
+                                 HelperText="Küçük sayı önce uygulanır." />
+            </MudItem>
+            <MudItem xs="6"><MudDatePicker @bind-Date="_editTariffFrom" Label="Geçerlilik başlangıcı" /></MudItem>
+            <MudItem xs="6"><MudDatePicker @bind-Date="_editTariffTo" Label="Geçerlilik bitişi" /></MudItem>
+        </MudGrid>
+        <MudTextField @bind-Value="_editTariffNotes" Label="Not" Lines="2" Class="mt-2" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _tariffEditOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveTariffEditAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_editTariffName))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog @bind-Visible="_laneEditOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Güzergâhı düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">@_editLaneRoute</MudText>
+        <MudNumericField T="decimal" @bind-Value="_editLaneMinimum" Label="Asgari ücret (TL)" Min="0" Class="mb-3" />
+        <MudNumericField T="int?" @bind-Value="_editLaneTransit" Label="Transit süre (gün)" Min="0" Clearable="true" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _laneEditOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveLaneEditAsync" Disabled="_busy">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog @bind-Visible="_bracketEditOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Kademeyi düzenle</MudText></TitleContent>
+    <DialogContent>
+        <MudGrid>
+            <MudItem xs="6"><MudNumericField T="double" @bind-Value="_editBracketMin" Label="Alt sınır" Min="0" /></MudItem>
+            <MudItem xs="6"><MudNumericField T="double?" @bind-Value="_editBracketMax" Label="Üst sınır" Min="0" Clearable="true" /></MudItem>
+            <MudItem xs="6"><MudNumericField T="decimal" @bind-Value="_editBracketUnit" Label="Birim ücret (TL)" Min="0" /></MudItem>
+            <MudItem xs="6"><MudNumericField T="decimal" @bind-Value="_editBracketFlat" Label="Götürü (TL)" Min="0" /></MudItem>
+        </MudGrid>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+            Komple işte götürü, parsiyelde birim ücret kullanılır; ikisinden biri sıfır bırakılır.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _bracketEditOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveBracketEditAsync" Disabled="_busy">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly (string Value, string Label)[] Bases =
+    [
+        ("Shipment", "Sevkiyat başına"), ("Ton", "Ton başına"), ("CubicMetre", "m³ başına"),
+        ("Desi", "Desi başına"), ("ChargeableKg", "Ücrete esas kg"), ("Pallet", "Palet başına"),
+    ];
+
+    private static readonly (string Value, string Label)[] Modes =
+    [
+        ("Full", "Komple"), ("Partial", "Parsiyel"), ("MilkRun", "Toplama turu"),
+        ("Intermodal", "Karma"), ("Drayage", "Liman çekişi"),
+    ];
+
+    private List<FreightTariffDto> _tariffs = new();
+    private List<FreightLaneDto> _lanes = new();
+    private FreightTariffDto? _selected;
+    private FreightQuoteResultDto? _quote;
+
+    private string _newName = "";
+    private DateTime? _newValidFrom;
+    private DateTime? _newValidTo;
+
+    private string _laneOrigin = "";
+    private string _laneDestination = "";
+    private string _laneBasis = "Ton";
+    private string? _laneMode = "Full";
+    private decimal _laneMinimum;
+
+    // ── Düzenleme durumları ──────────────────────────────────────────────────
+    private bool _tariffEditOpen, _laneEditOpen, _bracketEditOpen;
+
+    private FreightTariffDto? _editTariff;
+    private string _editTariffName = "", _editTariffCurrency = "TRY";
+    private int _editTariffPriority;
+    private DateTime? _editTariffFrom, _editTariffTo;
+    private string? _editTariffNotes;
+
+    private FreightLaneDto? _editLane;
+    private string _editLaneRoute = "";
+    private decimal _editLaneMinimum;
+    private int? _editLaneTransit;
+
+    private Guid _editBracketLaneId;
+    private Guid _editBracketId;
+    private double _editBracketMin;
+    private double? _editBracketMax;
+    private decimal _editBracketUnit, _editBracketFlat;
+
+    private double _bracketMin;
+    private double? _bracketMax;
+    private decimal _bracketUnit;
+    private decimal _bracketFlat;
+
+    private string _quoteOrigin = "";
+    private string _quoteDestination = "";
+    private string? _quoteMode = "Full";
+    private double _quoteWeight;
+    private double _quoteDesi;
+
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _tariffs = await FreightApi.GetTariffsAsync() ?? new();
+
+            // Seçili tarife silinmiş olabilir; listede yoksa detay panelini kapat.
+            if (_selected is { } selected && _tariffs.All(t => t.Id != selected.Id))
+            {
+                _selected = null;
+                _lanes = new();
+            }
+        }
+        catch { Snackbar.Add("Tarifeler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SelectTariffAsync(FreightTariffDto tariff)
+    {
+        _selected = tariff;
+        _lanes = await FreightApi.GetLanesAsync(tariff.Id) ?? new();
+    }
+
+    private async Task CreateTariffAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+        {
+            Snackbar.Add("Tarife adı boş olamaz.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var ok = await FreightApi.CreateTariffAsync(
+                _newName, "TRY", null, ToDateOnly(_newValidFrom), ToDateOnly(_newValidTo), 0, null);
+
+            if (!ok) { Snackbar.Add("Tarife eklenemedi.", Severity.Error); return; }
+
+            _newName = "";
+            _newValidFrom = null;
+            _newValidTo = null;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleTariffAsync(FreightTariffDto tariff, bool active)
+    {
+        if (await FreightApi.UpdateTariffAsync(
+                tariff.Id, tariff.Name, tariff.Currency, tariff.ValidFrom, tariff.ValidTo,
+                tariff.Priority, tariff.Notes, active))
+        {
+            await LoadAsync();
+        }
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private async Task DeleteTariffAsync(FreightTariffDto tariff)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Tarifeyi sil",
+            $"\"{tariff.Name}\" güzergâh satırları ve kademeleriyle birlikte silinecek. Devam edilsin mi?",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await FreightApi.DeleteTariffAsync(tariff.Id)) await LoadAsync();
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private async Task AddLaneAsync()
+    {
+        if (_selected is not { } tariff) return;
+
+        _busy = true;
+        try
+        {
+            var ok = await FreightApi.UpsertLaneAsync(
+                tariff.Id, null, _laneOrigin, _laneDestination, _laneBasis,
+                string.IsNullOrEmpty(_laneMode) ? null : _laneMode,
+                ToKurus(_laneMinimum), null, null);
+
+            if (!ok) { Snackbar.Add("Satır eklenemedi.", Severity.Error); return; }
+
+            _laneOrigin = "";
+            _laneDestination = "";
+            _laneMinimum = 0;
+            await SelectTariffAsync(tariff);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteLaneAsync(FreightLaneDto lane)
+    {
+        if (await FreightApi.DeleteLaneAsync(lane.Id) && _selected is { } tariff)
+        {
+            await SelectTariffAsync(tariff);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private async Task AddBracketAsync(FreightLaneDto lane)
+    {
+        if (_bracketUnit <= 0 && _bracketFlat <= 0)
+        {
+            Snackbar.Add("Kademede birim ücret ya da götürü ücret bulunmalı.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var ok = await FreightApi.UpsertBracketAsync(
+                lane.Id, null, _bracketMin, _bracketMax,
+                ToKurus(_bracketUnit), _bracketFlat > 0 ? ToKurus(_bracketFlat) : null);
+
+            if (!ok) { Snackbar.Add("Kademe eklenemedi.", Severity.Error); return; }
+
+            _bracketMin = 0;
+            _bracketMax = null;
+            _bracketUnit = 0;
+            _bracketFlat = 0;
+
+            if (_selected is { } tariff) await SelectTariffAsync(tariff);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteBracketAsync(FreightBracketDto bracket)
+    {
+        if (await FreightApi.DeleteBracketAsync(bracket.Id) && _selected is { } tariff)
+            await SelectTariffAsync(tariff);
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private async Task QuoteAsync()
+    {
+        _busy = true;
+        try
+        {
+            _quote = await FreightApi.QuoteAsync(
+                _quoteOrigin, _quoteDestination,
+                string.IsNullOrEmpty(_quoteMode) ? null : _quoteMode,
+                _quoteWeight, 0, _quoteDesi, 0);
+
+            if (_quote is null) Snackbar.Add("Sorgu başarısız.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private static DateOnly? ToDateOnly(DateTime? value) =>
+        value is { } date ? DateOnly.FromDateTime(date) : null;
+
+    /// <summary>Panelde TL girilir, sunucuya kuruş gider (Money kararıyla aynı).</summary>
+    private static long ToKurus(decimal lira) => (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string FormatMoney(long kurus) => (kurus / 100m).ToString("N2");
+
+    private static string FormatRange(DateOnly? from, DateOnly? to) =>
+        (from, to) switch
+        {
+            (null, null) => "süresiz",
+            ({ } f, null) => $"{f:dd.MM.yyyy} →",
+            (null, { } t) => $"→ {t:dd.MM.yyyy}",
+            ({ } f, { } t) => $"{f:dd.MM.yyyy} – {t:dd.MM.yyyy}",
+        };
+
+    private static string FormatBracketRange(FreightBracketDto bracket) =>
+        bracket.MaxQuantity is { } max
+            ? $"{bracket.MinQuantity:0.##} – {max:0.##}"
+            : $"{bracket.MinQuantity:0.##} ve üzeri";
+
+    private static string BasisLabel(string value) =>
+        Bases.FirstOrDefault(b => b.Value == value).Label ?? value;
+
+    private static string ModeLabel(string? value) =>
+        Modes.FirstOrDefault(m => m.Value == value).Label ?? value ?? "";
+
+    // ── Düzenleme ────────────────────────────────────────────────────────────
+
+    private void OpenTariffEdit(FreightTariffDto tariff)
+    {
+        _editTariff = tariff;
+        _editTariffName = tariff.Name;
+        _editTariffCurrency = tariff.Currency;
+        _editTariffPriority = tariff.Priority;
+        _editTariffFrom = tariff.ValidFrom?.ToDateTime(TimeOnly.MinValue);
+        _editTariffTo = tariff.ValidTo?.ToDateTime(TimeOnly.MinValue);
+        _editTariffNotes = tariff.Notes;
+        _tariffEditOpen = true;
+    }
+
+    private async Task SaveTariffEditAsync()
+    {
+        if (_editTariff is not { } tariff || string.IsNullOrWhiteSpace(_editTariffName)) return;
+
+        _busy = true;
+        try
+        {
+            // Aktiflik bu formda yok; satırdaki anahtar yönetiyor. Mevcut değer geri
+            // gönderilmezse kaydetme tarifeyi sessizce kapatırdı.
+            var ok = await FreightApi.UpdateTariffAsync(
+                tariff.Id, _editTariffName, _editTariffCurrency,
+                ToDateOnly(_editTariffFrom), ToDateOnly(_editTariffTo),
+                _editTariffPriority, _editTariffNotes, tariff.IsActive);
+
+            if (!ok) { Snackbar.Add("Tarife güncellenemedi.", Severity.Error); return; }
+
+            Snackbar.Add("Tarife güncellendi.", Severity.Success);
+            _tariffEditOpen = false;
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private void OpenLaneEdit(FreightLaneDto lane)
+    {
+        _editLane = lane;
+        _editLaneRoute = $"{lane.OriginCity} → {lane.DestinationCity}";
+        _editLaneMinimum = lane.MinimumCharge / 100m;
+        _editLaneTransit = lane.TransitDays;
+        _laneEditOpen = true;
+    }
+
+    private async Task SaveLaneEditAsync()
+    {
+        if (_editLane is not { } lane || _selected is not { } tariff) return;
+
+        _busy = true;
+        try
+        {
+            // Kimlik veriliyor: uç kimlikle güncelliyor, kimliksiz yeni satır açıyordu.
+            // Şehir, esas ve mod geri gönderiliyor — gönderilmezse güzergâhın kendisi bozulurdu.
+            var ok = await FreightApi.UpsertLaneAsync(
+                tariff.Id, lane.Id, lane.OriginCity, lane.DestinationCity, lane.Basis, lane.Mode,
+                ToKurus(_editLaneMinimum), _editLaneTransit, lane.Notes);
+
+            if (!ok) { Snackbar.Add("Güzergâh güncellenemedi.", Severity.Error); return; }
+
+            Snackbar.Add("Güzergâh güncellendi.", Severity.Success);
+            _laneEditOpen = false;
+            await SelectTariffAsync(tariff);
+        }
+        finally { _busy = false; }
+    }
+
+    private void OpenBracketEdit(FreightLaneDto lane, FreightBracketDto bracket)
+    {
+        _editBracketLaneId = lane.Id;
+        _editBracketId = bracket.Id;
+        _editBracketMin = bracket.MinQuantity;
+        _editBracketMax = bracket.MaxQuantity;
+        _editBracketUnit = bracket.UnitPrice / 100m;
+        _editBracketFlat = (bracket.FlatPrice ?? 0) / 100m;
+        _bracketEditOpen = true;
+    }
+
+    private async Task SaveBracketEditAsync()
+    {
+        if (_selected is not { } tariff) return;
+
+        _busy = true;
+        try
+        {
+            var ok = await FreightApi.UpsertBracketAsync(
+                _editBracketLaneId, _editBracketId, _editBracketMin, _editBracketMax,
+                ToKurus(_editBracketUnit), _editBracketFlat > 0 ? ToKurus(_editBracketFlat) : null);
+
+            if (!ok) { Snackbar.Add("Kademe güncellenemedi.", Severity.Error); return; }
+
+            Snackbar.Add("Kademe güncellendi.", Severity.Success);
+            _bracketEditOpen = false;
+            await SelectTariffAsync(tariff);
+        }
+        finally { _busy = false; }
+    }
+}

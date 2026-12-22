@@ -1,0 +1,66 @@
+@*
+    Yükleme göstergesi — belirsiz çubuk yerine içeriğin şeklini taklit eden iskelet.
+
+    Neden: 50 sayfa yüklenirken tek satırlık bir ilerleme çubuğu gösteriyordu. Çubuk
+    kaybolup tablo geldiğinde sayfa boyu birden değişiyor, göz odağı kayıyor ve altta
+    duran düğmeler yerinden oynuyordu. İskelet gelecek içeriğin yerini şimdiden tuttuğu
+    için bu sıçrama olmuyor.
+
+    Hareket bilinçli olarak MudBlazor'ın kendi dalga animasyonuna bırakılıyor; işletim
+    sisteminde "hareketi azalt" seçiliyse app.css onu durduruyor.
+*@
+
+@switch (Variant)
+{
+    case LoaderVariant.Table:
+        <MudPaper Outlined="true" Elevation="0" Class="pa-0 rounded-lg" aria-busy="true" aria-live="polite">
+            @* Başlık satırı: gerçek tabloda da bir başlık var, iskelet onu da saymalı. *@
+            <div class="pa-3" style="border-bottom:1px solid var(--mud-palette-table-lines)">
+                <MudSkeleton Width="180px" Height="20px" />
+            </div>
+            @for (var i = 0; i < Rows; i++)
+            {
+                <div class="px-3 py-2 d-flex align-center" style="gap:16px">
+                    <MudSkeleton Width="28px" Height="28px" SkeletonType="SkeletonType.Circle" />
+                    <MudSkeleton Width="100%" Height="16px" Class="flex-grow-1" />
+                    <MudSkeleton Width="72px" Height="16px" />
+                </div>
+            }
+        </MudPaper>
+        break;
+
+    case LoaderVariant.Cards:
+        <MudGrid>
+            @for (var i = 0; i < Rows; i++)
+            {
+                <MudItem xs="12" sm="6" md="4" lg="3">
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-4 rounded-lg" aria-busy="true">
+                        <MudSkeleton Width="40%" Height="28px" />
+                        <MudSkeleton Width="70%" Height="14px" Class="mt-2" />
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+        break;
+
+    default:
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 rounded-lg" aria-busy="true">
+            @for (var i = 0; i < Rows; i++)
+            {
+                <MudSkeleton Width="@(i == 0 ? "45%" : "100%")" Height="@(i == 0 ? "24px" : "16px")"
+                             Class="@(i == 0 ? "" : "mt-3")" />
+            }
+        </MudPaper>
+        break;
+}
+
+@code {
+    /// <summary>Gelecek içeriğin şekli.</summary>
+    [Parameter] public LoaderVariant Variant { get; set; } = LoaderVariant.Table;
+
+    /// <summary>
+    /// Kaç satır/kart taklit edilecek. Gerçek sayıyı bilmiyoruz; amaç sayfanın yüksekliğini
+    /// makul bir aralıkta tutmak, birebir eşleşmek değil.
+    /// </summary>
+    [Parameter] public int Rows { get; set; } = 5;
+}

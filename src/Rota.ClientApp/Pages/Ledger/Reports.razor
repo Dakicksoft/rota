@@ -1,0 +1,188 @@
+@page "/ledger/reports"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject LedgerReportService ReportService
+@inject ISnackbar Snackbar
+
+<PageTitle>Mali Raporlar</PageTitle>
+
+<PageShell Title="Mali Raporlar" Description="Mizan, bilanço, gelir tablosu ve alacak yaşlandırma">
+    <ChildContent>
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudGrid Class="mb-4">
+            <MudItem xs="12" md="3"><MudPaper Outlined="true" Elevation="0" Class="pa-3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Toplam Gelir</MudText>
+                <MudText Typo="Typo.h6">@Tl(_income?.TotalRevenue ?? 0)</MudText>
+            </MudPaper></MudItem>
+            <MudItem xs="12" md="3"><MudPaper Outlined="true" Elevation="0" Class="pa-3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Toplam Gider</MudText>
+                <MudText Typo="Typo.h6">@Tl(_income?.TotalExpense ?? 0)</MudText>
+            </MudPaper></MudItem>
+            <MudItem xs="12" md="3"><MudPaper Outlined="true" Elevation="0" Class="pa-3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Net Kâr</MudText>
+                <MudText Typo="Typo.h6" Color="@((_income?.NetIncome ?? 0) >= 0 ? Color.Success : Color.Error)">
+                    @Tl(_income?.NetIncome ?? 0)
+                </MudText>
+            </MudPaper></MudItem>
+            <MudItem xs="12" md="3"><MudPaper Outlined="true" Elevation="0" Class="pa-3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Tahsil Edilecek</MudText>
+                <MudText Typo="Typo.h6">@Tl(_arAging?.TotalOutstanding ?? 0)</MudText>
+            </MudPaper></MudItem>
+        </MudGrid>
+
+        <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+            <MudTabPanel Text="Mizan">
+                @if (_trial is { } trial)
+                {
+                    <MudAlert Severity="@(trial.IsBalanced ? Severity.Success : Severity.Error)" Dense="true" Class="mb-3">
+                        @(trial.IsBalanced
+                            ? $"Mizan dengede — borç {Tl(trial.TotalDebit)} = alacak {Tl(trial.TotalCredit)}"
+                            : $"DENGESİZ! borç {Tl(trial.TotalDebit)} ≠ alacak {Tl(trial.TotalCredit)}")
+                    </MudAlert>
+
+                    <MudTable Breakpoint="Breakpoint.Md" Items="trial.Rows" Dense="true" Hover="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Kod</MudTh><MudTh>Hesap</MudTh>
+                            <MudTh Style="text-align:right">Borç</MudTh>
+                            <MudTh Style="text-align:right">Alacak</MudTh>
+                            <MudTh Style="text-align:right">Bakiye</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd><code>@context.Code</code></MudTd>
+                            <MudTd>@context.Name</MudTd>
+                            <MudTd Style="text-align:right">@Tl(context.Debit)</MudTd>
+                            <MudTd Style="text-align:right">@Tl(context.Credit)</MudTd>
+                            <MudTd Style="text-align:right">@Tl(context.Balance)</MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent><MudText Typo="Typo.body2">Henüz kayıt yok.</MudText></NoRecordsContent>
+                    </MudTable>
+                }
+            </MudTabPanel>
+
+            <MudTabPanel Text="Bilanço">
+                @if (_balance is { } sheet)
+                {
+                    <MudAlert Severity="@(sheet.IsBalanced ? Severity.Success : Severity.Warning)" Dense="true" Class="mb-3">
+                        Aktif @Tl(sheet.TotalAssets) = Pasif @Tl(sheet.TotalLiabilities)
+                        + Özkaynak @Tl(sheet.TotalEquity) + Dönem kârı @Tl(sheet.NetIncome)
+                    </MudAlert>
+
+                    <MudGrid>
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Aktif</MudText>
+                            @foreach (var line in sheet.Assets)
+                            {
+                                <MudStack Row Justify="Justify.SpaceBetween" Class="py-1">
+                                    <MudText Typo="Typo.body2">@line.Code — @line.Name</MudText>
+                                    <MudText Typo="Typo.body2">@Tl(line.Balance)</MudText>
+                                </MudStack>
+                            }
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.subtitle2" Class="mb-2">Pasif + Özkaynak</MudText>
+                            @foreach (var line in sheet.Liabilities.Concat(sheet.Equity))
+                            {
+                                <MudStack Row Justify="Justify.SpaceBetween" Class="py-1">
+                                    <MudText Typo="Typo.body2">@line.Code — @line.Name</MudText>
+                                    <MudText Typo="Typo.body2">@Tl(line.Balance)</MudText>
+                                </MudStack>
+                            }
+                        </MudItem>
+                    </MudGrid>
+                }
+            </MudTabPanel>
+
+            <MudTabPanel Text="Gelir Tablosu">
+                @if (_income is { } income)
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">Gelirler</MudText>
+                    @foreach (var line in income.Revenues)
+                    {
+                        <MudStack Row Justify="Justify.SpaceBetween" Class="py-1">
+                            <MudText Typo="Typo.body2">@line.Code — @line.Name</MudText>
+                            <MudText Typo="Typo.body2">@Tl(line.Amount)</MudText>
+                        </MudStack>
+                    }
+
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">Giderler</MudText>
+                    @foreach (var line in income.Expenses)
+                    {
+                        <MudStack Row Justify="Justify.SpaceBetween" Class="py-1">
+                            <MudText Typo="Typo.body2">@line.Code — @line.Name</MudText>
+                            <MudText Typo="Typo.body2">@Tl(line.Amount)</MudText>
+                        </MudStack>
+                    }
+
+                    <MudDivider Class="my-3" />
+                    <MudStack Row Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.subtitle1"><b>Net Kâr / Zarar</b></MudText>
+                        <MudText Typo="Typo.subtitle1"
+                                 Color="@(income.NetIncome >= 0 ? Color.Success : Color.Error)">
+                            <b>@Tl(income.NetIncome)</b>
+                        </MudText>
+                    </MudStack>
+                }
+            </MudTabPanel>
+
+            <MudTabPanel Text="Alacak Yaşlandırma">
+                @if (_arAging is { } aging)
+                {
+                    <MudTable Breakpoint="Breakpoint.Md" Items="aging.Buckets" Dense="true" Elevation="0">
+                        <HeaderContent>
+                            <MudTh>Yaş aralığı</MudTh>
+                            <MudTh Style="text-align:right">Fatura</MudTh>
+                            <MudTh Style="text-align:right">Tutar</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.Label</MudTd>
+                            <MudTd Style="text-align:right">@context.InvoiceCount</MudTd>
+                            <MudTd Style="text-align:right">@Tl(context.Amount)</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                    <MudText Typo="Typo.body2" Class="mt-3">
+                        Toplam: <b>@Tl(aging.TotalOutstanding)</b> (@aging.TotalInvoices fatura)
+                    </MudText>
+                }
+            </MudTabPanel>
+        </MudTabs>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private TrialBalanceResult? _trial;
+    private BalanceSheetResult? _balance;
+    private IncomeStatementResult? _income;
+    private ArAgingResult? _arAging;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // Dört rapor birbirinden bağımsız — paralel çekilir.
+            var trial = ReportService.GetTrialBalanceAsync();
+            var balance = ReportService.GetBalanceSheetAsync();
+            var income = ReportService.GetIncomeStatementAsync();
+            var aging = ReportService.GetArAgingAsync();
+
+            await Task.WhenAll(trial, balance, income, aging);
+
+            _trial = trial.Result;
+            _balance = balance.Result;
+            _income = income.Result;
+            _arAging = aging.Result;
+        }
+        catch { Snackbar.Add("Raporlar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private static string Tl(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

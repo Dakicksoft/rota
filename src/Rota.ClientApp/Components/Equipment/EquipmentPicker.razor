@@ -1,0 +1,109 @@
+@* Ekipman ve soğuk zincir seçici. Hem araç (sunulan) hem yük (istenen) tarafında kullanılır. *@
+
+<MudGrid>
+    <MudItem xs="12" sm="@(ShowTemperature ? 4 : 12)">
+        <MudSelect T="string" Value="@Equipment" ValueChanged="OnEquipmentChanged"
+                   Label="@(ForVehicle ? "Ekipman" : "Gerekli ekipman")" Dense="true" Clearable="true">
+            @foreach (var (value, label) in Equipments)
+            {
+                <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+
+    @if (ShowTemperature)
+    {
+        @if (!ForVehicle)
+        {
+            <MudItem xs="12" sm="4">
+                <MudSelect T="string" Value="@Regime" ValueChanged="OnRegimeChanged"
+                           Label="Soğuk zincir" Dense="true">
+                    @foreach (var (value, label) in Regimes)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        }
+
+        <MudItem xs="6" sm="@(ForVehicle ? 4 : 2)">
+            <MudNumericField T="decimal?" Value="@MinTemperatureC" ValueChanged="OnMinChanged"
+                             Label="En düşük °C" Format="N1" Disabled="@(!TemperatureEnabled)" />
+        </MudItem>
+        <MudItem xs="6" sm="@(ForVehicle ? 4 : 2)">
+            <MudNumericField T="decimal?" Value="@MaxTemperatureC" ValueChanged="OnMaxChanged"
+                             Label="En yüksek °C" Format="N1" Disabled="@(!TemperatureEnabled)" />
+        </MudItem>
+    }
+</MudGrid>
+
+@if (ShowTemperature && !ForVehicle && Regime != "Ambient")
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+        Boş bırakılırsa rejimin varsayılan aralığı uygulanır.
+    </MudText>
+}
+
+@code {
+    public static readonly (string Value, string Label)[] Equipments =
+    [
+        ("Curtainsider", "Tenteli"), ("DryBox", "Kapalı kasa"), ("Reefer", "Frigorifik"),
+        ("Flatbed", "Açık platform"), ("Lowbed", "Lowbed / havuzlu"), ("Tipper", "Damperli"),
+        ("Silo", "Silobas"), ("Tanker", "Tanker"), ("ContainerChassis", "Konteyner şasi"),
+        ("PowerOnly", "Yalnızca çekici"),
+    ];
+
+    public static readonly (string Value, string Label)[] Regimes =
+    [
+        ("Ambient", "Sıcaklık kontrolü yok"), ("Cool", "Serin (+15 / +25 °C)"),
+        ("Chilled", "Soğuk (+2 / +8 °C)"), ("Frozen", "Dondurulmuş (−18 °C)"),
+        ("DeepFrozen", "Derin dondurulmuş (−25 °C)"),
+    ];
+
+    /// <summary>Araç tarafında ekipman "sunulan", yük tarafında "istenen"dir.</summary>
+    [Parameter] public bool ForVehicle { get; set; }
+    [Parameter] public bool ShowTemperature { get; set; } = true;
+
+    [Parameter] public string? Equipment { get; set; }
+    [Parameter] public EventCallback<string?> EquipmentChanged { get; set; }
+
+    [Parameter] public string Regime { get; set; } = "Ambient";
+    [Parameter] public EventCallback<string> RegimeChanged { get; set; }
+
+    [Parameter] public decimal? MinTemperatureC { get; set; }
+    [Parameter] public EventCallback<decimal?> MinTemperatureCChanged { get; set; }
+
+    [Parameter] public decimal? MaxTemperatureC { get; set; }
+    [Parameter] public EventCallback<decimal?> MaxTemperatureCChanged { get; set; }
+
+    /// <summary>
+    /// Sıcaklık alanları yalnızca anlamlıysa açılır: araçta frigo seçiliyse, yükte
+    /// soğuk zincir rejimi seçiliyse.
+    /// </summary>
+    private bool TemperatureEnabled =>
+        ForVehicle ? Equipment == "Reefer" : Regime != "Ambient";
+
+    private async Task OnEquipmentChanged(string? value)
+    {
+        Equipment = value;
+        await EquipmentChanged.InvokeAsync(value);
+    }
+
+    private async Task OnRegimeChanged(string value)
+    {
+        Regime = value;
+        await RegimeChanged.InvokeAsync(value);
+    }
+
+    private async Task OnMinChanged(decimal? value)
+    {
+        MinTemperatureC = value;
+        await MinTemperatureCChanged.InvokeAsync(value);
+    }
+
+    private async Task OnMaxChanged(decimal? value)
+    {
+        MaxTemperatureC = value;
+        await MaxTemperatureCChanged.InvokeAsync(value);
+    }
+}

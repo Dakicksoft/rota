@@ -1,0 +1,182 @@
+@page "/orders/{OrderId:guid}/scans"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ParcelScanService ScanApi
+@inject ISnackbar Snackbar
+
+<PageTitle>Koli Okutma</PageTitle>
+
+<PageShell Title="Koli Okutma" Description="Okuyucudan gelen barkod doğrudan bu kutuya düşer. Hatalı okutmalar da kaydedilir — yanlış kutunun araca girdiğini gösteren tek iz odur." Width="PageWidth.Narrow">
+    <ChildContent>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+        <MudGrid>
+            <MudItem xs="12" md="4">
+                <MudSelect T="string" @bind-Value="_scanType" Label="Aşama"
+                           Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var (value, label) in ScanTypes)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="8">
+                <MudTextField T="string" @bind-Value="_barcode" Label="Barkod" AutoFocus="true"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.QrCodeScanner"
+                              OnAdornmentClick="ScanAsync" OnKeyUp="OnKeyUp"
+                              HelperText="Okuyucu satır sonu gönderir; elle girişte Enter'a basın" />
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @if (_last is { } last)
+    {
+        <MudAlert Severity="@ResultSeverity(last.Result)" Class="mb-4">
+            <MudText Typo="Typo.subtitle1">@last.ResultLabel</MudText>
+            <MudText Typo="Typo.body2">@last.Message</MudText>
+            <MudText Typo="Typo.caption" Class="d-block mt-1">
+                @last.ScannedCount / @last.ExpectedCount koli okutuldu
+            </MudText>
+        </MudAlert>
+    }
+
+    @if (_reconciliation is { } reconciliation)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudText Typo="Typo.subtitle2">Mutabakat</MudText>
+                <MudChip T="string" Size="Size.Small"
+                         Color="@(reconciliation.IsComplete ? Color.Success : Color.Warning)">
+                    @(reconciliation.IsComplete ? "Tam" : "Eksik var")
+                </MudChip>
+            </MudStack>
+
+            <MudProgressLinear Class="my-2"
+                               Color="@(reconciliation.IsComplete ? Color.Success : Color.Warning)"
+                               Value="@Percent(reconciliation)" />
+
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                @reconciliation.ScannedCount / @reconciliation.ExpectedCount koli
+            </MudText>
+
+            @if (reconciliation.MissingParcels.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-2">
+                    Okutulmayan: @string.Join(", ", reconciliation.MissingParcels)
+                </MudText>
+            }
+
+            @if (reconciliation.ExtraBarcodes.Count > 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Error" Class="mt-1">
+                    Siparişe ait olmayan barkod: @string.Join(", ", reconciliation.ExtraBarcodes)
+                </MudText>
+            }
+        </MudPaper>
+    }
+
+    <MudText Typo="Typo.subtitle1" Class="mb-2">Okutma geçmişi</MudText>
+
+    @if (_scans.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">Bu siparişte henüz okutma yok.</MudAlert>
+    }
+    else
+    {
+        <MudTable Breakpoint="Breakpoint.Md" Items="_scans" Dense="true" Hover="true" Elevation="0" Outlined="true">
+            <HeaderContent>
+                <MudTh>Zaman</MudTh><MudTh>Aşama</MudTh><MudTh>Barkod</MudTh>
+                <MudTh>Koli</MudTh><MudTh>Sonuç</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Zaman">@context.ScannedAt.ToLocalTime().ToString("dd.MM HH:mm:ss")</MudTd>
+                <MudTd DataLabel="Aşama">@context.ScanTypeLabel</MudTd>
+                <MudTd DataLabel="Barkod">
+                    <span class="app-mono">@context.Barcode</span>
+                </MudTd>
+                <MudTd DataLabel="Koli">@(context.ParcelName ?? "—")</MudTd>
+                <MudTd DataLabel="Sonuç">
+                    <MudChip T="string" Size="Size.Small" Color="@ResultColor(context.Result)">
+                        @context.ResultLabel
+                    </MudChip>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    [Parameter] public Guid OrderId { get; set; }
+
+    private static readonly (string Value, string Label)[] ScanTypes =
+    [
+        ("Load", "Yükleme"), ("Unload", "Boşaltma"), ("Delivery", "Teslim"), ("Return", "İade"),
+    ];
+
+    private List<ParcelScanDto> _scans = new();
+    private ScanResultDto? _last;
+    private ScanReconciliationDto? _reconciliation;
+
+    private string _scanType = "Delivery";
+    private string _barcode = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _scans = await ScanApi.GetScansAsync(OrderId) ?? new();
+            _reconciliation = await ScanApi.GetReconciliationAsync(OrderId, null, _scanType);
+        }
+        catch { Snackbar.Add("Okutma geçmişi yüklenemedi.", Severity.Error); }
+    }
+
+    private async Task OnKeyUp(KeyboardEventArgs args)
+    {
+        // El tipi okuyucular etiketi yazıp satır sonu gönderir; ayrı bir düğmeye
+        // basmak sahada iş yavaşlatır.
+        if (args.Key == "Enter") await ScanAsync();
+    }
+
+    private async Task ScanAsync()
+    {
+        var barcode = _barcode?.Trim() ?? "";
+        if (barcode.Length == 0) return;
+
+        try
+        {
+            _last = await ScanApi.ScanAsync(OrderId, barcode, _scanType);
+
+            if (_last is null) { Snackbar.Add("Sipariş bulunamadı.", Severity.Error); return; }
+
+            // Kutu hemen boşalır ki sürücü art arda okutabilsin.
+            _barcode = "";
+            await LoadAsync();
+        }
+        catch { Snackbar.Add("Okutma kaydedilemedi.", Severity.Error); }
+    }
+
+    private static double Percent(ScanReconciliationDto reconciliation) =>
+        reconciliation.ExpectedCount == 0
+            ? 100
+            : Math.Min(100, reconciliation.ScannedCount * 100.0 / reconciliation.ExpectedCount);
+
+    private static Severity ResultSeverity(string result) => result switch
+    {
+        "Matched" => Severity.Success,
+        "Duplicate" => Severity.Info,
+        "WrongStop" => Severity.Warning,
+        _ => Severity.Error,
+    };
+
+    private static Color ResultColor(string result) => result switch
+    {
+        "Matched" => Color.Success,
+        "Duplicate" => Color.Info,
+        "WrongStop" => Color.Warning,
+        _ => Color.Error,
+    };
+}

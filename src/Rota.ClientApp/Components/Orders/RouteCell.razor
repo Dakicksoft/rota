@@ -1,0 +1,37 @@
+@using Rota.ClientApp.Services.FleetOps
+
+@*
+    Güzergâh hücresi: "Nereden → Nereye".
+
+    Adres adı üstte, il altta. İl çoğu zaman tek başına yeterli ("İstanbul → Ankara") ama
+    aynı ildeki iki depo arasındaki taşımada asıl ayırt edici olan adres adı.
+*@
+
+@if (Order.PickupName is null && Order.DropoffName is null)
+{
+    <span class="app-cell-muted">—</span>
+}
+else
+{
+    <span class="app-route">
+        <span class="app-route-end">
+            <span class="app-cell-primary">@(Order.PickupName ?? "—")</span>
+            @if (Order.PickupCity is { } from)
+            {
+                <span class="app-cell-secondary">@from</span>
+            }
+        </span>
+        <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Class="app-route-arrow" />
+        <span class="app-route-end">
+            <span class="app-cell-primary">@(Order.DropoffName ?? "—")</span>
+            @if (Order.DropoffCity is { } to)
+            {
+                <span class="app-cell-secondary">@to</span>
+            }
+        </span>
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public OrderDto Order { get; set; } = default!;
+}

@@ -1,0 +1,151 @@
+@page "/orders/board"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject OrderService OrderService
+@inject DriverService DriverService
+@inject ISnackbar Snackbar
+
+<PageTitle>Sipariş Panosu</PageTitle>
+
+@*
+    Sipariş panosu.
+
+    Kartlar eskiden yalnızca iç kimliği (order_x7k2…) ve tipi gösteriyordu; hangi siparişin
+    kime ve nereye gittiğini görmek için kartı açmak gerekiyordu. Şimdi kartta takip
+    numarası, müşteri, güzergâh ve sürücü var.
+
+    İptal sütunu varsayılan olarak kapalı: oraya bakılmıyor ama sürükleyip bırakmak için
+    hedef olarak duruyor. Başlığa tıklanınca açılıyor.
+*@
+<PageShell Title="Sipariş Panosu" Description="Kartı sonraki sütuna sürükleyerek siparişi bir adım ilerletin. Adım atlanamaz." Width="PageWidth.Wide">
+    <Actions>
+        <MudTooltip Text="Yenile">
+            <MudIconButton Icon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync" Disabled="_loading" aria-label="Yenile" />
+        </MudTooltip>
+    </Actions>
+    <ChildContent>
+
+    @if (_loading && _orders.Count == 0)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else
+    {
+        <MudDropContainer T="OrderDto" Items="_orders" @ref="_container"
+                          ItemsSelector="@((item, zone) => item.Status == zone && (zone != "canceled" || _showCanceled))"
+                          ItemDropped="OnDropAsync" Class="app-board">
+            <ChildContent>
+                @foreach (var col in Columns)
+                {
+                    var collapsed = col == "canceled" && !_showCanceled;
+                    <section class="@($"app-board-col {(collapsed ? "is-collapsed" : "")}")" aria-label="@ColumnLabel(col)">
+                        @if (col == "canceled")
+                        {
+                            <button type="button" class="app-board-head app-board-toggle"
+                                    aria-expanded="@(_showCanceled ? "true" : "false")"
+                                    @onclick="() => _showCanceled = !_showCanceled">
+                                <span class="app-kpi-dot" style="--dot:@ColorVar(col)"></span>
+                                <span class="app-board-title">@ColumnLabel(col)</span>
+                                <span class="app-board-count">@_orders.Count(o => o.Status == col)</span>
+                            </button>
+                        }
+                        else
+                        {
+                            <header class="app-board-head">
+                                <span class="app-kpi-dot" style="--dot:@ColorVar(col)"></span>
+                                <span class="app-board-title">@ColumnLabel(col)</span>
+                                <span class="app-board-count">@_orders.Count(o => o.Status == col)</span>
+                            </header>
+                        }
+                        <MudDropZone T="OrderDto" Identifier="@col" Class="app-board-zone" />
+                    </section>
+                }
+            </ChildContent>
+            <ItemRenderer>
+                <article class="app-board-card">
+                    <div class="app-board-card-top">
+                        <a href="@($"/orders/{context.Id}")" class="app-mono app-board-card-no">@(context.TrackingCode ?? context.PublicId)</a>
+                        <span class="app-board-card-type">@context.TypeLabel</span>
+                    </div>
+                    <div class="app-board-card-customer">
+                        @(context.CustomerName ?? (context.Type == "storefront" && context.CustomerId is null ? "Misafir alışveriş" : "Müşterisiz"))
+                    </div>
+                    @if (context.PickupCity is not null || context.DropoffCity is not null)
+                    {
+                        <div class="app-board-card-route">
+                            @(context.PickupName ?? "—") <span aria-hidden="true">→</span> @(context.DropoffName ?? "—")
+                        </div>
+                    }
+                    <div class="app-board-card-meta">
+                        <MudIcon Icon="@Icons.Material.Outlined.Person" Size="Size.Small" />
+                        @(context.DriverAssignedId is null ? "Atanmadı" : (_driverNames.GetValueOrDefault(context.DriverAssignedId.Value) ?? "Atandı"))
+                    </div>
+                </article>
+            </ItemRenderer>
+        </MudDropContainer>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly string[] Columns = { "created", "dispatched", "started", "completed", "canceled" };
+
+    private MudDropContainer<OrderDto>? _container;
+    private List<OrderDto> _orders = new();
+    private bool _loading = true;
+    private bool _showCanceled;
+    private Dictionary<Guid, string> _driverNames = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _orders = (await OrderService.GetOrdersAsync(pageSize: 200))?.Items ?? new();
+
+            // Sürücü adı yüklenemezse kart "Atandı" der; pano yine çalışır.
+            try
+            {
+                var drivers = await DriverService.GetDriversAsync(pageSize: 200);
+                _driverNames = (drivers?.Items ?? []).ToDictionary(d => d.Id, d => d.Name);
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+            {
+                _driverNames = [];
+            }
+        }
+        catch { Snackbar.Add("Siparişler yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+        _container?.Refresh();
+    }
+
+    private async Task OnDropAsync(MudItemDropInfo<OrderDto> info)
+    {
+        var order = info.Item;
+        var target = info.DropzoneIdentifier;
+        if (order is null || order.Status == target)
+            return;
+
+        var ok = await OrderService.UpdateActivityAsync(order.Id, target);
+        Snackbar.Add(ok ? $"{order.TrackingCode ?? order.PublicId} → {ColumnLabel(target)}" : "Bu geçişe akış izin vermiyor.",
+            ok ? Severity.Success : Severity.Warning);
+
+        // Gerçek durumu yansıtmak için yeniden yükle (başarısızsa kart eski sütununa döner).
+        await LoadAsync();
+    }
+
+    private static string ColumnLabel(string s) => s switch
+    {
+        "created" => "Oluşturuldu",
+        "dispatched" => "Sevk edildi",
+        "started" => "Yolda",
+        "completed" => "Teslim edildi",
+        "canceled" => "İptal",
+        _ => s,
+    };
+
+    private static string ColorVar(string status) => OrderStatusColors.CssVar(status);
+}

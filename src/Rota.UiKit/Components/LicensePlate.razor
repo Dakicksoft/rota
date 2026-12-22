@@ -1,0 +1,43 @@
+@*
+    Araç plakası.
+
+    Plaka listede düz metin olarak diğer sütunlarla karışıyordu. Burada gerçek Türk
+    plakasının biçimini izliyor: solda mavi "TR" şeridi, beyaz zemin, siyah mono yazı.
+    Göz plakayı tablo içinde aramadan buluyor.
+
+    Biçim tema bağımsız (gece modunda da beyaz zemin): plaka fiziksel bir nesne ve her
+    yerde aynı görünmesi tanınmasını kolaylaştırıyor.
+*@
+
+@if (string.IsNullOrWhiteSpace(Value))
+{
+    <span class="app-cell-muted">@Empty</span>
+}
+else
+{
+    <span class="app-plate" title="@Value">
+        <span class="app-plate-country" aria-hidden="true">TR</span>
+        <span class="app-plate-number">@Format(Value)</span>
+    </span>
+}
+
+@code {
+    /// <summary>Plaka metni; boşluklu ya da boşluksuz gelebilir.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Plaka yoksa gösterilecek metin.</summary>
+    [Parameter] public string Empty { get; set; } = "—";
+
+    /// <summary>
+    /// "34ABC123" biçimini "34 ABC 123" yapar: il kodu, harf grubu, sayı grubu.
+    /// Zaten boşluklu ya da tanınmayan biçimdeki plaka olduğu gibi (büyük harfle) bırakılır.
+    /// </summary>
+    public static string Format(string value)
+    {
+        var plate = value.Trim().ToUpperInvariant();
+        if (plate.Contains(' ')) return plate;
+
+        var m = System.Text.RegularExpressions.Regex.Match(plate, @"^(\d{2})([A-ZÇĞİÖŞÜ]{1,3})(\d{2,4})$");
+        return m.Success ? $"{m.Groups[1].Value} {m.Groups[2].Value} {m.Groups[3].Value}" : plate;
+    }
+}

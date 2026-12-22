@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Koyu zemin sürümü: giriş ekranı ve koyu tema için. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="96" height="96" fill="none">
+  <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+        fill="none" stroke="#F59E0B" stroke-width="3.6" stroke-linecap="round"/>
+  <circle cx="34" cy="14" r="4.4" fill="#EAF2FB"/>
+</svg>

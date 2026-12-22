@@ -1,0 +1,57 @@
+@*
+    Konsol sayfalarının tek kabuğu: genişlik, üst boşluk, sekme başlığı ve sayfa başlığı.
+
+    Neden: 82 sayfanın 65'i kendi MudContainer'ını açıyordu ve ApplicationLayout zaten
+    bir kapsayıcı ile sarıyordu. Yatay boşluk iki kez uygulanıyor, üstelik sayfalar
+    kendi genişliklerini seçtiği için (60 sayfa Large, 3 sayfa ExtraLarge) içerik
+    genişliği ekrandan ekrana zıplıyordu. Üst boşluk da öyle: dış katman padding
+    verirken 64 sayfa ayrıca mt-6 yazmıştı.
+
+    Genişlik kararı sayfada kalıyor — canlı harita ve yük planlama gerçekten geniş
+    olmalı — ama tek bir yerden, adlandırılmış bir seçenekle veriliyor.
+*@
+
+<MudContainer MaxWidth="@MaxWidthValue" Class="@($"pt-2 pb-10 {Class}")">
+    @if (!string.IsNullOrWhiteSpace(Title))
+    {
+        <PageHeader Title="@Title" Description="@Description" Icon="@Icon"
+                    Badge="@Badge" Actions="@Actions" DescriptionContent="@DescriptionContent"
+                    Class="mb-6" />
+    }
+
+    @ChildContent
+</MudContainer>
+
+@code {
+    /// <summary>Sayfa başlığı. Boş bırakılırsa başlık bloğu hiç çizilmez.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    /// <summary>Başlığın altındaki tek cümlelik açıklama.</summary>
+    [Parameter] public string? Description { get; set; }
+
+    [Parameter] public RenderFragment? DescriptionContent { get; set; }
+
+    [Parameter] public string? Icon { get; set; }
+
+    [Parameter] public RenderFragment? Badge { get; set; }
+
+    /// <summary>Başlığın sağındaki eylemler — sayfanın birincil düğmesi buraya.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>
+    /// İçerik genişliği. Varsayılan <see cref="PageWidth.Standard"/>; harita, plan ve
+    /// pano gibi geniş çalışma alanları <see cref="PageWidth.Wide"/> seçer.
+    /// </summary>
+    [Parameter] public PageWidth Width { get; set; } = PageWidth.Standard;
+
+    private MaxWidth MaxWidthValue => Width switch
+    {
+        PageWidth.Narrow => MaxWidth.Medium,
+        PageWidth.Wide => MaxWidth.ExtraLarge,
+        _ => MaxWidth.Large,
+    };
+}

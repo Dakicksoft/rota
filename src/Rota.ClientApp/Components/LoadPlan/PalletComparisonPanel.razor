@@ -1,0 +1,48 @@
+@using Rota.ClientApp.Services.FleetOps
+@* "Hangi palete dizelim?" — aynı yükün seçili araçta bütün palet tipleriyle sonucu. *@
+<MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+    <MudStack Row AlignItems="AlignItems.Center" Class="mb-1">
+        <MudText Typo="Typo.subtitle2" Style="flex:1">Palet karşılaştırması</MudText>
+        <MudIconButton aria-label="Kapat" Size="Size.Small" Icon="@Icons.Material.Filled.Close" OnClick="OnClose" />
+    </MudStack>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+        En iyi üç tip ayrıntılı, diğerleri (≈) hızlı aramayla denendi. Sıralama: geride kalan, paletsiz kalan,
+        sonra yük metresi ve palet başına 0,1 m elleçleme payı.
+    </MudText>
+    <MudSimpleTable Dense="true">
+        <thead>
+            <tr><th>Palet</th><th>Adet</th><th>Doluluk</th><th>Yük metresi</th><th>Brüt</th><th>Paletsiz koli</th><th>Geride kalan</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Rows)
+            {
+                <tr>
+                    <td>
+                        @(row.IsEstimate ? "≈ " : "")@row.Name
+                        @if (row.Recommended)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success">Önerilen</MudChip>
+                        }
+                    </td>
+                    <td>@row.PalletCount</td>
+                    <td>%@row.AverageFillPercent.ToString("0")</td>
+                    <td>@row.LoadingMetres.ToString("0.00")</td>
+                    <td>@row.TotalWeightKg.ToString("N0") kg</td>
+                    <td>@(row.LooseCount == 0 ? "—" : row.LooseCount)</td>
+                    <td>@(row.LeftBehindCount == 0 ? "—" : row.LeftBehindCount)</td>
+                    <td style="text-align:right">
+                        <MudButton Size="Size.Small" Disabled="@(row.Code == SelectedCode)"
+                                   OnClick="@(() => OnSelect.InvokeAsync(row.Code))">@(row.Code == SelectedCode ? "Seçili" : "Seç")</MudButton>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+</MudPaper>
+
+@code {
+    [Parameter] public IReadOnlyList<PalletFitDto> Rows { get; set; } = [];
+    [Parameter] public string? SelectedCode { get; set; }
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

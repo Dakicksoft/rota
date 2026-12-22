@@ -1,0 +1,170 @@
+@inherits LayoutComponentBase
+@inject StoreOptions Store
+@inject CatalogService Catalog
+@inject NavigationManager Navigation
+@inject StoreAuthStateProvider Auth
+
+@*
+    Vitrin yerleşimi. Tek bir iş var: ürün bulup sepete atmak. Üst barda mağaza adı,
+    arama ve sepet; başka hiçbir şey yok.
+*@
+<MudLayout>
+    <MudAppBar Elevation="0" Fixed="false">
+        <MudIcon Icon="@Icons.Material.Filled.Storefront" Class="mr-2" />
+        @if (HasStore)
+        {
+            <MudLink Href="@Store.Url()" Underline="Underline.None" Color="Color.Inherit">
+                <MudText Typo="Typo.h6">@Store.StoreName</MudText>
+            </MudLink>
+        }
+        else
+        {
+            <MudText Typo="Typo.h6">Rota Mağaza</MudText>
+        }
+
+        <MudSpacer />
+
+        @* Mağaza çözülemediğinde sepet ve hesap gizleniyor: hangi mağazanın sepeti
+           olduğu belli değilken bu düğmeler tıklandığında hiçbir şey yapamıyor. *@
+        @if (HasStore)
+        {
+        <MudTooltip Text="Sepetim">
+            <MudBadge Content="_cartCount" Visible="_cartCount > 0" Color="Color.Secondary" Overlap="true">
+                <MudIconButton Icon="@Icons.Material.Filled.ShoppingCart" Color="Color.Inherit"
+                               OnClick="@(() => Navigation.NavigateTo(Store.Url("cart")))"
+                               aria-label="Sepetim" />
+            </MudBadge>
+        </MudTooltip>
+
+        @* Hesap girişi katalog ve sepet için gerekmiyor; yalnızca sipariş geçmişi
+           için. O yüzden menü sepetin yanında ve ikincil. *@
+        <AuthorizeView>
+            <Authorized>
+                <MudMenu Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit"
+                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                         aria-label="Hesabım">
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Person" Disabled="true">
+                        @(context.User.Identity?.Name ?? "Hesabım")
+                    </MudMenuItem>
+                    <MudDivider />
+                    <MudMenuItem Icon="@Icons.Material.Outlined.ReceiptLong"
+                                 OnClick="@(() => Navigation.NavigateTo(Store.Url("orders")))">
+                        Siparişlerim
+                    </MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="LogoutAsync">
+                        Çıkış yap
+                    </MudMenuItem>
+                </MudMenu>
+            </Authorized>
+            <NotAuthorized>
+                <MudTooltip Text="Giriş yap">
+                    <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit"
+                                   OnClick="@(() => Navigation.NavigateTo(Store.Url("login")))"
+                                   aria-label="Giriş yap" />
+                </MudTooltip>
+            </NotAuthorized>
+        </AuthorizeView>
+        }
+    </MudAppBar>
+
+    <MudMainContent Style="padding-top:1.5rem !important">
+        @if (!Store.Online && !string.IsNullOrWhiteSpace(Store.StoreKey))
+        {
+            @* Kapalı mağazada ürün göstermek, sipariş verilemeyecek bir katalog
+               sunmak demek. *@
+            <MudContainer MaxWidth="MaxWidth.Small" Class="py-10">
+                <EmptyState Icon="@Icons.Material.Outlined.StoreMallDirectory"
+                            Title="Şu an kapalıyız"
+                            Description="Mağaza geçici olarak siparişe kapalı. Kısa süre sonra tekrar deneyin." />
+            </MudContainer>
+        }
+        else if (!HasStore)
+        {
+            @*
+                Kök adres bir varış noktası değil: burası birden çok mağazaya hizmet veren
+                ortak bir adres ve müşteri mağazaya, mağaza sahibinin verdiği bağlantıdan
+                geliyor.
+
+                Mağaza dizini bilerek YOK. Bütün mağazaları listelemek, platformun müşteri
+                listesini herkese açmak olurdu — bir firma, rakibinin burada mağazası
+                olduğunu ve bütün kataloğunu görebilirdi. Vitrinler tek tek herkese açık,
+                ama dizin hâlinde sunmak ayrı bir şey.
+
+                Onun yerine adresin nasıl görünmesi gerektiği yazılıyor: adresi eksik
+                yazmış biri kendi hatasını buradan görüp düzeltebiliyor.
+            *@
+            <MudContainer MaxWidth="MaxWidth.Small" Class="py-10">
+                <MudStack Spacing="5" AlignItems="AlignItems.Center">
+                    <MudIcon Icon="@Icons.Material.Outlined.Storefront" Color="Color.Primary"
+                             Style="font-size:3.5rem" aria-hidden="true" />
+
+                    <MudStack Spacing="2" AlignItems="AlignItems.Center">
+                        <MudText Typo="Typo.h5" Align="Align.Center">
+                            Bu adres doğrudan bir mağazaya bağlı değil
+                        </MudText>
+                        <MudText Typo="Typo.body1" Align="Align.Center" Class="mud-text-secondary">
+                            Alışveriş yapmak istediğiniz mağazanın size gönderdiği bağlantıyı kullanın.
+                        </MudText>
+                    </MudStack>
+
+                    <MudPaper Outlined="true" Elevation="0" Class="rounded-lg pa-4" Style="width:100%">
+                        <MudStack Spacing="2">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Bağlantı şuna benzer:
+                            </MudText>
+                            <MudText Typo="Typo.body2" Style="font-family:monospace;user-select:all">
+                                @($"{BaseAddress}magaza-adi")
+                            </MudText>
+                        </MudStack>
+                    </MudPaper>
+
+                    <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
+                        Bağlantınız yoksa mağazayla iletişime geçin.
+                    </MudText>
+                </MudStack>
+            </MudContainer>
+        }
+        else
+        {
+            @Body
+        }
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private int _cartCount;
+
+    /// <summary>
+    /// Hangi mağaza olduğu çözülebildi mi.
+    ///
+    /// <para>Anahtar üç yoldan geliyor: alan adı, adresteki kısa ad ya da yapılandırma.
+    /// Üçü de tutmazsa vitrin ne göstereceğini bilmiyor ve açıklama sayfası çıkıyor.</para>
+    /// </summary>
+    private bool HasStore => !string.IsNullOrWhiteSpace(Store.StoreKey);
+
+    /// <summary>Örnek bağlantıda gösterilen kök adres — dağıtım nereye yapıldıysa o.</summary>
+    private string BaseAddress => Navigation.BaseUri;
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+
+        // Çıkıştan sonra siparişlerim sayfasında kalmak yönlendirme döngüsü yaratırdı.
+        Navigation.NavigateTo(Store.Url(""), replace: true);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Store.StoreKey) || !Store.Online) return;
+
+        // Sepet rozeti açılışta doldurulur; ziyaretçi önceki oturumdan kalan sepetini
+        // görmeli, sepete girip keşfetmek zorunda kalmamalı.
+        var cart = await Catalog.GetOrCreateCartAsync();
+
+        if (cart is not null)
+        {
+            _cartCount = cart.TotalItems;
+            StateHasChanged();
+        }
+    }
+}

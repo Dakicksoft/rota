@@ -1,0 +1,483 @@
+@page "/purchasing"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject PurchasingClientService PurchasingApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Satın Alma</PageTitle>
+
+<PageShell Title="Satın Alma">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Siparişler">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-3">
+                <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChangedAsync"
+                           Label="Durum" Dense="true" Variant="Variant.Outlined" Style="max-width:220px">
+                    <MudSelectItem T="string" Value="@("")">Tümü</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Draft")">Taslak</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Submitted")">Onay bekliyor</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Approved")">Onaylandı</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("PartiallyReceived")">Kısmen teslim</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Received")">Teslim alındı</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Closed")">Kapandı</MudSelectItem>
+                </MudSelect>
+                <MudButton Size="Size.Small" OnClick="LoadAsync">Yenile</MudButton>
+            </MudStack>
+
+            @if (_orders is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_orders.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu süzgeçte sipariş yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_orders" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Sipariş</MudTh>
+                        <MudTh>Tedarikçi</MudTh>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh Style="text-align:right">Tutar</MudTh>
+                        <MudTh>Teslim durumu</MudTh>
+                        <MudTh>Durum</MudTh>
+                        <MudTh />
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Sipariş">
+                            @context.Number
+                            @if (context.InvoiceNumber is { } invoice)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    fatura @invoice
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Tedarikçi">@context.VendorName</MudTd>
+                        <MudTd DataLabel="Tarih">@context.OrderDate.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd Style="text-align:right">
+                            @Money(context.Total)
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                KDV hariç @Money(context.Subtotal)
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Teslim durumu">
+                            @foreach (var line in context.Lines)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block">
+                                    @line.Description:
+                                    @Quantity(line.ReceivedQuantity) / @Quantity(line.OrderedQuantity)
+                                    @if (!line.IsFullyReceived)
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-inline">
+                                            (@Quantity(line.OutstandingQuantity) eksik)
+                                        </MudText>
+                                    }
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                     Color="@StatusColor(context.Status)">
+                                @context.StatusLabel
+                            </MudChip>
+                            @if (context.RejectionReason is { } reason)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@reason</MudText>
+                            }
+                        </MudTd>
+                        <MudTd Style="text-align:right">
+                            @switch (context.Status)
+                            {
+                                case "Draft":
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                               OnClick='() => ActAsync(context, "submit")'>
+                                        Onaya gönder
+                                    </MudButton>
+                                    break;
+                                case "Submitted":
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                               OnClick='() => ActAsync(context, "approve")'>
+                                        Onayla
+                                    </MudButton>
+                                    break;
+                                case "Approved":
+                                case "PartiallyReceived":
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                               OnClick="() => OpenReceipt(context)">
+                                        Mal kabul
+                                    </MudButton>
+                                    break;
+                            }
+
+                            @if (context.Status is "Received" or "PartiallyReceived")
+                            {
+                                <MudButton Size="Size.Small" Variant="Variant.Text"
+                                           OnClick="() => OpenInvoice(context)">
+                                    Fatura eşle
+                                </MudButton>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+
+            @if (_receiptOrder is { } receipt)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">@receipt.Number — mal kabul</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Girilen miktar bir mal kabul belgesi keser, sipariş kalemini kapatır ve
+                        depoya girer; üçü tek işlem sınırındadır. Yanlış kabul belge iptaliyle
+                        geri alınır.
+                    </MudText>
+
+                    <MudTextField @bind-Value="_deliveryNote" Label="Tedarikçi irsaliye no"
+                                  Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Class="mt-2" Style="max-width:260px" />
+
+                    @foreach (var line in receipt.Lines.Where(l => !l.IsFullyReceived))
+                    {
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-2">
+                            <MudText Typo="Typo.body2" Style="min-width:200px">@line.Description</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                kalan @Quantity(line.OutstandingQuantity)
+                            </MudText>
+                            <MudNumericField T="decimal" Value="@GetReceipt(line.Id)"
+                                             ValueChanged="@(v => SetReceipt(line.Id, v))"
+                                             Label="Gelen" Dense="true" Variant="Variant.Outlined"
+                                             Margin="Margin.Dense" Style="max-width:140px" Format="F3" />
+                        </MudStack>
+                    }
+
+                    <MudStack Row Spacing="2" Class="mt-2" Justify="Justify.FlexEnd">
+                        <MudButton Size="Size.Small" OnClick="@(() => _receiptOrder = null)">Kapat</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="SubmitReceiptAsync">
+                            Kabul et
+                        </MudButton>
+                    </MudStack>
+
+                    @if (_receipts.Count > 0)
+                    {
+                        <MudDivider Class="my-3" />
+                        <MudText Typo="Typo.subtitle2" Class="mb-1">Kabul geçmişi</MudText>
+
+                        <MudSimpleTable Dense="true" Striped="true" Elevation="0">
+                            <thead>
+                                <tr>
+                                    <th>Belge</th>
+                                    <th>Tarih</th>
+                                    <th>İrsaliye</th>
+                                    <th style="text-align:right">Değer</th>
+                                    <th>Durum</th>
+                                    <th style="text-align:right"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var doc in _receipts)
+                                {
+                                    <tr>
+                                        <td>@doc.Number</td>
+                                        <td>@doc.ReceiptDate.ToString("dd.MM.yyyy")</td>
+                                        <td>@doc.DeliveryNoteNumber</td>
+                                        <td style="text-align:right">@Money(doc.TotalValue)</td>
+                                        <td>
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                                                     Color="@(doc.Status == "Posted" ? Color.Success : Color.Default)">
+                                                @doc.StatusLabel
+                                            </MudChip>
+                                            @if (doc.ReversalReason is { } why)
+                                            {
+                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@why</MudText>
+                                            }
+                                        </td>
+                                        <td style="text-align:right">
+                                            @if (doc.CanReverse)
+                                            {
+                                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                                           OnClick="() => ReverseReceiptAsync(doc)">
+                                                    İptal et
+                                                </MudButton>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+                </MudPaper>
+            }
+
+            @if (_invoiceOrder is { } invoiceOrder)
+            {
+                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">
+                        @invoiceOrder.Number — fatura eşleştirme
+                    </MudText>
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                        <MudTextField @bind-Value="_invoiceNumber" Label="Fatura no" Dense="true"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Style="max-width:200px" />
+                        <MudNumericField @bind-Value="_invoiceTotal" Label="Fatura tutarı (KDV hariç, ₺)"
+                                         Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Style="max-width:260px" />
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="CheckMatchAsync">
+                            Karşılaştır
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   Disabled="@(_match is null || !_match.CanPay)"
+                                   OnClick="AttachInvoiceAsync">
+                            Bağla ve kapat
+                        </MudButton>
+                        <MudButton Size="Size.Small" OnClick="@(() => { _invoiceOrder = null; _match = null; })">
+                            Kapat
+                        </MudButton>
+                    </MudStack>
+
+                    @if (_match is { } match)
+                    {
+                        <MudAlert Severity="@(match.CanPay ? Severity.Success : Severity.Error)"
+                                  Dense="true" Class="mt-2">
+                            <b>@match.OutcomeLabel</b> — sipariş @Money(match.OrderedTotal) ·
+                            teslim alınan @Money(match.ReceivedTotal) ·
+                            fatura @Money(match.InvoicedTotal)
+                            @if (match.Findings.Count > 0)
+                            {
+                                <div class="mt-1">@string.Join(" ", match.Findings)</div>
+                            }
+                        </MudAlert>
+                    }
+                </MudPaper>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Sipariş önerisi">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Kritik seviyenin altına düşen kalemler, varsayılan tedarikçilerine göre
+                gruplanır. Tedarikçisi tanımlı olmayan kalem öneriye girmez — kime sipariş
+                verileceği belli değildir.
+            </MudText>
+
+            @if (_suggestions is null)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_suggestions.Count == 0)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true">
+                    Kritik seviyenin altında kalem yok.
+                </MudAlert>
+            }
+            else
+            {
+                @foreach (var suggestion in _suggestions)
+                {
+                    <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-2">
+                        <MudText Typo="Typo.subtitle2">@suggestion.VendorName</MudText>
+                        <MudTable Breakpoint="Breakpoint.Md" Items="suggestion.Items" Dense="true" Elevation="0" Class="mt-1">
+                            <HeaderContent>
+                                <MudTh>Kalem</MudTh>
+                                <MudTh Style="text-align:right">Mevcut</MudTh>
+                                <MudTh Style="text-align:right">Birim maliyet</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd>@context.Code — @context.Name</MudTd>
+                                <MudTd Style="text-align:right">
+                                    <MudText Color="Color.Warning">
+                                        @Quantity(context.TotalQuantity) @context.Unit
+                                    </MudText>
+                                </MudTd>
+                                <MudTd Style="text-align:right">@Money(context.UnitCost)</MudTd>
+                            </RowTemplate>
+                        </MudTable>
+                    </MudPaper>
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<PurchaseOrderDto>? _orders;
+    private List<ReorderSuggestionDto>? _suggestions;
+
+    private string _statusFilter = "";
+
+    private PurchaseOrderDto? _receiptOrder;
+    private readonly Dictionary<Guid, decimal> _receiptQuantities = [];
+    private List<GoodsReceiptDto> _receipts = [];
+    private string _deliveryNote = "";
+
+    private PurchaseOrderDto? _invoiceOrder;
+    private string _invoiceNumber = "";
+    private decimal _invoiceTotal;
+    private MatchDto? _match;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        _suggestions = await PurchasingApi.GetSuggestionsAsync() ?? [];
+    }
+
+    private async Task LoadAsync()
+    {
+        _orders = null;
+        _orders = await PurchasingApi.GetOrdersAsync(
+            string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter) ?? [];
+    }
+
+    private async Task OnStatusChangedAsync(string value)
+    {
+        _statusFilter = value;
+        await LoadAsync();
+    }
+
+    private async Task ActAsync(PurchaseOrderDto order, string action)
+    {
+        var error = await PurchasingApi.ActAsync(order.Id, action);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        await LoadAsync();
+    }
+
+    private async Task OpenReceipt(PurchaseOrderDto order)
+    {
+        _receiptOrder = order;
+        _receiptQuantities.Clear();
+        _deliveryNote = "";
+
+        // Varsayılan olarak kalanın tamamı önerilir; kısmi teslimde kullanıcı düşürür.
+        foreach (var line in order.Lines.Where(l => !l.IsFullyReceived))
+            _receiptQuantities[line.Id] = line.OutstandingQuantity / 1000m;
+
+        await LoadReceiptsAsync(order.Id);
+    }
+
+    private decimal GetReceipt(Guid lineId) => _receiptQuantities.GetValueOrDefault(lineId);
+
+    private async Task LoadReceiptsAsync(Guid orderId) =>
+        _receipts = await PurchasingApi.GetReceiptsAsync(orderId) ?? [];
+
+    private async Task ReverseReceiptAsync(GoodsReceiptDto doc)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Mal kabulü iptal et",
+            Message = $"{doc.Number} iptal edilecek: {Money(doc.TotalValue)} tutarındaki mal "
+                      + "depodan çıkarılacak ve sipariş satırlarındaki teslim miktarı geri alınacak. "
+                      + "Mal kullanılmışsa iptal yerine tedarikçiye iade işleyin.",
+            YesText = "İptal et",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await PurchasingApi.ReverseReceiptAsync(doc.Id, "Panelden iptal edildi.");
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Mal kabul iptal edildi; stok geri alındı.", Severity.Success);
+
+        if (_receiptOrder is { } order) await LoadReceiptsAsync(order.Id);
+        await LoadAsync();
+    }
+
+    private void SetReceipt(Guid lineId, decimal value) => _receiptQuantities[lineId] = value;
+
+    private async Task SubmitReceiptAsync()
+    {
+        if (_receiptOrder is not { } order) return;
+
+        var lines = _receiptQuantities
+            .Where(pair => pair.Value > 0)
+            .Select(pair => (pair.Key, (long)Math.Round(pair.Value * 1000, MidpointRounding.AwayFromZero)))
+            .ToList();
+
+        if (lines.Count == 0)
+        {
+            Snackbar.Add("En az bir kalem için miktar girin.", Severity.Warning);
+            return;
+        }
+
+        var error = await PurchasingApi.ReceiveAsync(
+            order.Id, lines, string.IsNullOrWhiteSpace(_deliveryNote) ? null : _deliveryNote);
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Mal kabul edildi ve stoğa girdi.", Severity.Success);
+        _deliveryNote = "";
+
+        await LoadReceiptsAsync(order.Id);
+        await LoadAsync();
+    }
+
+    private void OpenInvoice(PurchaseOrderDto order)
+    {
+        _invoiceOrder = order;
+        _match = null;
+        _invoiceNumber = "";
+        _invoiceTotal = order.Subtotal / 100m;
+    }
+
+    private async Task CheckMatchAsync()
+    {
+        if (_invoiceOrder is not { } order) return;
+
+        _match = await PurchasingApi.MatchAsync(order.Id, Kurus(_invoiceTotal));
+
+        if (_match is null) Snackbar.Add("Karşılaştırma yapılamadı.", Severity.Error);
+    }
+
+    private async Task AttachInvoiceAsync()
+    {
+        if (_invoiceOrder is not { } order) return;
+
+        if (string.IsNullOrWhiteSpace(_invoiceNumber))
+        {
+            Snackbar.Add("Fatura numarası zorunlu.", Severity.Warning);
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Faturayı bağla",
+            Message = $"{order.Number} siparişi {_invoiceNumber} faturasıyla kapatılacak.",
+            YesText = "Bağla",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await PurchasingApi.AttachInvoiceAsync(
+            order.Id, _invoiceNumber, Kurus(_invoiceTotal));
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Fatura eşleşti, sipariş kapandı.", Severity.Success);
+        _invoiceOrder = null;
+        _match = null;
+
+        await LoadAsync();
+    }
+
+    private static long Kurus(decimal lira) =>
+        (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string Quantity(long scaled) => (scaled / 1000m).ToString("0.###");
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Closed" => Color.Success,
+        "Received" => Color.Info,
+        "PartiallyReceived" => Color.Warning,
+        "Submitted" => Color.Warning,
+        "Cancelled" => Color.Error,
+        _ => Color.Default,
+    };
+}

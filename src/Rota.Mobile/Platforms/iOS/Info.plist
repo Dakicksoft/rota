@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+		<integer>2</integer>
+	</array>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	
+	<key>NSCameraUsageDescription</key>
+	<string>Teslim fotoğrafı çekmek ve parça barkodlarını okutmak için kamera gerekiyor.</string>
+	
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Teslim fotoğrafı çekerken iOS bu izni de istiyor. Çektiğiniz fotoğraf yalnızca teslim kanıtı olarak gönderilir; galeriniz okunmaz ve galerinize bir şey kaydedilmez.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Teslimatın nerede yapıldığını kaydetmek ve uygulama açıkken dispeçin sizi haritada görmesi için konumunuz gerekiyor. Uygulamayı kapattığınızda konum paylaşımı durur.</string>
+	<key>XSAppIconAssets</key>
+	<string>Assets.xcassets/appicon.appiconset</string>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+	<!-- iOS 27 SDK ile derlenen uygulama UIScene yaşam döngüsünü benimsemezse UIKit onu
+	     açılışta sessizce kapatıyor. Tek pencere yeterli: sürücü uygulaması çoklu sahne
+	     gerektirmiyor. Sahne sınıfı Platforms/iOS/SceneDelegate.cs. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>__MAUI_DEFAULT_SCENE_CONFIGURATION__</string>
+					<key>UISceneDelegateClassName</key>
+					<string>SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+</dict>
+</plist>

@@ -1,0 +1,1128 @@
+@page "/load-planning"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Components.LoadPlan
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@inject LoadPlanService LoadPlans
+@inject VehicleService Vehicles
+@inject OrderService Orders
+@inject ManifestService Manifests
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Yük Planlama</PageTitle>
+
+<PageShell Title="Yük Planlama" Description="Kolileri araç kasasına 3 boyutlu yerleştirir; doluluk, aks dengesi ve sığmayan parçaları gösterir." Width="PageWidth.Wide">
+    <ChildContent>
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+        <MudText Typo="Typo.subtitle1" Class="mb-3">Kasa Bilgileri</MudText>
+
+        <MudGrid>
+            <MudItem xs="12" md="7">
+                <MudGrid>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="Araç" Dense="true">
+                            @foreach (var v in _vehicles)
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)v.Id)">
+                                    @v.Name @(string.IsNullOrWhiteSpace(v.PlateNumber) ? "" : $"({v.PlateNumber})")
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="string" @bind-Value="_bodyType" Label="Kasa tipi (araca uygula)" Dense="true">
+                            @foreach (var preset in _presets)
+                            {
+                                <MudSelectItem T="string" Value="@preset.Type">@preset.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+
+                    @if (SelectedPreset is { } body)
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudTextField T="string" Label="İç Boyutlar" ReadOnly="true" Dense="true"
+                                          Variant="Variant.Outlined"
+                                          Value="@($"{body.LengthMm / 10}×{body.WidthMm / 10}×{body.HeightMm / 10} cm")" />
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudTextField T="string" Label="Maksimum Yük" ReadOnly="true" Dense="true"
+                                          Variant="Variant.Outlined"
+                                          Value="@($"{body.MaxPayloadKg:N0} kg")" />
+                        </MudItem>
+                        <MudItem xs="6" sm="4">
+                            <MudTextField T="string" Label="Hacim" ReadOnly="true" Dense="true"
+                                          Variant="Variant.Outlined"
+                                          Value="@($"{CargoBodyArt.VolumeM3(body.LengthMm, body.WidthMm, body.HeightMm):N2} m³")" />
+                        </MudItem>
+                    }
+
+                    <MudItem xs="12">
+                        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Straighten"
+                                   Disabled="@(_busy || _vehicleId is null || string.IsNullOrWhiteSpace(_bodyType))"
+                                   OnClick="ApplyBodyAsync">Kasa Ölçüsünü Uygula</MudButton>
+                        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Balance" Class="ml-2"
+                                   Disabled="@(_busy || _vehicleId is null)"
+                                   OnClick="OpenAxlesAsync">Aks ayarları</MudButton>
+                    </MudItem>
+                </MudGrid>
+            </MudItem>
+
+            <MudItem xs="12" md="5">
+                @if (SelectedPreset is { } figure)
+                {
+                    <CargoBodyFigure Type="@figure.Type" Name="@figure.Name"
+                                     LengthMm="@figure.LengthMm" WidthMm="@figure.WidthMm"
+                                     HeightMm="@figure.HeightMm" />
+                }
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @* Seçenekler üç sekmenin hepsine uygulanır ve plana kaydedilir; elle taşıma da aynı
+       destek oranı ve rota kipiyle doğrulanır. *@
+    <MudExpansionPanels Elevation="0" Outlined="true" Class="mb-4">
+        <MudExpansionPanel Text="@OptionsTitle">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_mode" Label="Yükleme kipi" Dense="true">
+                        <MudSelectItem T="string" Value="@("Route")">Durak sırası (son teslim en içte)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("OrderBlocks")">Sipariş blokları (durak sırasıyla)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("MaxFill")">En yüksek doluluk (sıra yok sayılır)</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_strictness" Label="Durak sırası kuralı" Dense="true"
+                               Disabled="@(_mode == "MaxFill")">
+                        <MudSelectItem T="string" Value="@("Strict")">Katı — sırayı bozan yük yüklenmez</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Soft")">Esnek — sığmayan, sırayı bozarak yüklenir</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField T="int" @bind-Value="_supportPercent" Label="Taban desteği (%)"
+                                     Min="50" Max="100" HelperText="Üstteki yükün altı ne kadar dolu" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudNumericField T="int" @bind-Value="_gapMm" Label="Yükler arası boşluk (mm)"
+                                     Min="0" Max="200" HelperText="Yan yana yükler arası" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="string" @bind-Value="_searchDepth" Label="Arama derinliği" Dense="true"
+                               HelperText="Derin arama daha uzun sürer, aynı yükte daha sıkı yerleşim bulabilir">
+                        <MudSelectItem T="string" Value="@("Fast")">Hızlı — hemen sonuç</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Balanced")">Dengeli</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Deep")">Derin — en sıkı yerleşim</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        </MudExpansionPanel>
+        <MudExpansionPanel Text="@PalletTitle">
+            <PalletizingPanel @bind-Enabled="_palletize" @bind-Options="_palletizing" Types="_palletTypes" />
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4" Class="mb-4">
+        <MudTabPanel Text="Serbest planlayıcı">
+            <MudStack Row AlignItems="AlignItems.Center" Class="mb-3" Spacing="3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="flex:1">
+                    Kalem ekleyip deneme yapın — ağırlık kilogram. Grup (sipariş ya da müşteri) ve durak
+                    verirseniz yükler gruplanır ve teslim sırasına göre dizilir.
+                </MudText>
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Download" Disabled="_busy"
+                               OnClick="DownloadTemplateAsync">Excel şablonu</MudButton>
+                    <MudFileUpload T="IBrowserFile" FilesChanged="ImportCargoAsync" Accept=".xlsx" MaximumFileCount="1">
+                        <CustomContent Context="upload">
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="_busy"
+                                       StartIcon="@Icons.Material.Filled.UploadFile"
+                                       OnClick="@upload.OpenFilePickerAsync">Excel'den al</MudButton>
+                        </CustomContent>
+                    </MudFileUpload>
+                    <MudToggleGroup T="string" Value="_unit" ValueChanged="SetUnit" Size="Size.Small"
+                                    SelectionMode="SelectionMode.SingleSelection" Color="Color.Primary" Outlined="true">
+                        <MudToggleItem Value="@("mm")" Text="mm" />
+                        <MudToggleItem Value="@("cm")" Text="cm" />
+                    </MudToggleGroup>
+                </MudStack>
+            </MudStack>
+
+            @if (_importErrors.Count > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" ShowCloseIcon="true"
+                          CloseIconClicked="@(() => _importErrors = new())">
+                    <MudText Typo="Typo.body2"><b>Excel'de alınamayan satırlar</b></MudText>
+                    @foreach (var error in _importErrors.Take(10))
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block">• @error</MudText>
+                    }
+                    @if (_importErrors.Count > 10)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block">ve @(_importErrors.Count - 10) satır daha</MudText>
+                    }
+                </MudAlert>
+            }
+
+            <MudGrid>
+                <MudItem xs="6" md="2"><MudTextField @bind-Value="_group" Label="Grup (sipariş / müşteri)" MaxLength="64" /></MudItem>
+                <MudItem xs="6" md="1"><MudNumericField T="int?" @bind-Value="_stop" Label="Durak" Min="1" Max="99" /></MudItem>
+                <MudItem xs="12" md="2"><MudTextField @bind-Value="_label" Label="Kalem adı" Immediate="true" /></MudItem>
+                <MudItem xs="4" md="1"><MudNumericField @bind-Value="_length" Label="@($"Uzunluk ({_unit})")" Min="0.1" /></MudItem>
+                <MudItem xs="4" md="1"><MudNumericField @bind-Value="_width" Label="@($"Genişlik ({_unit})")" Min="0.1" /></MudItem>
+                <MudItem xs="4" md="1"><MudNumericField @bind-Value="_height" Label="@($"Yükseklik ({_unit})")" Min="0.1" /></MudItem>
+                <MudItem xs="6" md="1"><MudNumericField @bind-Value="_weight" Label="kg" Min="0" /></MudItem>
+                <MudItem xs="6" md="1"><MudNumericField @bind-Value="_quantity" Label="Adet" Min="1" /></MudItem>
+                <MudItem xs="6" md="1" Class="d-flex align-center">
+                    <MudIconButton aria-label="Ekle" Icon="@Icons.Material.Filled.Add" Color="Color.Primary"
+                                   Disabled="@(string.IsNullOrWhiteSpace(_label))" OnClick="AddItem" />
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_stackingRule" Label="İstifleme" Dense="true">
+                        <MudSelectItem T="string" Value="@("Stackable")">Üstüne konabilir</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("NotStackable")">Üstüne konamaz</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("FragileTopOnly")">Kırılabilir (hafif yük)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("MustBeOnTop")">En üstte olmalı</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudSelect T="string" @bind-Value="_rotation" Label="Döndürme" Dense="true">
+                        <MudSelectItem T="string" Value="@("RotateXY")">Yalnız yatayda çevrilebilir</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("All")">Yan yatırılabilir</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("None")">Döndürülemez</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                @if (_stackingRule == "FragileTopOnly")
+                {
+                    <MudItem xs="6" md="2">
+                        <MudNumericField T="double?" @bind-Value="_maxOnTop" Label="Üstüne en fazla kg" Min="0"
+                                         HelperText="Boşsa kendi ağırlığı" />
+                    </MudItem>
+                }
+                @if (_stackingRule is "Stackable" or "FragileTopOnly")
+                {
+                    <MudItem xs="6" md="2">
+                        <MudNumericField T="int?" @bind-Value="_maxStackCount" Label="En fazla kat" Min="1" Max="50"
+                                         HelperText="Aynı kalemden, boşsa sınırsız" />
+                    </MudItem>
+                }
+            </MudGrid>
+
+            @if (_items.Count > 0)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-3 d-block">
+                    Bir satıra tıklayarak düzenleyin. İşareti kaldırılan kalem ya da grup plana alınmaz.
+                </MudText>
+
+                <MudSimpleTable Dense="true" Class="mt-1">
+                    <thead>
+                        <tr><th></th><th>Kalem</th><th>Ölçü (@_unit)</th><th>kg</th><th>Adet</th><th>İstifleme / döndürme</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var group in Groups)
+                        {
+                            var groupKey = group.Key;
+                            @if (Groups.Count > 1 || groupKey.Length > 0)
+                            {
+                                var allIncluded = group.All(x => x.Item.Included);
+                                <tr style="background:var(--mud-palette-background-gray)">
+                                    <td style="width:40px">
+                                        <MudCheckBox T="bool" Value="@allIncluded" Dense="true" Size="Size.Small"
+                                                     ValueChanged="@(v => SetGroupIncluded(groupKey, v))" />
+                                    </td>
+                                    <td colspan="6">
+                                        <b>@(groupKey.Length > 0 ? groupKey : "Grupsuz")</b>
+                                        <span class="mud-text-secondary">
+                                            · @group.Sum(x => x.Item.Quantity) parça
+                                            @(group.First().Item.DeliverySequence is { } stop ? $"· {stop}. durak" : "")
+                                        </span>
+                                    </td>
+                                </tr>
+                            }
+
+                            @foreach (var (item, index) in group)
+                            {
+                                if (_editIndex == index)
+                                {
+                                    <tr>
+                                        <td></td>
+                                        <td>
+                                            <MudTextField @bind-Value="_editLabel" Margin="Margin.Dense" />
+                                            <MudStack Row Spacing="1">
+                                                <MudTextField @bind-Value="_editGroup" Margin="Margin.Dense" Placeholder="grup" MaxLength="64" />
+                                                <MudNumericField T="int?" @bind-Value="_editStop" Margin="Margin.Dense" Placeholder="durak"
+                                                                 Min="1" Max="99" Style="max-width:72px" />
+                                            </MudStack>
+                                        </td>
+                                        <td>
+                                            <MudStack Row Spacing="1">
+                                                <MudNumericField @bind-Value="_editLength" Min="0.1" Margin="Margin.Dense" Style="max-width:88px" />
+                                                <MudNumericField @bind-Value="_editWidth" Min="0.1" Margin="Margin.Dense" Style="max-width:88px" />
+                                                <MudNumericField @bind-Value="_editHeight" Min="0.1" Margin="Margin.Dense" Style="max-width:88px" />
+                                            </MudStack>
+                                        </td>
+                                        <td><MudNumericField @bind-Value="_editWeight" Min="0" Margin="Margin.Dense" Style="max-width:88px" /></td>
+                                        <td><MudNumericField @bind-Value="_editQuantity" Min="1" Margin="Margin.Dense" Style="max-width:72px" /></td>
+                                        <td>
+                                            <MudSelect T="string" @bind-Value="_editStacking" Margin="Margin.Dense" Dense="true" Style="min-width:150px">
+                                                <MudSelectItem T="string" Value="@("Stackable")">Üstüne konabilir</MudSelectItem>
+                                                <MudSelectItem T="string" Value="@("NotStackable")">Üstüne konamaz</MudSelectItem>
+                                                <MudSelectItem T="string" Value="@("FragileTopOnly")">Kırılabilir (hafif yük)</MudSelectItem>
+                                                <MudSelectItem T="string" Value="@("MustBeOnTop")">En üstte olmalı</MudSelectItem>
+                                            </MudSelect>
+                                            <MudSelect T="string" @bind-Value="_editRotation" Margin="Margin.Dense" Dense="true" Style="min-width:150px">
+                                                <MudSelectItem T="string" Value="@("RotateXY")">Yalnız yatayda çevrilebilir</MudSelectItem>
+                                                <MudSelectItem T="string" Value="@("All")">Yan yatırılabilir</MudSelectItem>
+                                                <MudSelectItem T="string" Value="@("None")">Döndürülemez</MudSelectItem>
+                                            </MudSelect>
+                                            <MudStack Row Spacing="1">
+                                                @if (_editStacking == "FragileTopOnly")
+                                                {
+                                                    <MudNumericField T="double?" @bind-Value="_editMaxOnTop" Margin="Margin.Dense"
+                                                                     Placeholder="üstüne kg" Min="0" Style="max-width:96px" />
+                                                }
+                                                @if (_editStacking is "Stackable" or "FragileTopOnly")
+                                                {
+                                                    <MudNumericField T="int?" @bind-Value="_editMaxStackCount" Margin="Margin.Dense"
+                                                                     Placeholder="en fazla kat" Min="1" Max="50" Style="max-width:96px" />
+                                                }
+                                            </MudStack>
+                                        </td>
+                                        <td style="text-align:right;white-space:nowrap">
+                                            <MudIconButton aria-label="Onayla" Size="Size.Small" Icon="@Icons.Material.Filled.Check"
+                                                           Color="Color.Primary" Title="Kaydet"
+                                                           Disabled="@string.IsNullOrWhiteSpace(_editLabel)"
+                                                           OnClick="SaveEdit" />
+                                            <MudIconButton aria-label="Kapat" Size="Size.Small" Icon="@Icons.Material.Filled.Close"
+                                                           Title="Vazgeç" OnClick="CancelEdit" />
+                                        </td>
+                                    </tr>
+                                }
+                                else
+                                {
+                                    <tr class="loadplan-item-row" @onclick="@(() => BeginEdit(index))"
+                                        style="@(item.Included ? null : "opacity:.45")">
+                                        <td @onclick:stopPropagation="true" style="width:40px">
+                                            <MudCheckBox T="bool" Value="@item.Included" Dense="true" Size="Size.Small"
+                                                         ValueChanged="@(v => SetIncluded(index, v))" />
+                                        </td>
+                                        <td>@item.Label</td>
+                                        <td>@Show(item.LengthMm)×@Show(item.WidthMm)×@Show(item.HeightMm)</td>
+                                        <td>@item.WeightKg</td>
+                                        <td>@item.Quantity</td>
+                                        <td>@StackingSummary(item) · @RotationLabel(item.AllowedRotations)</td>
+                                        @* Durdurma hücrede: MudIconButton kendi OnClick'ini
+                                           kullandığı için stopPropagation onun üzerine
+                                           konulamıyor. Böylece silme tıklaması satırın
+                                           düzenlemesini de açmıyor. *@
+                                        <td style="text-align:right;white-space:nowrap" @onclick:stopPropagation="true">
+                                            <MudIconButton aria-label="Düzenle" Size="Size.Small" Icon="@Icons.Material.Filled.Edit"
+                                                           Title="Düzenle" OnClick="@(() => BeginEdit(index))" />
+                                            <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete"
+                                                           Color="Color.Error" Title="Sil"
+                                                           OnClick="@(() => RemoveItem(index))" />
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        }
+                    </tbody>
+                </MudSimpleTable>
+
+                <MudStack Row Justify="Justify.FlexEnd" AlignItems="AlignItems.Center" Class="mt-3">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Plana alınacak: @IncludedItems.Count / @_items.Count kalem
+                    </MudText>
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CompareArrows"
+                               Disabled="@(_busy || IncludedItems.Count == 0)" OnClick="CompareManualAsync">Araçları karşılaştır</MudButton>
+                    @if (_palletize)
+                    {
+                        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Inventory2"
+                                   Disabled="@(_busy || _vehicleId is null || IncludedItems.Count == 0)"
+                                   OnClick="ComparePalletsManualAsync">Paletleri karşılaştır</MudButton>
+                    }
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CallSplit"
+                               Disabled="@(_busy || IncludedItems.Count == 0)" OnClick="SplitManualAsync">Araçlara böl</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ViewInAr"
+                               Disabled="@(_busy || _vehicleId is null || IncludedItems.Count == 0)" OnClick="PlanManualAsync">Planla</MudButton>
+                </MudStack>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Siparişten">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Siparişin kolileri seçilen araca yerleştirilir. Ölçüsü girilmemiş koliler plana alınmaz.
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="Guid?" @bind-Value="_orderId" Label="Sipariş" Dense="true">
+                        @foreach (var o in _orders)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)o.Id)">
+                                @(o.TrackingCode ?? o.PublicId) · @(o.CustomerName ?? o.TypeLabel) · @o.StatusLabel
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" md="6" Class="d-flex align-center gap-2">
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CompareArrows"
+                               Disabled="@(_busy || _orderId is null)"
+                               OnClick="CompareOrderAsync">Araçları karşılaştır</MudButton>
+                    @if (_palletize)
+                    {
+                        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Inventory2"
+                                   Disabled="@(_busy || _vehicleId is null || _orderId is null)"
+                                   OnClick="ComparePalletsOrderAsync">Paletleri karşılaştır</MudButton>
+                    }
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CallSplit"
+                               Disabled="@(_busy || _orderId is null)" OnClick="SplitOrderAsync">Araçlara böl</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ViewInAr"
+                               Disabled="@(_busy || _vehicleId is null || _orderId is null)"
+                               OnClick="PlanFromOrderAsync">Planla</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Sefer planından">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Sefer planındaki tüm siparişlerin kolileri tek araca yerleştirilir; her sipariş farklı renkte görünür.
+            </MudText>
+            @* Eskiden kimlik elle yazılıyordu: operatör sefer planı ekranından GUID kopyalamak
+               zorundaydı. Şimdi açık sefer planları listeden seçiliyor. *@
+            @if (_manifests.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+                    Henüz sefer planı yok. <MudLink Href="/manifests">Sefer planları</MudLink> ekranından oluşturabilirsiniz.
+                </MudAlert>
+            }
+            else
+            {
+                <MudSelect T="Guid?" Value="_manifestId" ValueChanged="SelectManifestAsync" Label="Sefer planı" Dense="true" Class="mb-3">
+                    @foreach (var m in _manifests)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)m.Id)">
+                            @m.PublicId · @m.StopCount durak@(m.ScheduledDate is { } d ? $" · {d.ToLocalTime():dd.MM.yyyy}" : "")
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            @if (_manifestOrders.Count > 0)
+            {
+                <ManifestCargoTable Orders="_manifestOrders" OrdersChanged="@(o => { _manifestOrders = o; _manifestEdited = true; })" />
+            }
+            <MudStack Row Spacing="2">
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CompareArrows"
+                           Disabled="@(_busy || !ManifestReady)"
+                           OnClick="CompareManifestAsync">Araçları karşılaştır</MudButton>
+                @if (_palletize)
+                {
+                    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Inventory2"
+                               Disabled="@(_busy || _vehicleId is null || !ManifestReady)"
+                               OnClick="ComparePalletsManifestAsync">Paletleri karşılaştır</MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.CallSplit"
+                           Disabled="@(_busy || !ManifestReady)" OnClick="SplitManifestAsync">Araçlara böl</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.ViewInAr"
+                           Disabled="@(_busy || !ManifestReady)"
+                           OnClick="PlanFromManifestAsync">Planla</MudButton>
+            </MudStack>
+        </MudTabPanel>
+    </MudTabs>
+
+    @if (_comparison is { } comparison)
+    {
+        <VehicleComparisonPanel Comparison="@comparison" SelectedVehicleId="@_vehicleId"
+                                OnSelectVehicle="@(id => { _vehicleId = id; })"
+                                OnSelectBodyType="@(type => { _bodyType = type; })"
+                                OnClose="@(() => { _comparison = null; })" />
+    }
+
+    @if (_palletFits is { } fits)
+    {
+        <PalletComparisonPanel Rows="@fits" SelectedCode="@_palletizing.TypeCode"
+                               OnSelect="@(code => { _palletizing = _palletizing with { TypeCode = code }; })"
+                               OnClose="@(() => { _palletFits = null; })" />
+    }
+
+    @if (_busy)
+    {
+        <ContentLoader Rows="5" />
+    }
+
+    @if (_plan is not null)
+    {
+        <MudStack Row Justify="Justify.FlexEnd" Class="mb-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                       Disabled="_exporting" OnClick="ExportPdfAsync">
+                @if (_exporting)
+                {
+                    <MudProgressCircular Class="me-2" Size="Size.Small" Indeterminate="true" />
+                    <span>Hazırlanıyor…</span>
+                }
+                else
+                {
+                    <span>PDF olarak indir</span>
+                }
+            </MudButton>
+        </MudStack>
+    }
+
+    <SplitPlanBar Plan="_plan" OnSelect="OpenPlanAsync" />
+
+    <LoadPlanViewer @ref="_viewer" Plan="_plan" Editable="true"
+                    PlanUpdated="@((LoadPlanDetailDto p) => _plan = p)" />
+
+    @if (_recentPlans.Count > 0)
+    {
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Son planlar</MudText>
+            <MudSimpleTable Dense="true">
+                <thead>
+                    <tr><th>Plan</th><th>Kaynak</th><th>Hacim</th><th>Ağırlık</th><th>Sığmayan</th><th>Yükleme</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var plan in _recentPlans)
+                    {
+                        <tr>
+                            <td>@plan.Name</td>
+                            <td>@SourceLabel(plan.Source)</td>
+                            <td>@plan.VolumeUtilizationPercent.ToString("0.0")%</td>
+                            <td>@plan.WeightUtilizationPercent.ToString("0.0")%</td>
+                            <td>
+                                @if (plan.UnplacedCount > 0)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">@plan.UnplacedCount</MudChip>
+                                }
+                                else
+                                {
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">—</MudText>
+                                }
+                            </td>
+                            <td>@(plan.LoadingCompletedAt is { } done ? $"Tamamlandı · {done.ToLocalTime():dd.MM HH:mm}" : "—")</td>
+                            <td style="text-align:right">
+                                <MudButton Size="Size.Small" OnClick="@(() => LoadPlanAsync(plan.Id))">Aç</MudButton>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<VehicleDto> _vehicles = new();
+    private List<OrderDto> _orders = new();
+    private List<CargoBodyPresetDto> _presets = new();
+    private List<LoadPlanDto> _recentPlans = new();
+    private readonly List<ManualCargoInput> _items = new();
+
+    private LoadPlanDetailDto? _plan;
+    private Guid? _vehicleId, _orderId;
+    private string? _bodyType;
+    private Guid? _manifestId;
+    private List<ManifestDto> _manifests = new();
+    private bool _busy, _exporting;
+
+    private LoadPlanViewer? _viewer;
+
+    /// <summary>Seçili kasa şablonu — ölçü kutuları ve teknik çizim bunu okur.</summary>
+    private CargoBodyPresetDto? SelectedPreset =>
+        _presets.FirstOrDefault(p => p.Type == _bodyType);
+
+    // Adım ve palet föyü seçimi aynı oturumda hatırlanır; iş emri alanları planla saklanır.
+    private bool _pdfSteps = true, _pdfPallets = true;
+
+    private async Task ExportPdfAsync()
+    {
+        if (_plan is null || _viewer is null) return;
+
+        var planId = _plan.Plan.Id;
+        WorkOrderDto? stored = null;
+        try { stored = await LoadPlans.GetWorkOrderAsync(planId); }
+        catch (HttpRequestException) { Snackbar.Add("Kayıtlı iş emri okunamadı.", Severity.Warning); }
+
+        var parameters = new DialogParameters<LoadPlanPdfDialog>
+        {
+            { d => d.Model, stored?.WorkOrder ?? new() },
+            { d => d.IsSaved, stored?.IsSaved ?? false },
+            { d => d.IncludeSteps, _pdfSteps },
+            { d => d.IncludePallets, _pdfPallets },
+            { d => d.StepCount, _plan.Steps?.Count ?? 0 },
+            { d => d.PalletCount, _plan.Pallets?.Count ?? 0 },
+        };
+        var dialog = await DialogService.ShowAsync<LoadPlanPdfDialog>(
+            "İş emri ve PDF çıktısı", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+
+        if (await dialog.Result is not { Canceled: false, Data: LoadPlanPdfRequest request }) return;
+        (_pdfSteps, _pdfPallets) = (request.IncludeSteps, request.IncludePallets);
+
+        bool saved;
+        try { saved = await LoadPlans.SaveWorkOrderAsync(planId, request.WorkOrder); }
+        catch (HttpRequestException) { saved = false; }
+        // Düzenleme yetkisi olmayan kullanıcı da PDF alabilir; alanlar yalnız çıktıya basılır.
+        if (!saved) Snackbar.Add("İş emri alanları planla kaydedilemedi.", Severity.Warning);
+        else if (!request.Print) Snackbar.Add("İş emri kaydedildi.", Severity.Success);
+        if (!request.Print) return;
+
+        _exporting = true;
+        try
+        {
+            var views = await _viewer.CaptureForPdfAsync();
+
+            if (views.Count == 0)
+            {
+                // 3B sahne kurulamadıysa (WebGL yok, three.js inmedi) görüntüsüz bir
+                // yükleme talimatı üretmek yerine sebebini söylemek doğru.
+                Snackbar.Add(
+                    "3B görünüm alınamadı; sayfayı yenileyip tekrar deneyin.", Severity.Error);
+                return;
+            }
+
+            var steps = request.IncludeSteps ? await _viewer.CaptureStepsForPdfAsync() : [];
+
+            var (content, error) = await LoadPlans.DownloadPdfAsync(
+                _plan.Plan.Id,
+                views.Select(v => (object)new { label = v.Label, dataUrl = v.DataUrl }),
+                request,
+                steps.Select(s => (object)new { number = s.Number, dataUrl = s.DataUrl }));
+
+            if (content is null) { Snackbar.Add(error, Severity.Error); return; }
+
+            using var streamRef = new DotNetStreamReference(content);
+            await JS.InvokeVoidAsync(
+                "downloadFileFromStream", $"yukleme-plani-{_plan.Plan.PublicId}.pdf", streamRef);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"PDF hazırlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _exporting = false; }
+    }
+
+    // Planlama seçenekleri
+    private string _mode = "Route";
+    private string _strictness = "Strict";
+    private int _supportPercent = 90;
+    private int _gapMm;
+    private string _searchDepth = "Balanced";
+
+    private PackingOptionsDto Options => new(
+        Math.Clamp(_supportPercent, 50, 100) / 100.0, Math.Clamp(_gapMm, 0, 200), _mode,
+        _mode == "MaxFill" ? "Strict" : _strictness, _searchDepth);
+
+    // Paletleme: koliler önce palete, paletler araca.
+    private bool _palletize;
+    private List<PalletTypeDto> _palletTypes = new();
+    private PalletizingOptionsDto _palletizing = new("Auto", null, 1_800, null, 0, "ByStop", 1);
+    private List<PalletFitDto>? _palletFits;
+
+    private PalletizingOptionsDto? Palletizing => _palletize ? _palletizing : null;
+
+    private string PalletTitle => !_palletize
+        ? "Paletleme · kapalı"
+        : "Paletleme · " + (_palletizing.TypeCode switch
+        {
+            "Auto" => "otomatik palet tipi",
+            "Custom" => "özel palet",
+            var code => _palletTypes.FirstOrDefault(t => t.Code == code)?.Name ?? code,
+        }) + $" · en fazla {_palletizing.MaxHeightMm / 10} cm";
+
+    private Task ComparePalletsManualAsync() => ComparePalletsAsync(items: IncludedItems);
+    private Task ComparePalletsOrderAsync() => ComparePalletsAsync(orderId: _orderId);
+    private Task ComparePalletsManifestAsync() => ComparePalletsAsync(manifestId: _manifestId);
+
+    private async Task ComparePalletsAsync(
+        IReadOnlyList<ManualCargoInput>? items = null, Guid? orderId = null, Guid? manifestId = null)
+    {
+        if (_vehicleId is not { } vehicleId) return;
+
+        _busy = true;
+        try
+        {
+            _palletFits = await LoadPlans.ComparePalletsAsync(vehicleId, _palletizing, items, orderId, manifestId, Options,
+                manifestId is null ? null : ManifestChoices);
+            if (_palletFits is null)
+                Snackbar.Add("Karşılaştırma yapılamadı — aracın kasa ölçüsü ya da ölçülü koli yok.", Severity.Warning);
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("Karşılaştırma yapılamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    // Seferdeki siparişlerin seçimi ve sırası; yalnız bu planda geçerli, sefer değişmez.
+    private List<ManifestCargoOrderDto> _manifestOrders = new();
+    private bool _manifestEdited;
+
+    private bool ManifestReady => _manifestId is not null
+                                  && (_manifestOrders.Count == 0 || _manifestOrders.Any(o => o.Included));
+
+    /// <summary>Kullanıcı değiştirmediyse null: sunucu seferin güncel sırasını okur.</summary>
+    private List<ManifestOrderChoice>? ManifestChoices => !_manifestEdited
+        ? null
+        : _manifestOrders.Where(o => o.Included)
+            .Select(o => new ManifestOrderChoice(o.OrderId, o.DeliverySequence)).ToList();
+
+    private async Task SelectManifestAsync(Guid? manifestId)
+    {
+        _manifestId = manifestId;
+        _manifestOrders = new();
+        _manifestEdited = false;
+        if (manifestId is not { } id) return;
+
+        try
+        {
+            var orders = await LoadPlans.GetManifestCargoAsync(id) ?? new();
+            // Yanıt beklenirken başka sefer seçildiyse eskisinin listesi gösterilmez.
+            if (_manifestId == id) _manifestOrders = orders;
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("Seferdeki siparişler alınamadı; plan seferin kendi sırasıyla üretilir.", Severity.Warning);
+        }
+    }
+
+    /// <summary>Panel kapalıyken de seçili ayarlar görünsün: varsayılan dışındakiler başlıkta.</summary>
+    private string OptionsTitle
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (_mode == "OrderBlocks") parts.Add("sipariş blokları");
+            if (_mode == "MaxFill") parts.Add("en yüksek doluluk");
+            if (_mode != "MaxFill" && _strictness == "Soft") parts.Add("esnek durak sırası");
+            if (_supportPercent != 90) parts.Add($"taban desteği %{_supportPercent}");
+            if (_gapMm > 0) parts.Add($"{_gapMm} mm boşluk");
+            if (_searchDepth != "Balanced") parts.Add(_searchDepth == "Deep" ? "derin arama" : "hızlı arama");
+            return parts.Count == 0 ? "Planlama seçenekleri" : "Planlama seçenekleri · " + string.Join(" · ", parts);
+        }
+    }
+
+    // Serbest kalem formu
+    private string _label = string.Empty;
+    private string _stackingRule = "Stackable";
+    private double? _maxOnTop;
+    private int? _maxStackCount;
+    private double _length = 1_200, _width = 800, _height = 1_000;
+    private int _quantity = 1;
+    private string _rotation = "RotateXY";
+    private string? _group;
+    private int? _stop;
+
+    // Ölçü birimi yalnız ekranda: kalemler her zaman mm saklanır ve gönderilir.
+    private string _unit = "mm";
+    private int UnitFactor => _unit == "cm" ? 10 : 1;
+    private int ToMm(double value) => (int)Math.Round(value * UnitFactor);
+    private double FromMm(int mm) => (double)mm / UnitFactor;
+    private string Show(int mm) => FromMm(mm).ToString("0.#");
+
+    private void SetUnit(string unit)
+    {
+        if (unit == _unit || unit is not ("mm" or "cm")) return;
+
+        // Formdaki değerler aynı fiziksel ölçüyü göstermeye devam etsin.
+        double ratio = unit == "cm" ? 0.1 : 10;
+        _length *= ratio; _width *= ratio; _height *= ratio;
+        _editLength *= ratio; _editWidth *= ratio; _editHeight *= ratio;
+        _unit = unit;
+    }
+
+    private List<ManualCargoInput> IncludedItems => _items.Where(i => i.Included).ToList();
+
+    /// <summary>Kalemler grup adına göre, ilk görünme sırasıyla; dizin düzenleme ve silme için.</summary>
+    private List<IGrouping<string, (ManualCargoInput Item, int Index)>> Groups =>
+        _items.Select((item, index) => (Item: item, Index: index))
+            .GroupBy(x => x.Item.Group?.Trim() ?? string.Empty)
+            .ToList();
+
+    private void SetIncluded(int index, bool included)
+    {
+        if (index >= 0 && index < _items.Count) _items[index] = _items[index] with { Included = included };
+    }
+
+    private void SetGroupIncluded(string group, bool included)
+    {
+        for (var i = 0; i < _items.Count; i++)
+            if ((_items[i].Group?.Trim() ?? string.Empty) == group)
+                _items[i] = _items[i] with { Included = included };
+    }
+
+    private static string RotationLabel(string rotation) => rotation switch
+    {
+        "None" => "döndürülemez",
+        "All" => "yan yatırılabilir",
+        _ => "yatayda çevrilebilir",
+    };
+    private double _weight = 100;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var vehicles = await Vehicles.GetVehiclesAsync(pageSize: 200);
+            _vehicles = vehicles?.Items ?? new();
+            _vehicleId = _vehicles.FirstOrDefault()?.Id;
+
+            var orders = await Orders.GetOrdersAsync(pageSize: 100);
+            _orders = orders?.Items ?? new();
+
+            // Sefer planı listesi gelmezse yalnızca o sekme boş kalır.
+            try { _manifests = (await Manifests.GetManifestsAsync(pageSize: 100))?.Items ?? new(); }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { _manifests = new(); }
+
+            _presets = await LoadPlans.GetBodyPresetsAsync() ?? new();
+            _bodyType = _presets.FirstOrDefault(p => p.Type == "SemiTrailerStandard")?.Type
+                        ?? _presets.FirstOrDefault()?.Type;
+
+            _palletTypes = await LoadPlans.GetPalletTypesAsync() ?? new();
+
+            await RefreshPlansAsync();
+        }
+        catch { Snackbar.Add("Veriler yüklenemedi.", Severity.Error); }
+    }
+
+    // ── Satır düzenleme ─────────────────────────────────────────────────────
+    // Düzenlenen satırın kopyası burada tutuluyor; kullanıcı vazgeçerse liste hiç
+    // değişmemiş oluyor. ManualCargoInput bir record ve doğrudan üzerine yazılamıyor,
+    // zaten yazılabilseydi de "vazgeç" mümkün olmazdı.
+    private int? _editIndex;
+    private string _editLabel = string.Empty;
+    private string _editStacking = "Stackable";
+    private double? _editMaxOnTop;
+    private int? _editMaxStackCount;
+    private double _editLength, _editWidth, _editHeight;
+    private int _editQuantity;
+    private double _editWeight;
+    private string _editRotation = "RotateXY";
+    private string? _editGroup;
+    private int? _editStop;
+
+    private void BeginEdit(int index)
+    {
+        if (index < 0 || index >= _items.Count) return;
+
+        var item = _items[index];
+
+        _editIndex = index;
+        _editLabel = item.Label;
+        _editLength = FromMm(item.LengthMm);
+        _editWidth = FromMm(item.WidthMm);
+        _editHeight = FromMm(item.HeightMm);
+        _editRotation = item.AllowedRotations;
+        _editGroup = item.Group;
+        _editStop = item.DeliverySequence;
+        _editWeight = item.WeightKg;
+        _editQuantity = item.Quantity;
+        _editStacking = item.StackingRule;
+        _editMaxOnTop = item.MaxStackWeightOnTopKg;
+        _editMaxStackCount = item.MaxStackCount;
+    }
+
+    private void SaveEdit()
+    {
+        if (_editIndex is not { } index || index >= _items.Count) return;
+        if (string.IsNullOrWhiteSpace(_editLabel)) return;
+
+        // Sku ve döndürme kuralı gibi ekranda görünmeyen alanlar korunuyor. Yeni bir
+        // kayıt kurmak, kullanıcının hiç dokunmadığı alanları sessizce varsayılana
+        // döndürmek olurdu.
+        _items[index] = _items[index] with
+        {
+            Label = _editLabel.Trim(),
+            LengthMm = Math.Max(1, ToMm(_editLength)),
+            WidthMm = Math.Max(1, ToMm(_editWidth)),
+            HeightMm = Math.Max(1, ToMm(_editHeight)),
+            AllowedRotations = _editRotation,
+            Group = string.IsNullOrWhiteSpace(_editGroup) ? null : _editGroup.Trim(),
+            DeliverySequence = _editStop,
+            WeightKg = _editWeight,
+            Quantity = _editQuantity,
+            StackingRule = _editStacking,
+            // Kurala uymayan değer taşınmaz: kural değişince eski sınır sessizce kalmasın.
+            MaxStackWeightOnTopKg = _editStacking == "FragileTopOnly" ? _editMaxOnTop : null,
+            MaxStackCount = _editStacking is "Stackable" or "FragileTopOnly" ? _editMaxStackCount : null,
+        };
+
+        _editIndex = null;
+    }
+
+    private void CancelEdit() => _editIndex = null;
+
+    private void RemoveItem(int index)
+    {
+        if (index < 0 || index >= _items.Count) return;
+
+        _items.RemoveAt(index);
+
+        // Silinen satır düzenlemedeyse düzenleme kapanmalı; sonraki satırlar kaydığı
+        // için açık kalan düzenleme yanlış kalemi gösterirdi.
+        _editIndex = null;
+    }
+
+    // ── Excel'den yük listesi ───────────────────────────────────────────────
+    private const long MaxSheetBytes = 5 * 1024 * 1024;
+    private List<string> _importErrors = new();
+
+    private async Task DownloadTemplateAsync()
+    {
+        try
+        {
+            using var streamRef = new DotNetStreamReference(await LoadPlans.DownloadCargoTemplateAsync());
+            await JS.InvokeVoidAsync("downloadFileFromStream", "yuk-listesi.xlsx", streamRef);
+        }
+        catch (HttpRequestException) { Snackbar.Add("Şablon indirilemedi.", Severity.Error); }
+    }
+
+    /// <summary>Dosyadaki kalemleri listeye ekler; mevcut kalemler korunur.</summary>
+    private async Task ImportCargoAsync(IBrowserFile? file)
+    {
+        if (file is null) return;
+        if (file.Size > MaxSheetBytes)
+        {
+            Snackbar.Add("Yük listesi en fazla 5 MB olabilir.", Severity.Error);
+            return;
+        }
+
+        _busy = true;
+        _importErrors = new();
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxSheetBytes);
+            var (result, error) = await LoadPlans.ImportCargoAsync(stream, file.Name, _unit);
+            if (result is null)
+            {
+                Snackbar.Add(error ?? "Dosya okunamadı.", Severity.Error);
+                return;
+            }
+
+            CancelEdit();
+            _items.AddRange(result.Items);
+            _importErrors = result.Errors;
+            if (result.Items.Count > 0)
+                Snackbar.Add($"{result.Items.Count} kalem listeye eklendi.", Severity.Success);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            Snackbar.Add("Dosya okunamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private void AddItem()
+    {
+        _items.Add(new ManualCargoInput(
+            _label.Trim(), Math.Max(1, ToMm(_length)), Math.Max(1, ToMm(_width)), Math.Max(1, ToMm(_height)),
+            _weight, _quantity, null, _stackingRule, _rotation,
+            MaxStackWeightOnTopKg: _stackingRule == "FragileTopOnly" ? _maxOnTop : null,
+            MaxStackCount: _stackingRule is "Stackable" or "FragileTopOnly" ? _maxStackCount : null,
+            Group: string.IsNullOrWhiteSpace(_group) ? null : _group.Trim(),
+            DeliverySequence: _stop));
+
+        // Yalnızca ad temizleniyor: aynı ölçüdeki kalemleri arka arkaya eklemek yaygın.
+        // Ama diğer alanlar durduğu için üstteki form, az önce eklenen satırı
+        // düzenliyormuş gibi görünüyordu; satırlar artık kendi üzerinden düzenleniyor.
+        _label = string.Empty;
+        _editIndex = null;
+    }
+
+    /// <summary>Aracın aks geometrisi ve dingil bölgeleri; yeni planlar kaydedilen değeri kullanır.</summary>
+    private async Task OpenAxlesAsync()
+    {
+        if (_vehicleId is not { } vehicleId) return;
+
+        var dialog = await DialogService.ShowAsync<VehicleAxlesDialog>("Aks ayarları",
+            new DialogParameters<VehicleAxlesDialog> { { d => d.VehicleId, vehicleId } },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, CloseButton = true });
+        if (await dialog.Result is { Canceled: false })
+            Snackbar.Add("Aks ayarları kaydedildi — yeni planlarda kullanılacak.", Severity.Success);
+    }
+
+    private async Task ApplyBodyAsync()
+    {
+        if (_vehicleId is not { } vehicleId || string.IsNullOrWhiteSpace(_bodyType)) return;
+
+        _busy = true;
+        try
+        {
+            if (await LoadPlans.SetCargoBodyAsync(vehicleId, _bodyType))
+                Snackbar.Add("Kasa ölçüleri araca uygulandı.", Severity.Success);
+            else
+                Snackbar.Add("Kasa ölçüleri uygulanamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    // ── Araç karşılaştırması ───────────────────────────────────────────────
+    private VehicleComparisonDto? _comparison;
+
+    private Task CompareManualAsync() =>
+        IncludedItems.Count == 0
+            ? Task.CompletedTask
+            : CompareAsync(() => LoadPlans.CompareVehiclesAsync(items: IncludedItems, options: Options, palletizing: Palletizing));
+
+    private Task CompareOrderAsync() =>
+        _orderId is { } orderId
+            ? CompareAsync(() => LoadPlans.CompareVehiclesAsync(orderId: orderId, options: Options, palletizing: Palletizing))
+            : Task.CompletedTask;
+
+    private Task CompareManifestAsync() =>
+        _manifestId is { } manifestId
+            ? CompareAsync(() => LoadPlans.CompareVehiclesAsync(manifestId: manifestId, options: Options, palletizing: Palletizing,
+                orders: ManifestChoices))
+            : Task.CompletedTask;
+
+    private async Task CompareAsync(Func<Task<VehicleComparisonDto?>> compare)
+    {
+        _busy = true;
+        try
+        {
+            _comparison = await compare();
+            if (_comparison is null)
+                Snackbar.Add("Karşılaştırma yapılamadı — ölçülü kalem bulunamadı.", Severity.Warning);
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("Karşılaştırma yapılamadı.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PlanManualAsync()
+    {
+        var included = IncludedItems;
+        if (_vehicleId is not { } vehicleId || included.Count == 0) return;
+
+        await RunPlanAsync(() => LoadPlans.CreateManualAsync(
+            vehicleId, $"Deneme planı ({included.Count} kalem)", included, options: Options, palletizing: Palletizing));
+    }
+
+    private async Task PlanFromOrderAsync()
+    {
+        if (_vehicleId is not { } vehicleId || _orderId is not { } orderId) return;
+
+        await RunPlanAsync(() => LoadPlans.CreateFromOrderAsync(orderId, vehicleId, Options, Palletizing));
+    }
+
+    private async Task PlanFromManifestAsync()
+    {
+        if (_manifestId is not { } manifestId) return;
+
+        await RunPlanAsync(() => LoadPlans.CreateFromManifestAsync(manifestId, _vehicleId, Options, Palletizing, ManifestChoices));
+    }
+
+    /// <summary>Plan üretimi + sonucu yükleme akışı — üç sekme de bunu kullanır.</summary>
+    private async Task RunPlanAsync(Func<Task<Guid?>> create)
+    {
+        _busy = true;
+        try
+        {
+            var planId = await create();
+            if (planId is null)
+            {
+                Snackbar.Add("Plan üretilemedi — aracın kasa ölçüsü tanımlı mı, kolilerin ölçüsü girilmiş mi?",
+                    Severity.Error);
+                return;
+            }
+
+            await LoadPlanAsync(planId.Value);
+            await RefreshPlansAsync();
+        }
+        catch { Snackbar.Add("Plan üretilemedi.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    // ── Birden çok araca bölme ──────────────────────────────────────────────
+    private Task SplitManualAsync()
+    {
+        var included = IncludedItems;
+        return SplitAsync(c => LoadPlans.SplitAsync(
+            c, $"Deneme planı ({included.Count} kalem)", items: included, options: Options, palletizing: Palletizing));
+    }
+
+    private Task SplitOrderAsync() =>
+        SplitAsync(c => LoadPlans.SplitAsync(c, orderId: _orderId, options: Options, palletizing: Palletizing));
+
+    private Task SplitManifestAsync() =>
+        SplitAsync(c => LoadPlans.SplitAsync(
+            c, manifestId: _manifestId, orders: ManifestChoices, options: Options, palletizing: Palletizing));
+
+    private async Task SplitAsync(Func<SplitLoadChoice, Task<SplitLoadResult?>> split)
+    {
+        var dialog = await DialogService.ShowAsync<SplitLoadDialog>(
+            "Yükü araçlara böl", new DialogParameters<SplitLoadDialog> { { d => d.Vehicles, _vehicles } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false, Data: SplitLoadChoice choice }) return;
+
+        _busy = true;
+        try
+        {
+            if (await split(choice) is not { Plans.Count: > 0 } result)
+            {
+                Snackbar.Add("Yük bölünemedi — araçların kasa ölçüsü ve kolilerin ölçüsü girilmiş mi?", Severity.Error);
+                return;
+            }
+
+            await OpenPlanAsync(result.Plans[0].PlanId);
+            await RefreshPlansAsync();
+            var text = result.Plans.Count == 1 ? "Yük tek araca sığdı." : $"Yük {result.Plans.Count} araca bölündü.";
+            if (result.LeftBehindCount > 0) text += $" {result.LeftBehindCount} parça hiçbirine sığmadı.";
+            Snackbar.Add(text, result.LeftBehindCount > 0 ? Severity.Warning : Severity.Success);
+        }
+        catch (HttpRequestException) { Snackbar.Add("Yük bölünemedi.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Planı bildirim göstermeden açar.</summary>
+    private async Task OpenPlanAsync(Guid planId) => _plan = await LoadPlans.GetPlanAsync(planId);
+
+    private async Task LoadPlanAsync(Guid planId)
+    {
+        _plan = await LoadPlans.GetPlanAsync(planId);
+
+        if (_plan is { } detail)
+        {
+            var message = detail.Plan.UnplacedCount > 0
+                ? $"Plan hazır — {detail.Plan.UnplacedCount} parça sığmadı."
+                : $"Plan hazır — hacim %{detail.Plan.VolumeUtilizationPercent:0.0}";
+
+            Snackbar.Add(message, detail.Plan.UnplacedCount > 0 ? Severity.Warning : Severity.Success);
+        }
+    }
+
+    private async Task RefreshPlansAsync()
+    {
+        var plans = await LoadPlans.GetPlansAsync(pageSize: 10);
+        _recentPlans = plans?.Items ?? new();
+    }
+
+    /// <summary>İstif kuralı ve varsa sınırları tek satırda: "Kırılabilir · üstüne ≤ 50 kg · en fazla 3 kat".</summary>
+    private static string StackingSummary(ManualCargoInput item)
+    {
+        var text = StackingLabel(item.StackingRule);
+        if (item.StackingRule == "FragileTopOnly")
+            text += item.MaxStackWeightOnTopKg is { } kg ? $" · üstüne ≤ {kg:0.#} kg" : " · üstüne ≤ kendi ağırlığı";
+        if (item.MaxStackCount is { } count)
+            text += $" · en fazla {count} kat";
+        return text;
+    }
+
+    private static string StackingLabel(string rule) => rule switch
+    {
+        "NotStackable" => "Üstüne konamaz",
+        "FragileTopOnly" => "Kırılabilir",
+        "MustBeOnTop" => "En üstte",
+        _ => "Serbest",
+    };
+
+    private static string SourceLabel(string source) => source switch
+    {
+        "Order" => "Sipariş",
+        "Manifest" => "Sefer planı",
+        _ => "Serbest",
+    };
+}

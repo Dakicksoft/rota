@@ -1,0 +1,328 @@
+@page "/vehicles"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@inject VehicleService VehicleService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Araçlar</PageTitle>
+
+<PageShell Title="Araçlar" Description="Filodaki araçlar, kasa ölçüleri ve soğuk zincir donanımı.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => OpenForm(null))" Disabled="_busy">
+            Araç Ekle
+        </MudButton>
+    </Actions>
+    <ChildContent>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_vehicles.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.LocalShipping"
+                    Title="Henüz araç yok"
+                    Description="Araç eklediğinizde yük planlama, bakım takibi ve sefer ataması açılır." />
+    }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_vehicles" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Ad</MudTh>
+                <MudTh>Plaka</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh>Ekipman</MudTh>
+                <MudTh>Konum</MudTh>
+                <MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ad">
+                    @context.Name
+                    @if (!string.IsNullOrWhiteSpace(context.Make) || !string.IsNullOrWhiteSpace(context.Model))
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            @($"{context.Make} {context.Model} {context.Year}".Trim())
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Plaka"><LicensePlate Value="@context.PlateNumber" /></MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@(IsRetired(context) ? Color.Warning : Color.Default)">
+                        @context.StatusLabel
+                    </MudChip>
+                </MudTd>
+                <MudTd DataLabel="Ekipman">
+                    @if (string.IsNullOrEmpty(context.Equipment))
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">tanımlı değil</MudText>
+                    }
+                    else
+                    {
+                        <MudChip T="string" Size="Size.Small"
+                                 Color="@(context.Equipment == "Reefer" ? Color.Info : Color.Default)">
+                            @EquipmentLabel(context.Equipment)
+                        </MudChip>
+                        @if (context.Equipment == "Reefer"
+                             && (context.MinTemperatureC is not null || context.MaxTemperatureC is not null))
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                @context.MinTemperatureC?.ToString("0.#") / @context.MaxTemperatureC?.ToString("0.#") °C
+                            </MudText>
+                        }
+                    }
+                </MudTd>
+                <MudTd DataLabel="Konum">
+                    @* Ham koordinat ("41,0180, 29,0120") kullanıcıya bir şey söylemiyordu.
+                       Bağlantı canlı haritaya götürür; koordinat isteyen ipucunda görür. *@
+                    @if (context.Latitude.HasValue)
+                    {
+                        <MudTooltip Text="@($"{context.Latitude:0.0000}, {context.Longitude:0.0000}")">
+                            <MudLink Href="/live-map" Typo="Typo.body2" Underline="Underline.Hover">
+                                <MudIcon Icon="@Icons.Material.Outlined.Place" Size="Size.Small"
+                                         Style="vertical-align:-4px" /> Haritada gör
+                            </MudLink>
+                        </MudTooltip>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-disabled">Konum yok</MudText>
+                    }
+                </MudTd>
+                @*
+                    Satırda tek görünür eylem düzenle; geri kalanı "⋯" menüsünde. Eskiden dört
+                    ikon yan yana duruyordu ve kırmızı çöp kutusu her satırda gözü çekiyordu —
+                    en seyrek ve en geri dönüşsüz eylem en görünür olandı. Sil artık menünün
+                    sonunda, ayraçla ayrılmış.
+                *@
+                <MudTd Class="app-row-actions">
+                    <MudTooltip Text="Düzenle">
+                        <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" Disabled="_busy"
+                                       aria-label="@($"{context.Name} aracını düzenle")"
+                                       OnClick="@(() => OpenForm(context))" />
+                    </MudTooltip>
+                    <MudMenu Icon="@Icons.Material.Filled.MoreHoriz" Size="Size.Small" Dense="true" Disabled="_busy"
+                             AriaLabel="@($"{context.Name} için diğer işlemler")"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <MudMenuItem Icon="@Icons.Material.Outlined.AcUnit" OnClick="@(() => EditEquipmentAsync(context))">
+                            Ekipman ve soğuk zincir
+                        </MudMenuItem>
+                        <MudMenuItem Icon="@(IsRetired(context) ? Icons.Material.Outlined.PlayArrow : Icons.Material.Outlined.RemoveCircleOutline)"
+                                     OnClick="@(() => ToggleRetiredAsync(context))">
+                            @(IsRetired(context) ? "Filoya geri al" : "Kullanımdan kaldır")
+                        </MudMenuItem>
+                        <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error"
+                                     OnClick="@(() => DeleteAsync(context))">
+                            <span class="mud-error-text">Sil</span>
+                        </MudMenuItem>
+                    </MudMenu>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Ekleme ve düzenleme aynı form: alanlar birebir aynı, ayırmak iki kopya bakım demekti. *@
+<MudDialog @bind-Visible="_formOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing is null ? "Araç Ekle" : "Aracı Düzenle")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_form.Name" Label="Araç adı" Required="true" Immediate="true" Class="mb-3" />
+        <MudTextField @bind-Value="_form.PlateNumber" Label="Plaka" Class="mb-3" />
+        <MudGrid>
+            <MudItem xs="6"><MudTextField @bind-Value="_form.Make" Label="Marka" /></MudItem>
+            <MudItem xs="6"><MudTextField @bind-Value="_form.Model" Label="Model" /></MudItem>
+        </MudGrid>
+        <MudGrid Class="mt-1">
+            <MudItem xs="6"><MudNumericField T="int?" @bind-Value="_form.Year" Label="Model yılı" Min="1900" Max="2100" /></MudItem>
+            <MudItem xs="6"><MudTextField @bind-Value="_form.Vin" Label="Şasi no" /></MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _formOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_form.Name))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<VehicleDto> _vehicles = new();
+    private bool _loading = true;
+    private bool _busy;
+
+    private bool _formOpen;
+    private VehicleDto? _editing;
+    private VehicleForm _form = new();
+
+    private sealed class VehicleForm
+    {
+        public string Name { get; set; } = "";
+        public string? PlateNumber { get; set; }
+        public string? Make { get; set; }
+        public string? Model { get; set; }
+        public int? Year { get; set; }
+        public string? Vin { get; set; }
+    }
+
+    /// <summary>Durum sunucudan enum adıyla geliyor (<c>Retired</c>).</summary>
+    private static bool IsRetired(VehicleDto v) =>
+        string.Equals(v.Status, "Retired", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await VehicleService.GetVehiclesAsync();
+            _vehicles = result?.Items ?? new List<VehicleDto>();
+        }
+        catch
+        {
+            Snackbar.Add("Araçlar yüklenemedi. Giriş yaptığınızdan ve API'nin çalıştığından emin olun.", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenForm(VehicleDto? vehicle)
+    {
+        _editing = vehicle;
+        _form = new VehicleForm
+        {
+            Name = vehicle?.Name ?? "",
+            PlateNumber = vehicle?.PlateNumber,
+            Make = vehicle?.Make,
+            Model = vehicle?.Model,
+            Year = vehicle?.Year,
+            Vin = vehicle?.Vin,
+        };
+        _formOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_form.Name)) return;
+
+        _busy = true;
+        try
+        {
+            var ok = _editing is null
+                ? await VehicleService.CreateVehicleAsync(
+                    _form.Name, _form.PlateNumber, _form.Make, _form.Model, _form.Year, _form.Vin)
+                : await VehicleService.UpdateVehicleAsync(
+                    _editing.Id, _form.Name, _form.PlateNumber, _form.Make, _form.Model, _form.Year, _form.Vin);
+
+            if (!ok)
+            {
+                Snackbar.Add(_editing is null ? "Araç eklenemedi." : "Araç güncellenemedi.", Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(_editing is null ? "Araç eklendi." : "Araç güncellendi.", Severity.Success);
+            _formOpen = false;
+            await LoadAsync();
+        }
+        catch
+        {
+            Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleRetiredAsync(VehicleDto vehicle)
+    {
+        // Geri alırken "Available": araç boşta sayılır, yeniden göreve aday olur.
+        var target = IsRetired(vehicle) ? "Available" : "Retired";
+
+        _busy = true;
+        try
+        {
+            if (await VehicleService.SetStatusAsync(vehicle.Id, target))
+            {
+                Snackbar.Add(IsRetired(vehicle) ? "Araç filoya geri alındı." : "Araç kullanımdan kaldırıldı.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Durum değiştirilemedi.", Severity.Error);
+        }
+        catch
+        {
+            Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(VehicleDto vehicle)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Aracı sil",
+            $"{vehicle.PlateNumber ?? vehicle.Name} kalıcı olarak silinecek. Geçmişi varsa silinmez — "
+            + "bunun yerine kullanımdan kaldırabilirsiniz.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var (ok, error) = await VehicleService.DeleteVehicleAsync(vehicle.Id);
+
+            if (ok)
+            {
+                Snackbar.Add("Araç silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            else
+            {
+                // Engellenme mesajı hangi kayıtların engellediğini sayıyor; kullanıcı okuyup
+                // kullanımdan kaldırma kararı verecek, o yüzden kendiliğinden kapanmıyor.
+                Snackbar.Add(error, Severity.Warning, config => config.RequireInteraction = true);
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task EditEquipmentAsync(VehicleDto vehicle)
+    {
+        var parameters = new DialogParameters<VehicleEquipmentDialog>
+        {
+            { x => x.VehicleId, vehicle.Id },
+            { x => x.VehicleName, vehicle.PlateNumber ?? vehicle.Name },
+            { x => x.Equipment, vehicle.Equipment },
+            { x => x.MinTemperatureC, vehicle.MinTemperatureC },
+            { x => x.MaxTemperatureC, vehicle.MaxTemperatureC },
+        };
+
+        var dialog = await DialogService.ShowAsync<VehicleEquipmentDialog>(
+            "Ekipman ve soğuk zincir", parameters);
+
+        if (await dialog.Result is { Canceled: false }) await LoadAsync();
+    }
+
+    private static string EquipmentLabel(string? equipment) =>
+        Rota.ClientApp.Components.Equipment.EquipmentPicker.Equipments
+            .FirstOrDefault(e => e.Value == equipment).Label ?? equipment ?? "—";
+}

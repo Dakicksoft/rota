@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Rampada yükleme listesi.
+
+    Konsoldaki yükleme planının adımları: art arda yüklenen aynı kalemler tek satır. Sürücü
+    (ya da depoda telefonu tutan kişi) adım kasaya girdikçe "Yüklendi"ye dokunur; kim ve ne
+    zaman sunucuda yazılır, konsolda da aynı anda görünür. Sıra sunucudan gelir.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:Rota.Mobile.Services"
+             x:Class="Rota.Mobile.Pages.LoadingPage"
+             Title="Yükleme">
+
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- ── İlerleme ve sıradaki adım ───────────────────────────────── -->
+        <Border Grid.Row="0" x:Name="HeaderCard" Style="{StaticResource Card}"
+                Margin="16,12,16,4" IsVisible="False">
+            <VerticalStackLayout Spacing="8">
+                <Label x:Name="PlanLabel" Style="{StaticResource Caption}" />
+                <ProgressBar x:Name="LoadProgress" ProgressColor="{StaticResource Success}" />
+                <Label x:Name="ProgressLabel" FontSize="15" FontFamily="GeistSemibold" />
+                <Label x:Name="NextLabel" Style="{StaticResource Caption}" />
+            </VerticalStackLayout>
+        </Border>
+
+        <RefreshView Grid.Row="1" x:Name="Refresher" Refreshing="OnRefreshing">
+            <CollectionView x:Name="StepList" SelectionMode="None">
+
+                <CollectionView.EmptyView>
+                    <Grid Padding="32,60">
+                        <VerticalStackLayout Spacing="14" HorizontalOptions="Center">
+                            <Label Text="Yükleme planı yok"
+                                   Style="{StaticResource SectionTitle}"
+                                   HorizontalTextAlignment="Center" />
+                            <Label Text="Seferiniz için bir yükleme planı hazırlandığında adımlar burada görünecek. Aşağı çekerek yenileyebilirsiniz."
+                                   Style="{StaticResource Caption}"
+                                   HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Grid>
+                </CollectionView.EmptyView>
+
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="services:DriverLoadingStep">
+                        <Border Style="{StaticResource Card}" Margin="16,6" Padding="14">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                <Border Grid.Column="0" WidthRequest="30" HeightRequest="30" Padding="0"
+                                        StrokeShape="RoundRectangle 15" StrokeThickness="0"
+                                        VerticalOptions="Center" BackgroundColor="{StaticResource Primary}">
+                                    <Label Text="{Binding NumberLabel}" FontSize="13"
+                                           FontFamily="GeistSemibold"
+                                           TextColor="{StaticResource White}"
+                                           HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Border>
+
+                                <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                    <Label Text="{Binding Title}" FontSize="15" FontFamily="GeistSemibold"
+                                           LineBreakMode="TailTruncation" />
+                                    <Label Text="{Binding Subtitle}" Style="{StaticResource Caption}" />
+                                </VerticalStackLayout>
+
+                                <Button Grid.Column="2" Text="{Binding ActionText}"
+                                        FontSize="12" Padding="12,4" HeightRequest="34"
+                                        VerticalOptions="Center"
+                                        Clicked="OnStepClicked" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+</ContentPage>

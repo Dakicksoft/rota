@@ -1,0 +1,310 @@
+@page "/ledger/invoices"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject LedgerInvoiceService InvoiceService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Faturalar</PageTitle>
+
+<PageShell Title="Faturalar" Description="Satış faturaları, tahsilat ve e-Fatura durumu">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+        OnClick="@(() => _createOpen = !_createOpen)">Yeni Fatura</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_createOpen">
+        <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Fatura kalemi</MudText>
+            <MudGrid>
+                <MudItem xs="12" md="4"><MudTextField @bind-Value="_desc" Label="Açıklama" Required="true" Immediate="true" /></MudItem>
+                <MudItem xs="6" md="2"><MudNumericField @bind-Value="_unitPriceTl" Label="Birim fiyat (TL)" Min="0" Format="F2" /></MudItem>
+                <MudItem xs="6" md="2"><MudNumericField @bind-Value="_qty" Label="Miktar" Min="0.01m" Format="F2" /></MudItem>
+                <MudItem xs="6" md="2">
+                    <MudSelect T="decimal" @bind-Value="_vat" Label="KDV" Dense="true">
+                        <MudSelectItem T="decimal" Value="20m">%20</MudSelectItem>
+                        <MudSelectItem T="decimal" Value="10m">%10</MudSelectItem>
+                        <MudSelectItem T="decimal" Value="1m">%1</MudSelectItem>
+                        <MudSelectItem T="decimal" Value="0m">%0 (istisna)</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2"><MudTextField @bind-Value="_unit" Label="Birim" Placeholder="adet" /></MudItem>
+                <MudItem xs="12" md="4">
+                    <MudSelect T="VatWithholdingPresetDto" @bind-Value="_withholding" Label="KDV tevkifatı"
+                               Dense="true" Clearable="true"
+                               ToStringFunc="@(p => p is null ? "Yok" : $"{p.Code} · {p.Name} ({p.Numerator}/{p.Denominator})")">
+                        @foreach (var preset in _presets)
+                        {
+                            <MudSelectItem T="VatWithholdingPresetDto" Value="preset">
+                                @preset.Code · @preset.Name (@preset.Numerator/@preset.Denominator)
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Boş bırakılırsa carinin varsayılan tevkifatı uygulanır. Oranlar tebliğle
+                        değişir; ön tanımlar yalnızca hızlı seçimdir.
+                    </MudText>
+                </MudItem>
+            </MudGrid>
+
+            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Satır: @Tl(LineTotal) + KDV @Tl(LineVat)
+                    @if (WithheldPreview > 0)
+                    {
+                        <text> − tevkifat @Tl(WithheldPreview)</text>
+                    }
+                    = <b>@Tl(LineTotal + LineVat - WithheldPreview)</b>
+                </MudText>
+                <MudStack Row>
+                    <MudButton OnClick="@(() => _createOpen = false)">Vazgeç</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               Disabled="@(_busy || string.IsNullOrWhiteSpace(_desc) || _unitPriceTl <= 0)"
+                               OnClick="CreateAsync">Faturayı Kes</MudButton>
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudGrid Class="mb-3">
+        <MudItem xs="12" md="4">
+            <MudSelect T="string" Value="_statusFilter" ValueChanged="OnStatusChanged" Label="Durum" Dense="true" Clearable="true">
+                <MudSelectItem T="string" Value="@("Draft")">Taslak</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Sent")">Gönderildi</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Partial")">Kısmi tahsil</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Paid")">Tahsil edildi</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Overdue")">Vadesi geçti</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+
+    <MudTable Breakpoint="Breakpoint.Md" Items="_invoices" Dense="true" Hover="true" Loading="_loading" Elevation="0" Outlined="true">
+        <HeaderContent>
+            <MudTh>Fatura</MudTh>
+            <MudTh>Tarih / Vade</MudTh>
+            <MudTh Style="text-align:right">Tutar</MudTh>
+            <MudTh Style="text-align:right">Kalan</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>e-Fatura</MudTh>
+            <MudTh Style="text-align:right">İşlem</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Fatura">
+                <MudText Typo="Typo.body2" Class="app-mono">@context.Number</MudText>
+                @if (context.RevenueRecognized)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">gelir tahakkuk etti</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Tarih">
+                @* Caption satır içi <span> olarak çiziliyor; tarih düz metin kalınca ikisi
+                   "29.07.2026vade 28.08.2026" diye yapışıyordu. Tarih kendi satırında. *@
+                <MudText Typo="Typo.body2">@context.IssueDate.ToString("dd.MM.yyyy")</MudText>
+                @if (context.DueDate is { } due)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Vade @due.ToString("dd.MM.yyyy")</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Tutar" Style="text-align:right">
+                <MudText Typo="Typo.body2">@Tl(context.Total)</MudText>
+                @if (context.WithheldVat > 0)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        KDV @Tl(context.TaxTotal) · tevkifat
+                        @context.WithholdingNumerator/@context.WithholdingDenominator
+                        −@Tl(context.WithheldVat)
+                    </MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">KDV @Tl(context.TaxTotal)</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Kalan" Style="text-align:right">@Tl(context.Balance)</MudTd>
+            <MudTd DataLabel="Durum">
+                <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">@StatusLabel(context.Status)</MudChip>
+            </MudTd>
+            <MudTd DataLabel="e-Fatura">
+                @if (string.IsNullOrWhiteSpace(context.EInvoiceStatus))
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">—</MudText>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@EInvoiceColor(context.EInvoiceStatus)">
+                        @EInvoiceLabel(context.EInvoiceStatus)
+                    </MudChip>
+                }
+            </MudTd>
+            <MudTd Style="text-align:right">
+                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true">
+                    @if (context.Balance > 0)
+                    {
+                        <MudMenuItem OnClick="@(() => PayAsync(context))">Tahsilat işle</MudMenuItem>
+                    }
+                    @if (!context.RevenueRecognized)
+                    {
+                        <MudMenuItem OnClick="@(() => RecogniseAsync(context))">Gelir tahakkuk ettir</MudMenuItem>
+                    }
+                    <MudMenuItem OnClick="@(() => ShowXmlAsync(context))">UBL-TR XML önizle</MudMenuItem>
+                    <MudMenuItem OnClick="@(() => SendEInvoiceAsync(context))">e-Fatura gönder</MudMenuItem>
+                </MudMenu>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent><MudText Typo="Typo.body2">Fatura bulunamadı.</MudText></NoRecordsContent>
+    </MudTable>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private List<LedgerInvoiceDto> _invoices = new();
+    private bool _loading = true, _busy, _createOpen;
+    private string? _statusFilter;
+
+    private string _desc = string.Empty;
+    private string? _unit;
+    private decimal _unitPriceTl, _qty = 1, _vat = 20m;
+
+    private List<VatWithholdingPresetDto> _presets = [];
+    private VatWithholdingPresetDto? _withholding;
+
+    // Önizleme kullanıcıya TL gösterir; API'ye kuruş gider.
+    private long LineTotal => (long)Math.Round(_unitPriceTl * 100 * _qty, MidpointRounding.AwayFromZero);
+    private long LineVat => (long)Math.Round(LineTotal * _vat / 100m, MidpointRounding.AwayFromZero);
+
+    /// <summary>Tevkif edilecek KDV önizlemesi — sunucudaki kesir hesabıyla aynı yuvarlama.</summary>
+    private long WithheldPreview => _withholding is { Denominator: > 0 } w
+        ? (long)Math.Round(LineVat * (decimal)w.Numerator / w.Denominator, MidpointRounding.AwayFromZero)
+        : 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _presets = await InvoiceService.GetWithholdingPresetsAsync() ?? [];
+        await LoadAsync();
+    }
+
+    private async Task OnStatusChanged(string? status)
+    {
+        _statusFilter = status;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var result = await InvoiceService.GetInvoicesAsync(status: _statusFilter);
+            _invoices = result?.Items ?? new();
+        }
+        catch { Snackbar.Add("Faturalar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task CreateAsync()
+    {
+        _busy = true;
+        try
+        {
+            var line = new InvoiceLinePayload(
+                _desc, (long)Math.Round(_unitPriceTl * 100, MidpointRounding.AwayFromZero),
+                _qty, _vat, 0, string.IsNullOrWhiteSpace(_unit) ? null : _unit);
+
+            if (!await InvoiceService.CreateAsync([line], null, null, null, null, _withholding))
+            {
+                Snackbar.Add("Fatura oluşturulamadı.", Severity.Error);
+                return;
+            }
+
+            _desc = string.Empty; _unitPriceTl = 0; _qty = 1; _unit = null; _createOpen = false;
+            Snackbar.Add("Fatura kesildi.", Severity.Success);
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PayAsync(LedgerInvoiceDto invoice)
+    {
+        // Basit akış: kalan bakiyenin tamamı tahsil edilir; kısmi tahsilat API'de destekli.
+        if (await InvoiceService.RecordPaymentAsync(invoice.Id, invoice.Balance))
+        {
+            Snackbar.Add($"{Tl(invoice.Balance)} tahsil edildi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Tahsilat işlenemedi.", Severity.Error);
+    }
+
+    private async Task RecogniseAsync(LedgerInvoiceDto invoice)
+    {
+        if (await InvoiceService.RecogniseRevenueAsync(invoice.Id))
+        {
+            Snackbar.Add("Gelir tahakkuku yazıldı (120 / 600 + 391).", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Gelir tahakkuku uygulanamadı.", Severity.Error);
+    }
+
+    private async Task ShowXmlAsync(LedgerInvoiceDto invoice)
+    {
+        var xml = await InvoiceService.GetEInvoiceXmlAsync(invoice.Id);
+        if (xml is null) { Snackbar.Add("XML üretilemedi.", Severity.Error); return; }
+
+        var parameters = new DialogParameters<XmlPreviewDialog> { { x => x.Xml, xml }, { x => x.Title, invoice.Number } };
+        await DialogService.ShowAsync<XmlPreviewDialog>("UBL-TR 1.2", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+    }
+
+    private async Task SendEInvoiceAsync(LedgerInvoiceDto invoice)
+    {
+        if (await InvoiceService.SendEInvoiceAsync(invoice.Id))
+        {
+            Snackbar.Add("e-Fatura işlendi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("e-Fatura gönderilemedi.", Severity.Error);
+    }
+
+    private static string Tl(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Paid" => Color.Success,
+        "Partial" => Color.Info,
+        "Overdue" => Color.Error,
+        "Canceled" or "Refunded" => Color.Default,
+        "Sent" or "Viewed" => Color.Primary,
+        _ => Color.Warning,
+    };
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Draft" => "Taslak",
+        "Sent" => "Gönderildi",
+        "Viewed" => "Görüldü",
+        "Partial" => "Kısmi",
+        "Paid" => "Tahsil edildi",
+        "Overdue" => "Vadesi geçti",
+        "Canceled" => "İptal",
+        "Refunded" => "İade",
+        _ => status,
+    };
+
+    private static Color EInvoiceColor(string? status) => status switch
+    {
+        "sent" or "accepted" => Color.Success,
+        "error" or "rejected" => Color.Error,
+        _ => Color.Info,
+    };
+
+    private static string EInvoiceLabel(string? status) => status switch
+    {
+        "prepared" => "Hazırlandı",
+        "sent" => "Gönderildi",
+        "accepted" => "Kabul",
+        "rejected" => "Ret",
+        "error" => "Hata",
+        _ => status ?? "—",
+    };
+}

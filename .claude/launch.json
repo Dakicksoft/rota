@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Rota.Api", "--launch-profile", "https"],
+      "port": 7342,
+      "url": "https://localhost:7342"
+    },
+    {
+      "name": "konsol",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Rota.ClientApp", "--launch-profile", "https"],
+      "port": 7823,
+      "url": "https://localhost:7823"
+    },
+    {
+      "name": "portal",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Rota.PortalApp", "--launch-profile", "https"],
+      "port": 7145,
+      "url": "https://localhost:7145"
+    },
+    {
+      "name": "vitrin",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Rota.StoreApp", "--launch-profile", "https"],
+      "port": 7146,
+      "url": "https://localhost:7146"
+    }
+  ]
+}

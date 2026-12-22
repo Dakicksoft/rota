@@ -1,0 +1,54 @@
+@*
+    Rota amblemi — "yükselen güzergâh".
+    Alçaktan başlayıp sağa yükselen çizgi yolu, ucundaki dolu daire varış noktasını gösterir.
+
+    İki renkli çalışır: çizgi marka lacivertini, varış noktası sinyal amberini taşır. Tek renk
+    gerektiğinde (koyu zemin, monokrom baskı) AccentColor da Color'a eşitlenir.
+
+    Çizgi kalınlığı küçük boyutlarda otomatik artar: 16 px'te 3.6 birimlik stroke kaybolduğu
+    için ölçekle ters orantılı bir düzeltme uygulanır.
+*@
+
+<svg width="@Size" height="@Size" viewBox="0 0 48 48" fill="none"
+     xmlns="http://www.w3.org/2000/svg" style="@Style" class="@Class"
+     role="img" aria-label="Rota">
+    <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+          stroke="@Color" stroke-width="@StrokeWidth" stroke-linecap="round" fill="none" />
+    <circle cx="34" cy="14" r="@DotRadius" fill="@(AccentColor ?? Color)" />
+</svg>
+
+@code {
+    [Parameter] public string? Style { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Kenar uzunluğu (px). Marka kılavuzu minimum 16 px önerir.</summary>
+    [Parameter] public int Size { get; set; } = 32;
+
+    /// <summary>
+    /// Güzergâh çizgisinin rengi. Varsayılan <c>currentColor</c>, üst öğenin metin rengini
+    /// devralır. Marka renkleri: #14375F (açık zemin), #F59E0B (lacivert zemin).
+    /// </summary>
+    [Parameter] public string Color { get; set; } = "currentColor";
+
+    /// <summary>
+    /// Varış noktasının rengi. Verilmezse çizgiyle aynı renk kullanılır (monokrom).
+    /// İki renkli kullanımda #F59E0B (sinyal amberi).
+    /// </summary>
+    [Parameter] public string? AccentColor { get; set; }
+
+    /// <summary>Küçük boyutta çizgi kaybolmasın diye kalınlık ölçeğe göre ayarlanır.</summary>
+    private string StrokeWidth => Size switch
+    {
+        <= 16 => "5",
+        <= 24 => "4.2",
+        <= 40 => "3.8",
+        _ => "3.6",
+    };
+
+    private string DotRadius => Size switch
+    {
+        <= 16 => "5.4",
+        <= 24 => "4.8",
+        _ => "4.4",
+    };
+}

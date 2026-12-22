@@ -1,0 +1,53 @@
+<div class="@(Divider ? "py-3" : "pt-3")">
+    <MudStack Row Breakpoint="Breakpoint.Sm" Justify="Justify.SpaceBetween"
+              AlignItems="AlignItems.Center" Spacing="2">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@Label</MudText>
+            @if (!string.IsNullOrEmpty(Hint))
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Hint</MudText>
+            }
+        </MudStack>
+
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            @if (ValueContent is not null)
+            {
+                @ValueContent
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="font-weight-medium"
+                         Style="@(Monospace ? "font-family:var(--mud-typography-monospace,monospace);" : "")">
+                    @(string.IsNullOrWhiteSpace(Value) ? "—" : Value)
+                </MudText>
+            }
+            @Action
+        </MudStack>
+    </MudStack>
+</div>
+
+@if (Divider)
+{
+    <MudDivider />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Etiketin altındaki küçük açıklama.</summary>
+    [Parameter] public string? Hint { get; set; }
+
+    /// <summary>Düz metin yerine özel içerik (rozet, ikon vb.).</summary>
+    [Parameter] public RenderFragment? ValueContent { get; set; }
+
+    /// <summary>Satırın sağ ucundaki eylem (buton, anahtar).</summary>
+    [Parameter] public RenderFragment? Action { get; set; }
+
+    /// <summary>Kurtarma kodu gibi sabit genişlikli gösterilmesi gereken değerler için.</summary>
+    [Parameter] public bool Monospace { get; set; }
+
+    /// <summary>Son satırda kapatılır — listenin altında boşta çizgi kalmasın.</summary>
+    [Parameter] public bool Divider { get; set; } = true;
+}

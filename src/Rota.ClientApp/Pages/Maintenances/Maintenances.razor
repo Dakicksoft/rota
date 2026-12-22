@@ -1,0 +1,359 @@
+@page "/maintenances"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@using Rota.ClientApp.Services.Vehicles
+@attribute [Authorize]
+@inject MaintenanceService MaintenanceApi
+@inject VehicleService Vehicles
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Bakım</PageTitle>
+
+<PageShell Title="Araç Bakımı" Description="Planlı ve arıza kaynaklı bakımlar, işçilik ve parça maliyetiyle.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => _showCreate = !_showCreate)">Bakım Kaydı</MudButton>
+    </Actions>
+    <ChildContent>
+
+    <MudCollapse Expanded="_showCreate">
+        <MudPaper Class="pa-4 mb-4" Outlined="true" Elevation="0">
+            <MudGrid>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_title" Label="Başlık" Required="true" /></MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="Guid?" @bind-Value="_vehicleId" Label="Araç" Dense="true" Clearable="true">
+                        @foreach (var vehicle in _vehicles)
+                        {
+                            <MudSelectItem T="Guid?" Value="@vehicle.Id">@VehicleLabel(vehicle)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="string" @bind-Value="_type" Label="Tür" Dense="true">
+                        @foreach (var (value, label) in Types)
+                        {
+                            <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField @bind-Value="_laborCost" Label="İşçilik (TL)" Min="0" Format="N2" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField @bind-Value="_partsCost" Label="Parça (TL)" Min="0" Format="N2" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudDatePicker @bind-Date="_scheduledAt" Label="Planlanan tarih" />
+                </MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_description" Label="Açıklama" /></MudItem>
+            </MudGrid>
+            <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                <MudButton OnClick="@(() => _showCreate = false)">Vazgeç</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">Kaydet</MudButton>
+            </MudStack>
+        </MudPaper>
+    </MudCollapse>
+
+    <MudChipSet T="string" SelectedValue="@_statusFilter" SelectedValueChanged="FilterAsync"
+                SelectionMode="SelectionMode.SingleSelection" Class="mb-3">
+        <MudChip T="string" Value="@("")" Text="Tümü" />
+        @foreach (var (value, label) in Statuses)
+        {
+            <MudChip T="string" Value="@value" Text="@label" />
+        }
+    </MudChipSet>
+
+    @if (_loading)
+    {
+        <ContentLoader Rows="5" />
+    }
+    else if (_items.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.Build" Title="Henüz bakım kaydı yok" Description="Bakım maliyetleri araç kârlılığı ve filo gideri raporlarına girer." />
+    }
+    else
+    {
+        <TableFrame>
+        <MudTable Items="_items" Hover="true" Dense="true" Elevation="0" Outlined="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent>
+                <MudTh>Başlık</MudTh><MudTh>Araç</MudTh><MudTh>Tür</MudTh><MudTh>Durum</MudTh>
+                <MudTh Style="text-align:right">İşçilik</MudTh>
+                <MudTh Style="text-align:right">Parça</MudTh>
+                <MudTh Style="text-align:right">Toplam</MudTh>
+                <MudTh>Planlanan</MudTh><MudTh Style="width:1%"></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Başlık">@context.Title</MudTd>
+                <MudTd DataLabel="Araç">@PlateOf(context.VehicleId)</MudTd>
+                <MudTd DataLabel="Tür">@TypeLabel(context.Type)</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">@StatusLabel(context.Status)</MudChip>
+                </MudTd>
+                <MudTd DataLabel="İşçilik" Style="text-align:right">@Money(context.LaborCost)</MudTd>
+                <MudTd DataLabel="Parça" Style="text-align:right">@Money(context.PartsCost)</MudTd>
+                <MudTd DataLabel="Toplam" Style="text-align:right"><b>@Money(context.TotalCost)</b></MudTd>
+                <MudTd DataLabel="Planlanan">@(context.ScheduledAt?.ToString("dd.MM.yyyy") ?? "—")</MudTd>
+                <MudTd>
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <MudMenuItem Icon="@Icons.Material.Filled.Edit"
+                                     OnClick="@(() => OpenEdit(context))">Düzenle</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Delete"
+                                     OnClick="@(() => DeleteAsync(context))">Sil</MudMenuItem>
+
+                        @* Durum değişikliği yalnızca kapanmamış kayıtlarda. *@
+                        @if (context.Status != "completed" && context.Status != "cancelled")
+                        {
+                            <MudDivider />
+                            @foreach (var (value, label) in Statuses.Where(s => s.Value != context.Status))
+                            {
+                                <MudMenuItem OnClick="@(() => SetStatusAsync(context.Id, value))">@label</MudMenuItem>
+                            }
+                        }
+                    </MudMenu>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+        </TableFrame>
+
+        <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-3">
+            <MudStack Row Justify="Justify.SpaceBetween">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">@_items.Count kayıt</MudText>
+                <MudText Typo="Typo.body2">Toplam maliyet: <b>@Money(_items.Sum(i => i.TotalCost))</b></MudText>
+            </MudStack>
+        </MudPaper>
+    }
+    </ChildContent>
+</PageShell>
+
+@* Düzenleme durumu içermiyor: durumu satır menüsündeki akış yürütüyor. Aynı forma
+   konsaydı maliyeti düzelten kullanıcı kapanmış bir bakımı yeniden açabilirdi. *@
+<MudDialog @bind-Visible="_editOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Bakım kaydını düzelt</MudText></TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_editTitle" Label="Başlık" Required="true" Immediate="true" Class="mb-3" />
+        <MudGrid>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="Guid?" @bind-Value="_editVehicleId" Label="Araç" Dense="true" Clearable="true">
+                    @foreach (var vehicle in _vehicles)
+                    {
+                        <MudSelectItem T="Guid?" Value="@vehicle.Id">@VehicleLabel(vehicle)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudSelect T="string" @bind-Value="_editType" Label="Tür" Dense="true">
+                    @foreach (var (value, label) in Types)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_editLabor" Label="İşçilik (TL)" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6">
+                <MudNumericField @bind-Value="_editParts" Label="Parça (TL)" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="_editScheduledAt" Label="Planlanan tarih" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudNumericField T="double?" @bind-Value="_editOdometer" Label="Kilometre" Min="0" Clearable="true" />
+            </MudItem>
+        </MudGrid>
+        <MudTextField @bind-Value="_editDescription" Label="Açıklama" Lines="2" Class="mt-2" />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+            Toplam maliyet işçilik ve parçadan yeniden hesaplanır.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editOpen = false)" Disabled="_busy">Vazgeç</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveEditAsync"
+                   Disabled="@(_busy || string.IsNullOrWhiteSpace(_editTitle))">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // ── Düzenleme ────────────────────────────────────────────────────────────
+    private bool _editOpen;
+    private Guid _editId;
+    private string _editTitle = "", _editType = "periodic";
+    private string? _editDescription;
+    private Guid? _editVehicleId;
+    private decimal _editLabor, _editParts;
+    private DateTime? _editScheduledAt;
+    private double? _editOdometer;
+
+    private static readonly (string Value, string Label)[] Statuses =
+    [
+        ("scheduled", "Planlandı"), ("in_progress", "Devam ediyor"),
+        ("completed", "Tamamlandı"), ("cancelled", "İptal"),
+    ];
+
+    private static readonly (string Value, string Label)[] Types =
+    [
+        ("periodic", "Periyodik bakım"), ("repair", "Onarım"), ("tyre", "Lastik"),
+        ("inspection", "Muayene"), ("other", "Diğer"),
+    ];
+
+    private List<MaintenanceDto> _items = new();
+    private List<VehicleDto> _vehicles = new();
+    private bool _loading = true, _busy, _showCreate;
+    private string _statusFilter = "";
+
+    private string _title = "", _type = "periodic";
+    private string? _description;
+    private Guid? _vehicleId;
+    private decimal _laborCost, _partsCost;
+    private DateTime? _scheduledAt = DateTime.Today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _vehicles = (await Vehicles.GetVehiclesAsync())?.Items ?? new();
+        await LoadAsync();
+    }
+
+    private async Task FilterAsync(string status)
+    {
+        _statusFilter = status ?? "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _items = (await MaintenanceApi.GetMaintenancesAsync(
+                status: string.IsNullOrEmpty(_statusFilter) ? null : _statusFilter))?.Items ?? new();
+        }
+        catch { Snackbar.Add("Bakım kayıtları yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title)) { Snackbar.Add("Başlık zorunludur.", Severity.Warning); return; }
+
+        _busy = true;
+        try
+        {
+            // Sunucu kuruş bekliyor; ekranda TL girildiği için burada çevriliyor.
+            var ok = await MaintenanceApi.CreateAsync(
+                _title, _vehicleId, _type,
+                (long)Math.Round(_laborCost * 100), (long)Math.Round(_partsCost * 100),
+                _scheduledAt, _description);
+
+            if (ok)
+            {
+                Snackbar.Add("Bakım kaydı eklendi.", Severity.Success);
+                _title = ""; _description = null; _laborCost = _partsCost = 0; _showCreate = false;
+                await LoadAsync();
+            }
+            else Snackbar.Add("Eklenemedi.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SetStatusAsync(Guid id, string status)
+    {
+        if (await MaintenanceApi.UpdateStatusAsync(id, status))
+        {
+            Snackbar.Add("Durum güncellendi.", Severity.Success);
+            await LoadAsync();
+        }
+        else Snackbar.Add("Güncellenemedi.", Severity.Error);
+    }
+
+    private string PlateOf(Guid? vehicleId) =>
+        vehicleId is null ? "—"
+            : _vehicles.FirstOrDefault(v => v.Id == vehicleId) is { } vehicle ? VehicleLabel(vehicle)
+            : "—";
+
+    /// <summary>Plaka varsa onu, yoksa aracın adını gösterir.</summary>
+    private static string VehicleLabel(VehicleDto vehicle) =>
+        string.IsNullOrWhiteSpace(vehicle.PlateNumber) ? vehicle.Name : $"{vehicle.PlateNumber} — {vehicle.Name}";
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string StatusLabel(string status) =>
+        Statuses.FirstOrDefault(s => s.Value == status).Label ?? status;
+
+    private static string TypeLabel(string? type) =>
+        type is null ? "—" : Types.FirstOrDefault(t => t.Value == type).Label ?? type;
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "completed" => Color.Success,
+        "in_progress" => Color.Info,
+        "cancelled" => Color.Default,
+        _ => Color.Warning,
+    };
+
+    // ── Düzenleme ve silme ───────────────────────────────────────────────────
+
+    private void OpenEdit(MaintenanceDto maintenance)
+    {
+        _editId = maintenance.Id;
+        _editTitle = maintenance.Title;
+        _editType = maintenance.Type ?? "periodic";
+        _editVehicleId = maintenance.VehicleId;
+        _editLabor = maintenance.LaborCost / 100m;
+        _editParts = maintenance.PartsCost / 100m;
+        _editScheduledAt = maintenance.ScheduledAt;
+        _editDescription = maintenance.Description;
+        _editOdometer = maintenance.Odometer;
+        _editOpen = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_editTitle)) return;
+
+        _busy = true;
+        try
+        {
+            var ok = await MaintenanceApi.UpdateAsync(
+                _editId, _editTitle, _editVehicleId, _editType,
+                ToKurus(_editLabor), ToKurus(_editParts),
+                _editScheduledAt, _editDescription, _editOdometer);
+
+            if (!ok) { Snackbar.Add("Güncellenemedi.", Severity.Error); return; }
+
+            Snackbar.Add("Bakım kaydı güncellendi.", Severity.Success);
+            _editOpen = false;
+            await LoadAsync();
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(MaintenanceDto maintenance)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Bakım kaydını sil",
+            $"\"{maintenance.Title}\" silinecek. Filo gideri raporundan da düşer.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            if (await MaintenanceApi.DeleteAsync(maintenance.Id))
+            {
+                Snackbar.Add("Bakım kaydı silindi.", Severity.Success);
+                await LoadAsync();
+            }
+            else Snackbar.Add("Silinemedi.", Severity.Error);
+        }
+        catch { Snackbar.Add("Sunucuya ulaşılamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>Tutarlar sunucuda kuruş; ekranda TL girilir.</summary>
+    private static long ToKurus(decimal lira) =>
+        (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+}

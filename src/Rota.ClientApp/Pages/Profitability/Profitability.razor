@@ -1,0 +1,352 @@
+@page "/profitability"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject ProfitabilityService ProfitApi
+@inject ManifestService ManifestApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Sefer Kârlılığı</PageTitle>
+
+<PageShell Title="Sefer Kârlılığı" Description="Hangi güzergâh kazandırıyor, hangisi zarar ettiriyor">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+        <MudTabPanel Text="Dönem özeti" Icon="@Icons.Material.Filled.Insights">
+            <MudStack Row Spacing="2" AlignItems="AlignItems.End" Class="mb-4">
+                <MudDatePicker @bind-Date="_from" Label="Başlangıç" Class="flex-grow-1" />
+                <MudDatePicker @bind-Date="_to" Label="Bitiş" Class="flex-grow-1" />
+                <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                           OnClick="LoadSummaryAsync" Disabled="_busy">Getir</MudButton>
+            </MudStack>
+
+            @if (_summary is { } summary)
+            {
+                <MudGrid Class="mb-4">
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="Tamamlanan sefer" Value="@summary.TripCount"
+                                  Icon="@Icons.Material.Filled.Route" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="Gelir" Value="@Money(summary.TotalRevenue)"
+                                  Icon="@Icons.Material.Filled.TrendingUp" IconColor="Color.Success" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="Gider" Value="@Money(summary.TotalCost)"
+                                  Icon="@Icons.Material.Filled.TrendingDown" IconColor="Color.Warning" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <StatCard Label="@($"Kâr · %{summary.AverageMarginPercent.ToString("0.#")} marj")"
+                                  Value="@Money(summary.TotalProfit)"
+                                  Icon="@Icons.Material.Filled.Savings"
+                                  ValueStyle="@MarginStyle(summary.AverageMarginPercent)" />
+                    </MudItem>
+                </MudGrid>
+
+                @if (summary.ByRoute.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Bu dönemde tamamlanmış sefer yok.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">
+                        Güzergâh kârlılığı — en düşük marj başta
+                    </MudText>
+                    <MudTable Breakpoint="Breakpoint.Md" Items="summary.ByRoute" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                        <HeaderContent>
+                            <MudTh>Güzergâh</MudTh>
+                            <MudTh Style="text-align:right">Sefer</MudTh>
+                            <MudTh Style="text-align:right">Gelir</MudTh>
+                            <MudTh Style="text-align:right">Gider</MudTh>
+                            <MudTh Style="text-align:right">Kâr</MudTh>
+                            <MudTh Style="text-align:right">Marj</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Güzergâh">@context.Route</MudTd>
+                            <MudTd DataLabel="Sefer" Style="text-align:right">@context.TripCount</MudTd>
+                            <MudTd DataLabel="Gelir" Style="text-align:right">@Money(context.Revenue)</MudTd>
+                            <MudTd DataLabel="Gider" Style="text-align:right">@Money(context.Cost)</MudTd>
+                            <MudTd DataLabel="Kâr" Style="text-align:right">
+                                <b style="@MarginStyle(context.MarginPercent)">@Money(context.Profit)</b>
+                            </MudTd>
+                            <MudTd DataLabel="Marj" Style="text-align:right">
+                                <span style="@MarginStyle(context.MarginPercent)">
+                                    %@context.MarginPercent.ToString("0.#")
+                                </span>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Sefer masrafları" Icon="@Icons.Material.Filled.ReceiptLong">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Yakıt, köprü, otopark, ceza — seferin üstüne binen ve kârı asıl aşağı çeken
+                kalemler. Fişi sisteme girmeyen masraf, ay sonunda kimsenin hesabına
+                yazılamaz; sefer kârlı görünür, kasa açık verir.
+            </MudText>
+
+            <MudSelect T="Guid?" Value="_manifestId" ValueChanged="LoadTripExpensesAsync"
+                       Label="Sefer" Dense="true" Variant="Variant.Outlined" Class="mb-3"
+                       Style="max-width:420px">
+                @foreach (var manifest in _manifests)
+                {
+                    <MudSelectItem T="Guid?" Value="@manifest.Id">
+                        @manifest.PublicId
+                        @(manifest.ScheduledDate is { } date ? $" · {date:dd.MM.yyyy}" : "")
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
+            @if (_manifestId is null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Masraflarını görmek için sefer seçin.</MudAlert>
+            }
+            else if (_tripExpenses.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Bu seferde masraf kaydı yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_tripExpenses" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Tür</MudTh>
+                        <MudTh>Açıklama</MudTh>
+                        <MudTh>Tarih</MudTh>
+                        <MudTh Style="text-align:right">Tutar</MudTh>
+                        <MudTh>Fiş</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Tür">@context.Type</MudTd>
+                        <MudTd DataLabel="Açıklama">@context.Description</MudTd>
+                        <MudTd DataLabel="Tarih">@context.IncurredAt.ToString("dd.MM.yyyy")</MudTd>
+                        <MudTd Style="text-align:right">@Money(context.Amount)</MudTd>
+                        <MudTd DataLabel="Fiş">
+                            <FileAttachment AttachRoute="@($"/int/v1/trip-expenses/{context.Id}/receipt")"
+                                            Type="receipt" Label="Fiş ekle"
+                                            FileId="@context.ReceiptFileId"
+                                            OnAttached="@(_ => LoadTripExpensesAsync(_manifestId))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Standart maliyet" Icon="@Icons.Material.Filled.Straighten">
+            <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Bir seferin ne kadar tutması gerektiği. Gerçekleşenle karşılaştırılınca
+                    "bu sefer neden pahalıya patladı" sorusu cevaplanır.
+                </MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => _showStandard = !_showStandard)">Ekle</MudButton>
+            </MudStack>
+
+            <MudCollapse Expanded="_showStandard">
+                <MudPaper Outlined="true" Elevation="0" Class="pa-4 mb-4">
+                    <MudGrid>
+                        <MudItem xs="6" sm="3"><MudTextField @bind-Value="_origin" Label="Kalkış şehri" /></MudItem>
+                        <MudItem xs="6" sm="3"><MudTextField @bind-Value="_destination" Label="Varış şehri" /></MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudNumericField @bind-Value="_distanceKm" Label="Mesafe (km)" Min="0" Format="N0" />
+                        </MudItem>
+                        <MudItem xs="6" sm="3">
+                            <MudSelect T="string" @bind-Value="_bodyType" Label="Araç tipi" Dense="true" Clearable="true">
+                                @foreach (var (value, label) in BodyTypes)
+                                {
+                                    <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudNumericField @bind-Value="_fuelLitres" Label="Yakıt (lt)" Min="0" Format="N0" />
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudNumericField @bind-Value="_fuelCost" Label="Yakıt (TL)" Min="0" Format="N0" />
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudNumericField @bind-Value="_tollCost" Label="Geçiş (TL)" Min="0" Format="N0" />
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudNumericField @bind-Value="_driverCost" Label="Sürücü (TL)" Min="0" Format="N0" />
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudNumericField @bind-Value="_otherCost" Label="Diğer (TL)" Min="0" Format="N0" />
+                        </MudItem>
+                        <MudItem xs="6" sm="2">
+                            <MudNumericField @bind-Value="_revenue" Label="Hedef gelir (TL)" Min="0" Format="N0" />
+                        </MudItem>
+                    </MudGrid>
+                    <MudStack Row Justify="Justify.FlexEnd" Class="mt-2">
+                        <MudButton OnClick="@(() => _showStandard = false)">Vazgeç</MudButton>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled"
+                                   OnClick="SaveStandardAsync" Disabled="_busy">Kaydet</MudButton>
+                    </MudStack>
+                </MudPaper>
+            </MudCollapse>
+
+            @if (_standards.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Standart maliyet tanımlı değil — sefer raporlarında karşılaştırma gösterilmez.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_standards" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Güzergâh</MudTh><MudTh>Araç</MudTh>
+                        <MudTh Style="text-align:right">Mesafe</MudTh>
+                        <MudTh Style="text-align:right">Yakıt</MudTh>
+                        <MudTh Style="text-align:right">Toplam maliyet</MudTh>
+                        <MudTh Style="text-align:right">Hedef gelir</MudTh>
+                        <MudTh Style="text-align:right">Beklenen kâr</MudTh>
+                        <MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Güzergâh">@context.OriginCity → @context.DestinationCity</MudTd>
+                        <MudTd DataLabel="Araç">@(context.BodyType is null ? "tümü" : BodyLabel(context.BodyType))</MudTd>
+                        <MudTd DataLabel="Mesafe" Style="text-align:right">@context.StandardDistanceKm.ToString("N0") km</MudTd>
+                        <MudTd DataLabel="Yakıt" Style="text-align:right">
+                            @Money(context.StandardFuelCost)
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                @context.StandardFuelLitres.ToString("N0") lt
+                            </MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Toplam maliyet" Style="text-align:right">@Money(context.StandardTotalCost)</MudTd>
+                        <MudTd DataLabel="Hedef gelir" Style="text-align:right">@Money(context.StandardRevenue)</MudTd>
+                        <MudTd DataLabel="Beklenen kâr" Style="text-align:right">
+                            <b style="@(context.StandardProfit < 0 ? "color:var(--mud-palette-error)" : "")">
+                                @Money(context.StandardProfit)
+                            </b>
+                        </MudTd>
+                        <MudTd>
+                            <MudIconButton aria-label="Sil" Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error"
+                                           OnClick="@(() => DeleteStandardAsync(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private static readonly (string Value, string Label)[] BodyTypes =
+    [
+        ("Van", "Panelvan"), ("Truck7_5t", "Kamyon 7,5 t"), ("Truck12t", "Kamyon 12 t"),
+        ("SemiTrailerStandard", "Tır (standart)"), ("SemiTrailerMega", "Tır (mega)"),
+        ("Container20ft", "Konteyner 20'"), ("Container40ft", "Konteyner 40'"),
+        ("Container40ftHighCube", "Konteyner 40' HC"), ("Container45ftHighCube", "Konteyner 45' HC"),
+        ("ReeferTrailer", "Frigorifik dorse"),
+    ];
+
+    private ProfitabilitySummaryDto? _summary;
+    private List<StandardCostDto> _standards = new();
+    private bool _busy, _showStandard;
+
+    private DateTime? _from = DateTime.Today.AddDays(-30);
+    private DateTime? _to = DateTime.Today;
+
+    private string _origin = "", _destination = "";
+    private string? _bodyType;
+    private decimal _distanceKm, _fuelLitres, _fuelCost, _tollCost, _driverCost, _otherCost, _revenue;
+
+    private List<ManifestDto> _manifests = [];
+    private List<TripExpenseDto> _tripExpenses = [];
+    private Guid? _manifestId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadSummaryAsync();
+        await LoadStandardsAsync();
+
+        // Sefer listesi masraf sekmesi için: kullanıcı sefer kimliğini elle yazmasın.
+        _manifests = (await ManifestApi.GetManifestsAsync(pageSize: 100))?.Items ?? [];
+    }
+
+    private async Task LoadTripExpensesAsync(Guid? manifestId)
+    {
+        _manifestId = manifestId;
+
+        _tripExpenses = manifestId is { } id
+            ? await ProfitApi.GetExpensesAsync(id) ?? []
+            : [];
+    }
+
+    private async Task LoadSummaryAsync()
+    {
+        if (_from is null || _to is null) return;
+
+        _busy = true;
+        try
+        {
+            // Bitiş günü tamamen dâhil olsun diye gün sonuna çekilir.
+            _summary = await ProfitApi.GetSummaryAsync(_from.Value, _to.Value.AddDays(1).AddSeconds(-1));
+        }
+        catch { Snackbar.Add("Kârlılık özeti alınamadı.", Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadStandardsAsync() =>
+        _standards = await ProfitApi.GetStandardCostsAsync() ?? new();
+
+    private async Task SaveStandardAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_origin) || string.IsNullOrWhiteSpace(_destination))
+        {
+            Snackbar.Add("Kalkış ve varış şehri gerekli.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var ok = await ProfitApi.CreateStandardCostAsync(
+                _origin, _destination, (double)_distanceKm, _bodyType, (double)_fuelLitres,
+                Kurus(_fuelCost), Kurus(_tollCost), Kurus(_driverCost), Kurus(_otherCost), Kurus(_revenue));
+
+            if (ok)
+            {
+                Snackbar.Add("Standart maliyet eklendi.", Severity.Success);
+                _origin = _destination = ""; _showStandard = false;
+                _distanceKm = _fuelLitres = _fuelCost = _tollCost = _driverCost = _otherCost = _revenue = 0;
+                await LoadStandardsAsync();
+            }
+            else Snackbar.Add("Eklenemedi — bu güzergâh ve araç tipi için kayıt olabilir.", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteStandardAsync(StandardCostDto standard)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Standardı sil", $"{standard.OriginCity} → {standard.DestinationCity} silinecek.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await ProfitApi.DeleteStandardCostAsync(standard.Id)) await LoadStandardsAsync();
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private static long Kurus(decimal lira) => (long)Math.Round(lira * 100, MidpointRounding.AwayFromZero);
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+
+    private static string BodyLabel(string bodyType) =>
+        BodyTypes.FirstOrDefault(b => b.Value == bodyType).Label ?? bodyType;
+
+    /// <summary>Marj düştükçe renk uyarıya, negatifte hataya döner.</summary>
+    private static string MarginStyle(decimal margin) => margin switch
+    {
+        < 0 => "color:var(--mud-palette-error)",
+        < 10 => "color:var(--mud-palette-warning)",
+        _ => "color:var(--mud-palette-success)",
+    };
+}

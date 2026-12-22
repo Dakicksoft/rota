@@ -1,0 +1,438 @@
+@page "/developer/webhooks"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject WebhookService WebhookApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Webhook'lar</PageTitle>
+
+<PageShell Title="Webhook'lar">
+    <ChildContent>
+    <MudTabs Elevation="0" Outlined="true" ApplyEffectsToContainer="true" PanelClass="pa-4">
+
+        <MudTabPanel Text="Uç noktalar" Icon="@Icons.Material.Filled.Link">
+            <MudPaper Outlined="true" Elevation="0" Class="pa-3 mb-4">
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Yeni uç</MudText>
+                <MudGrid>
+                    <MudItem xs="12" md="5">
+                        <MudTextField T="string" @bind-Value="_newUrl" Label="Adres (https)"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Placeholder="https://ornek.com/rota/webhook" />
+                    </MudItem>
+                    <MudItem xs="12" md="4">
+                        <MudTextField T="string" @bind-Value="_newEvents" Label="Olaylar"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="Virgülle ayrılır. * tümü, order.* bir aile." />
+                    </MudItem>
+                    <MudItem xs="12" md="3">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                                   Disabled="_busy" OnClick="CreateAsync">Ekle</MudButton>
+                    </MudItem>
+                </MudGrid>
+
+                @if (_catalog.Count > 0)
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                        Yayınlanan olaylar: @string.Join(", ", _catalog)
+                    </MudText>
+                }
+            </MudPaper>
+
+            @if (_loading)
+            {
+                <ContentLoader Rows="5" />
+            }
+            else if (_endpoints.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">
+                    Henüz webhook ucu tanımlanmadı.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_endpoints" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Adres</MudTh><MudTh>Olaylar</MudTh><MudTh>Sır</MudTh>
+                        <MudTh>Durum</MudTh><MudTh>Son sonuç</MudTh><MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Adres" Style="max-width:280px">
+                            <MudText Typo="Typo.body2" Class="text-truncate d-block" Style="max-width:280px">
+                                @context.Url
+                            </MudText>
+                            @if (!string.IsNullOrWhiteSpace(context.Description))
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Description</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Olaylar">
+                            <span class="app-mono">@context.Events</span>
+                        </MudTd>
+                        <MudTd DataLabel="Sır">
+                            <span class="app-mono">@context.MaskedSecret</span>
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            @if (context.IsActive)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success">Açık</MudChip>
+                            }
+                            else
+                            {
+                                <MudTooltip Text="@(context.DisabledReason ?? "Kapalı")">
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Error">Kapalı</MudChip>
+                                </MudTooltip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Son sonuç">
+                            @if (context.ConsecutiveFailures > 0)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">
+                                    @context.ConsecutiveFailures ardışık hata
+                                </MudText>
+                            }
+                            else if (context.LastSuccessAt is { } success)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @success.ToLocalTime().ToString("dd.MM HH:mm")
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">henüz gönderim yok</MudText>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            <MudStack Row Spacing="0">
+                                <MudTooltip Text="Deneme olayı gönder">
+                                    <MudIconButton aria-label="Deneme olayı gönder" Size="Size.Small" Icon="@Icons.Material.Filled.Send"
+                                                   OnClick="@(() => PingAsync(context))" />
+                                </MudTooltip>
+                                <MudTooltip Text="@(context.IsActive ? "Kapat" : "Aç")">
+                                    <MudIconButton aria-label="@(context.IsActive ? "Kapat" : "Aç")" Size="Size.Small"
+                                                   Icon="@(context.IsActive ? Icons.Material.Filled.PauseCircle : Icons.Material.Filled.PlayCircle)"
+                                                   OnClick="@(() => ToggleAsync(context))" />
+                                </MudTooltip>
+                                <MudTooltip Text="Sırrı yenile">
+                                    <MudIconButton aria-label="Sırrı yenile" Size="Size.Small" Icon="@Icons.Material.Filled.Key"
+                                                   OnClick="@(() => RotateAsync(context))" />
+                                </MudTooltip>
+                                <MudTooltip Text="Gönderimlerini gör">
+                                    <MudIconButton aria-label="Gönderimlerini gör" Size="Size.Small" Icon="@Icons.Material.Filled.ListAlt"
+                                                   OnClick="@(() => ShowDeliveriesAsync(context))" />
+                                </MudTooltip>
+                                <MudTooltip Text="Sil">
+                                    <MudIconButton aria-label="Sil" Size="Size.Small" Icon="@Icons.Material.Filled.Delete"
+                                                   Color="Color.Error"
+                                                   OnClick="@(() => DeleteAsync(context))" />
+                                </MudTooltip>
+                            </MudStack>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        </MudTabPanel>
+
+        <MudTabPanel Text="Gönderimler" Icon="@Icons.Material.Filled.History">
+            <MudStack Row Wrap="Wrap.Wrap" Spacing="2" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudSelect T="string" Value="_deliveryStatus" ValueChanged="@(v => FilterDeliveriesAsync(status: v))"
+                           Label="Durum" Dense="true" Margin="Margin.Dense" Clearable="true"
+                           Style="min-width:150px">
+                    @foreach (var (value, label, _) in DeliveryStatuses)
+                    {
+                        <MudSelectItem T="string" Value="@value">@label</MudSelectItem>
+                    }
+                </MudSelect>
+                @if (_filterEndpointId is not null)
+                {
+                    <MudChip T="string" Size="Size.Small" OnClose="@(() => FilterDeliveriesAsync(clearEndpoint: true))">
+                        Tek uç
+                    </MudChip>
+                }
+                <MudSpacer />
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="_busy"
+                           StartIcon="@Icons.Material.Filled.Refresh" OnClick="RetryDueAsync">
+                    Bekleyenleri şimdi dene
+                </MudButton>
+            </MudStack>
+
+            @if (_deliveries.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Gönderim kaydı yok.</MudAlert>
+            }
+            else
+            {
+                <MudTable Breakpoint="Breakpoint.Md" Items="_deliveries" Hover="true" Dense="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Olay</MudTh><MudTh>Durum</MudTh><MudTh>Yanıt</MudTh>
+                        <MudTh>Deneme</MudTh><MudTh>Zaman</MudTh><MudTh Style="width:1%"></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Olay">
+                            <span class="app-mono">@context.Event</span>
+                        </MudTd>
+                        <MudTd DataLabel="Durum">
+                            <MudChip T="string" Size="Size.Small" Color="@DeliveryColor(context.Status)">
+                                @DeliveryLabel(context.Status)
+                            </MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Yanıt">
+                            @if (context.ResponseStatusCode is { } statusCode)
+                            {
+                                <span>HTTP @statusCode</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(context.Error))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">@context.Error</MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Deneme">
+                            @context.Attempts
+                            @if (context.NextAttemptAt is { } next)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                    sıradaki @next.ToLocalTime().ToString("HH:mm")
+                                </MudText>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Zaman">
+                            @((context.DeliveredAt ?? context.Created)?.ToLocalTime().ToString("dd.MM HH:mm"))
+                            @if (context.DurationMs is { } ms)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@ms ms</MudText>
+                            }
+                        </MudTd>
+                        <MudTd>
+                            <MudStack Row Spacing="0">
+                                <MudTooltip Text="Gövdeyi gör">
+                                    <MudIconButton aria-label="Gövdeyi gör" Size="Size.Small" Icon="@Icons.Material.Filled.Code"
+                                                   OnClick="@(() => ShowPayloadAsync(context))" />
+                                </MudTooltip>
+                                <MudTooltip Text="Yeniden gönder">
+                                    <MudIconButton aria-label="Yeniden gönder" Size="Size.Small" Icon="@Icons.Material.Filled.Replay"
+                                                   OnClick="@(() => RedeliverAsync(context))" />
+                                </MudTooltip>
+                            </MudStack>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+
+                @if (_deliveryPages > 1)
+                {
+                    <div class="d-flex justify-center mt-3">
+                        <MudPagination Count="_deliveryPages" Selected="_deliveryPage"
+                                       SelectedChanged="@(p => FilterDeliveriesAsync(page: p))" />
+                    </div>
+                }
+            }
+        </MudTabPanel>
+    </MudTabs>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private const string SignatureHeader = "X-Rota-Signature";
+
+    private static readonly (string Value, string Label, Color Color)[] DeliveryStatuses =
+    [
+        ("Pending", "Kuyrukta", Color.Default),
+        ("Delivered", "Ulaştı", Color.Success),
+        ("Failed", "Başarısız", Color.Error),
+    ];
+
+    private List<WebhookEndpointDto> _endpoints = new();
+    private List<WebhookDeliveryDto> _deliveries = new();
+    private List<string> _catalog = new();
+
+    private string _newUrl = "";
+    private string _newEvents = "*";
+
+    private Guid? _filterEndpointId;
+    private string? _deliveryStatus;
+    private int _deliveryPage = 1;
+    private int _deliveryPages = 1;
+
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        await LoadDeliveriesAsync();
+        _catalog = await WebhookApi.GetEventCatalogAsync() ?? new();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _endpoints = await WebhookApi.GetEndpointsAsync() ?? new();
+        }
+        catch { Snackbar.Add("Uçlar yüklenemedi.", Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task LoadDeliveriesAsync()
+    {
+        try
+        {
+            var result = await WebhookApi.GetDeliveriesAsync(
+                _filterEndpointId, _deliveryStatus, _deliveryPage, 25);
+
+            _deliveries = result?.Items ?? new();
+            _deliveryPages = Math.Max(1, result?.TotalPages ?? 1);
+        }
+        catch { Snackbar.Add("Gönderimler yüklenemedi.", Severity.Error); }
+    }
+
+    private async Task FilterDeliveriesAsync(
+        string? status = null, int? page = null, bool clearEndpoint = false)
+    {
+        if (page is { } p) _deliveryPage = p;
+        else
+        {
+            _deliveryPage = 1;
+            if (clearEndpoint) _filterEndpointId = null;
+            if (status is not null) _deliveryStatus = string.IsNullOrEmpty(status) ? null : status;
+        }
+
+        await LoadDeliveriesAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newUrl))
+        {
+            Snackbar.Add("Adres boş olamaz.", Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var created = await WebhookApi.CreateEndpointAsync(_newUrl, _newEvents, null);
+            if (created is null) { Snackbar.Add("Uç eklenemedi. Adres http/https olmalı.", Severity.Error); return; }
+
+            // Sır bir daha açık gösterilmez: kullanıcı şimdi kopyalamalı.
+            await DialogService.ShowMessageBoxAsync(
+                "İmza sırrı",
+                $"Bu sır bir daha gösterilmeyecek, şimdi kopyalayın:\n\n{created.Secret}",
+                yesText: "Kopyaladım");
+
+            _newUrl = "";
+            _newEvents = "*";
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleAsync(WebhookEndpointDto endpoint)
+    {
+        if (await WebhookApi.SetActiveAsync(endpoint.Id, !endpoint.IsActive)) await LoadAsync();
+        else Snackbar.Add("Değiştirilemedi.", Severity.Error);
+    }
+
+    private async Task RotateAsync(WebhookEndpointDto endpoint)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Sırrı yenile",
+            "Eski sırla imzalanmış istekler artık doğrulanmayacak. Devam edilsin mi?",
+            yesText: "Yenile", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        var secret = await WebhookApi.RotateSecretAsync(endpoint.Id);
+        if (secret is null) { Snackbar.Add("Yenilenemedi.", Severity.Error); return; }
+
+        await DialogService.ShowMessageBoxAsync(
+            "Yeni imza sırrı",
+            $"Bu sır bir daha gösterilmeyecek, şimdi kopyalayın:\n\n{secret}",
+            yesText: "Kopyaladım");
+
+        await LoadAsync();
+    }
+
+    private async Task PingAsync(WebhookEndpointDto endpoint)
+    {
+        _busy = true;
+        try
+        {
+            var result = await WebhookApi.PingAsync(endpoint.Id);
+            Snackbar.Add(
+                result is { Delivered: > 0 } ? "Deneme olayı ulaştı." : "Deneme olayı ulaşmadı, kuyruğa alındı.",
+                result is { Delivered: > 0 } ? Severity.Success : Severity.Warning);
+
+            await LoadAsync();
+            await LoadDeliveriesAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync(WebhookEndpointDto endpoint)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Ucu sil", $"{endpoint.Url} silinsin mi? Gönderim geçmişi korunur.",
+            yesText: "Sil", cancelText: "Vazgeç");
+
+        if (confirmed != true) return;
+
+        if (await WebhookApi.DeleteEndpointAsync(endpoint.Id)) await LoadAsync();
+        else Snackbar.Add("Silinemedi.", Severity.Error);
+    }
+
+    private async Task ShowDeliveriesAsync(WebhookEndpointDto endpoint)
+    {
+        _filterEndpointId = endpoint.Id;
+        _deliveryPage = 1;
+        await LoadDeliveriesAsync();
+    }
+
+    private async Task ShowPayloadAsync(WebhookDeliveryDto delivery)
+    {
+        var detail = await WebhookApi.GetDeliveryAsync(delivery.Id);
+        if (detail is null) { Snackbar.Add("Gövde okunamadı.", Severity.Error); return; }
+
+        var text = detail.Payload;
+        if (!string.IsNullOrWhiteSpace(detail.ResponseBody))
+            text += $"\n\n— Yanıt —\n{detail.ResponseBody}";
+
+        await DialogService.ShowMessageBoxAsync($"{delivery.Event}", text, yesText: "Kapat");
+    }
+
+    private async Task RedeliverAsync(WebhookDeliveryDto delivery)
+    {
+        if (await WebhookApi.RedeliverAsync(delivery.Id))
+        {
+            Snackbar.Add("Kuyruğa alındı; arka plan turu gönderecek.", Severity.Success);
+            await LoadDeliveriesAsync();
+        }
+        else Snackbar.Add("Kuyruğa alınamadı.", Severity.Error);
+    }
+
+    private async Task RetryDueAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await WebhookApi.RetryDueAsync();
+            Snackbar.Add(
+                result is null ? "Deneme başarısız."
+                : result.Queued == 0 ? "Bekleyen gönderim yok."
+                : $"{result.Delivered} ulaştı, {result.Failed} başarısız.",
+                result is { Failed: > 0 } ? Severity.Warning : Severity.Success);
+
+            await LoadDeliveriesAsync();
+            await LoadAsync();
+        }
+        finally { _busy = false; }
+    }
+
+    private static string DeliveryLabel(string value) =>
+        DeliveryStatuses.FirstOrDefault(s => s.Value == value).Label ?? value;
+
+    private static Color DeliveryColor(string value) =>
+        DeliveryStatuses.FirstOrDefault(s => s.Value == value) is { Label: not null } match
+            ? match.Color : Color.Default;
+}

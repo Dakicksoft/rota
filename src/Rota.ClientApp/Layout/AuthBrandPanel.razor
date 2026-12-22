@@ -1,0 +1,203 @@
+@*
+    Kimlik doğrulama ekranlarının sol yarısı: marka paneli.
+
+    Amblem burada kendini çizer — "rota çiziliyor" hareketi ürünün ne yaptığını tek bakışta
+    anlatır. Arka plandaki soluk güzergâh çizgileri aynı formun tekrarıdır; dekoratif değil,
+    marka işaretinin ritmi.
+
+    Mobilde (md altı) bu panel yatay bir başlık bandına iner: yalnızca amblem, ad ve slogan
+    kalır, dekoratif katman ve özellik listesi gizlenir.
+*@
+
+<div class="auth-brand">
+    <div class="auth-brand-deco" aria-hidden="true">
+        <svg viewBox="0 0 400 600" preserveAspectRatio="xMidYMid slice" width="100%" height="100%">
+            @* Amblemin güzergâh formu, farklı ölçek ve konumlarda yinelenir. *@
+            <g fill="none" stroke="#FFFFFF" stroke-linecap="round">
+                <path d="M-40 520 C -40 380 60 340 180 340 C 300 340 350 290 350 170"
+                      stroke-width="2" opacity=".07" />
+                <path d="M40 640 C 40 470 170 420 320 420 C 470 420 520 360 520 220"
+                      stroke-width="2" opacity=".05" />
+                <path d="M-80 400 C -80 300 10 270 110 270 C 210 270 250 230 250 140"
+                      stroke-width="1.5" opacity=".05" />
+            </g>
+        </svg>
+    </div>
+
+    <div class="auth-brand-content">
+        <div class="auth-brand-lockup">
+            @*
+                Güzergâh sayfa açılışında bir kez çizilir ve öyle kalır (fill="freeze") —
+                sürekli silinip yeniden çizilen bir logo hem eksik görünür hem dikkat dağıtır.
+                Yalnızca varış noktası, sakin bir tempoda nabız atmayı sürdürür.
+            *@
+            <svg class="auth-brand-mark" viewBox="0 0 48 48" fill="none" role="img" aria-label="Rota">
+                <path d="M11 37 C 11 27 17 24 24 24 C 31 24 34 21 34 14"
+                      stroke="#F59E0B" stroke-width="3.6" stroke-linecap="round"
+                      stroke-dasharray="62" stroke-dashoffset="62">
+                    <animate attributeName="stroke-dashoffset" from="62" to="0"
+                             dur="1.1s" begin="0.2s" fill="freeze"
+                             calcMode="spline" keySplines="0.22 1 0.36 1" keyTimes="0;1" />
+                </path>
+                <circle class="auth-brand-dest" cx="34" cy="14" r="4.4" fill="#EAF2FB" opacity="0">
+                    <animate attributeName="opacity" from="0" to="1"
+                             dur="0.35s" begin="1.15s" fill="freeze" />
+                </circle>
+            </svg>
+
+            <span class="auth-brand-word">Rota<span class="auth-brand-dot">.</span></span>
+        </div>
+
+        <p class="auth-brand-tagline">Her yük, doğru rotada.</p>
+        <p class="auth-brand-sub">Lojistik Operasyon Sistemi</p>
+
+        <ul class="auth-brand-list">
+            <li>Sipariş, filo ve sevkiyatı tek ekrandan yönetin</li>
+            <li>Sürücüleri canlı haritada izleyin</li>
+            <li>Yükü araca üç boyutlu planlayın</li>
+            <li>Faturayı ve e-Faturayı otomatik kesin</li>
+        </ul>
+    </div>
+</div>
+
+<style>
+    .auth-brand {
+        position: relative;
+        overflow: hidden;
+        background: radial-gradient(120% 100% at 0% 0%, #16406F 0%, #0C2340 55%, #081A31 100%);
+        color: #EAF2FB;
+        display: flex;
+        align-items: center;
+        padding: 3rem 3.25rem;
+        min-height: 100dvh;
+    }
+
+    /* Amberden ince bir kenar — panelin bittiği yeri marka rengiyle işaretler. */
+    .auth-brand::after {
+        content: "";
+        position: absolute;
+        inset: 0 0 0 auto;
+        width: 3px;
+        background: linear-gradient(to bottom, #F59E0B 0 22%, rgba(245, 158, 11, 0) 60%);
+    }
+
+    .auth-brand-deco {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+    }
+
+    .auth-brand-content {
+        position: relative;
+        max-width: 30rem;
+    }
+
+    .auth-brand-lockup {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 2rem;
+    }
+
+    .auth-brand-mark {
+        width: 4.5rem;
+        height: 4.5rem;
+        flex: none;
+    }
+
+    .auth-brand-word {
+        font-size: 3rem;
+        font-weight: 800;
+        letter-spacing: -.045em;
+        line-height: 1;
+    }
+
+    .auth-brand-dot { color: #F59E0B; }
+
+    .auth-brand-tagline {
+        font-size: 1.5rem;
+        font-weight: 500;
+        line-height: 1.35;
+        margin: 0 0 .35rem;
+        text-wrap: balance;
+    }
+
+    .auth-brand-sub {
+        font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: .75rem;
+        letter-spacing: .16em;
+        text-transform: uppercase;
+        color: #F59E0B;
+        margin: 0 0 2.5rem;
+    }
+
+    .auth-brand-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: .7rem;
+        color: #A9C3E0;
+        font-size: .9rem;
+    }
+
+    .auth-brand-list li {
+        position: relative;
+        padding-left: 1.4rem;
+    }
+
+    /* Madde işareti amblemin varış noktasını yineler. */
+    .auth-brand-list li::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: .5em;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #F59E0B;
+    }
+
+    /* ── Mobil: panel yatay başlık bandına iner ───────────────────────────── */
+    @@media (max-width: 959.98px) {
+        .auth-brand {
+            min-height: auto;
+            padding: 1.75rem 1.5rem;
+            align-items: flex-start;
+        }
+
+        .auth-brand::after {
+            inset: auto 0 0 0;
+            width: auto;
+            height: 3px;
+            background: linear-gradient(to right, #F59E0B 0 28%, rgba(245, 158, 11, 0) 70%);
+        }
+
+        .auth-brand-lockup { margin-bottom: .75rem; gap: .75rem; }
+        .auth-brand-mark { width: 2.75rem; height: 2.75rem; }
+        .auth-brand-word { font-size: 1.85rem; }
+        .auth-brand-tagline { font-size: 1.05rem; margin-bottom: 0; }
+        .auth-brand-sub { display: none; }
+        .auth-brand-list { display: none; }
+        .auth-brand-deco { display: none; }
+    }
+
+    /* Varış noktasının nabzı CSS ile: SMIL, hareket azaltma tercihini dinlemez. */
+    .auth-brand-dest {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: auth-dest-pulse 2.6s 1.6s ease-in-out infinite;
+    }
+
+    @@keyframes auth-dest-pulse {
+        0%, 100% { transform: scale(1); }
+        50%      { transform: scale(1.22); }
+    }
+
+    @@media (prefers-reduced-motion: reduce) {
+        /* Nabız durur; güzergâh ise çizilmiş hâliyle anında görünür. */
+        .auth-brand-dest { animation: none; opacity: 1; }
+        .auth-brand-mark path { stroke-dashoffset: 0; }
+    }
+</style>

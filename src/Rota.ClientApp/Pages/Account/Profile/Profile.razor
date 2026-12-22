@@ -1,0 +1,200 @@
+@page "/account/profile"
+
+<PageTitle>Hesabım</PageTitle>
+
+<PageShell Title="Hesabım"
+           Description="Hesap özetiniz, planınız ve güvenlik durumunuz."
+           Icon="@Icons.Material.Outlined.Person">
+    <Actions>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Outlined.Settings" Href="/profile/setting">
+                    Ayarlar
+                </MudButton>
+        
+    </Actions>
+    <ChildContent>
+        <!-- ── Kimlik kartı ────────────────────────────────────────────────────── -->
+        <MudCard Outlined="true" Elevation="0" Class="rounded-lg">
+            <MudCardContent>
+                <MudStack Row Breakpoint="Breakpoint.Sm" AlignItems="AlignItems.Center" Spacing="3">
+                    @if (!string.IsNullOrEmpty(userModel?.AvatarUrl))
+                    {
+                        <MudAvatar Size="Size.Large">
+                            <MudImage Src="@userModel.AvatarUrl" />
+                        </MudAvatar>
+                    }
+                    else
+                    {
+                        <MudAvatar Size="Size.Large" Color="Color.Primary">@Initials()</MudAvatar>
+                    }
+
+                    <MudStack Spacing="0" Class="flex-grow-1">
+                        <MudText Typo="Typo.h6">@DisplayName()</MudText>
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@userModel?.Email</MudText>
+                            @if (userModel?.IsEmailConfirmed == true)
+                            {
+                                <MudTooltip Text="E-posta adresiniz doğrulandı.">
+                                    <MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" Color="Color.Success" />
+                                </MudTooltip>
+                            }
+                        </MudStack>
+                    </MudStack>
+
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Edit" Href="/profile/setting">
+                        Bilgilerimi Düzenle
+                    </MudButton>
+                </MudStack>
+            </MudCardContent>
+        </MudCard>
+
+        <!-- ── Hesap bilgileri ─────────────────────────────────────────────────── -->
+        <MudCard Outlined="true" Elevation="0">
+            <MudCardContent>
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Person" Color="Color.Primary" />
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Hesap Bilgileriniz</MudText>
+                </MudStack>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                    Bu bilgiler yalnızca size aittir; diğer kullanıcılarla paylaşılmaz.
+                </MudText>
+
+                @if (userModel is not null)
+                {
+                    <MudStack Spacing="0">
+                        @RenderInfoRow("Ad Soyad", DisplayName())
+                        @RenderInfoRow("Kullanıcı adı", userModel.Username)
+                        @RenderInfoRow("E-posta", userModel.Email)
+                        @RenderInfoRow("Saat dilimi", TimeZoneLabel())
+                    </MudStack>
+                }
+            </MudCardContent>
+        </MudCard>
+
+        <!-- ── Güvenlik ────────────────────────────────────────────────────────── -->
+        <MudCard Outlined="true" Elevation="0">
+            <MudCardContent>
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="1" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Shield" Color="Color.Primary" />
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">Hesap Güvenliği</MudText>
+                </MudStack>
+
+                <MudStack Spacing="2">
+                    @RenderSecurityRow(
+                        userModel?.IsEmailConfirmed == true,
+                        "E-posta adresiniz doğrulandı",
+                        "E-posta adresiniz henüz doğrulanmadı",
+                        "Şifrenizi unutursanız hesabınızı bu adresle kurtarabilirsiniz.")
+
+                    @RenderSecurityRow(
+                        userModel?.IsTwoFactorEnabled == true,
+                        "İki adımlı doğrulama açık",
+                        "İki adımlı doğrulama kapalı",
+                        "Açtığınızda, şifreniz başkasının eline geçse bile hesabınıza girilemez.")
+                </MudStack>
+
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="mt-3"
+                           StartIcon="@Icons.Material.Filled.Lock" Href="/profile/setting">
+                    Güvenlik Ayarları
+                </MudButton>
+            </MudCardContent>
+        </MudCard>
+    </ChildContent>
+</PageShell>
+@code {
+    private ProfileResponse? userModel => UserProfileStore.Profile;
+
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+    [SupplyParameterFromQuery(Name = "userId")]
+    public string? UserId { get; set; }
+    [SupplyParameterFromQuery(Name = "changedEmail")]
+    public string? ChangedEmail { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // E-posta değişikliği onay bağlantısı bu sayfaya döner (bkz. SendConfirmationEmailAsync).
+        if (!string.IsNullOrEmpty(Code) && !string.IsNullOrEmpty(UserId) && !string.IsNullOrEmpty(ChangedEmail))
+            await ConfirmEmailChangeAsync();
+    }
+
+    private async Task ConfirmEmailChangeAsync()
+    {
+        var result = await ApiClientServiceProxy.ExecuteAsync(() => ApiClient.ConfirmEmail.GetAsync(requestConfiguration =>
+        {
+            requestConfiguration.QueryParameters.Code = Code;
+            requestConfiguration.QueryParameters.UserId = UserId;
+            requestConfiguration.QueryParameters.ChangedEmail = ChangedEmail;
+        }));
+
+        result.Switch(
+            async ok =>
+            {
+                Snackbar.Add("E-posta adresiniz güncellendi. Bundan sonra bu adresle giriş yapacaksınız.", Severity.Success);
+                var profileResponse = await ApiClient.Account.Profile.GetAsync();
+                UserProfileStore.Set(profileResponse);
+                StateHasChanged();
+            },
+            invalid =>
+            {
+                Snackbar.Add(ApiErrorMessage.From(invalid, "Bu doğrulama bağlantısı geçersiz veya süresi dolmuş."), Severity.Error);
+            },
+            error =>
+            {
+                Snackbar.Add("E-posta adresinizi şu an doğrulayamadık. Birazdan tekrar deneyin.", Severity.Error);
+            });
+    }
+
+    // ── Görsel parçalar ──────────────────────────────────────────────────────
+
+    private RenderFragment RenderInfoRow(string label, string? value) => __builder =>
+    {
+        <MudStack Row Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center"
+                  Wrap="Wrap.Wrap" Spacing="2" Class="py-2">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">@label</MudText>
+            <MudText Typo="Typo.body2">@(string.IsNullOrWhiteSpace(value) ? "—" : value)</MudText>
+        </MudStack>
+        <MudDivider />
+    };
+
+    private RenderFragment RenderSecurityRow(bool ok, string okText, string warnText, string hint) => __builder =>
+    {
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@(ok ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.ErrorOutline)"
+                     Color="@(ok ? Color.Success : Color.Warning)" Size="Size.Small" />
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.body2">@(ok ? okText : warnText)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@hint</MudText>
+            </MudStack>
+        </MudStack>
+    };
+
+    // ── Yardımcılar ──────────────────────────────────────────────────────────
+
+    private string DisplayName()
+    {
+        var full = $"{userModel?.FirstName} {userModel?.LastName}".Trim();
+        return string.IsNullOrWhiteSpace(full) ? (userModel?.Username ?? "—") : full;
+    }
+
+    private string Initials()
+    {
+        var source = DisplayName();
+        if (string.IsNullOrWhiteSpace(source) || source == "—") return "?";
+
+        var parts = source.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2
+            ? $"{char.ToUpperInvariant(parts[0][0])}{char.ToUpperInvariant(parts[1][0])}"
+            : source[..Math.Min(2, source.Length)].ToUpperInvariant();
+    }
+
+    /// <summary>Saat dilimini okunabilir ada çevirir; tanınmıyorsa ham değeri gösterir.</summary>
+    private string TimeZoneLabel()
+    {
+        var id = userModel?.TimeZoneId;
+        if (string.IsNullOrWhiteSpace(id)) return "—";
+
+        return TimeZoneInfo.GetSystemTimeZones().FirstOrDefault(x => x.Id == id)?.DisplayName ?? id;
+    }
+}

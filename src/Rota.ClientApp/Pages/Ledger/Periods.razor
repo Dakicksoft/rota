@@ -1,0 +1,328 @@
+@page "/ledger/periods"
+@using Microsoft.AspNetCore.Authorization
+@using Rota.ClientApp.Services.FleetOps
+@attribute [Authorize]
+@inject AccountingPeriodClientService PeriodApi
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Muhasebe Dönemleri</PageTitle>
+
+<PageShell Title="Dönem Kilidi ve Yıl Sonu Kapanışı" Description="Beyanı verilmiş bir aya geriye dönük kayıt atılırsa defter beyanla çelişir. Ay kapatılır, beyan verilince kilitlenir; kilitli aya kimse dokunamaz — düzeltme cari döneme ters kayıtla yapılır. Yıl sonunda sonuç hesapları 690 üzerinden 692'ye, oradan 590/591 ile özkaynağa devredilir.">
+    <ChildContent>
+    <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
+        <MudNumericField @bind-Value="_year" @bind-Value:after="LoadAsync" Label="Yıl"
+                         Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                         Style="max-width:120px" />
+        @if (_data is { } d)
+        {
+            @if (d.Closed)
+            {
+                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Text">
+                    @d.Year kapanışı yapıldı
+                </MudChip>
+            }
+            @if (d.NetProfit > 0)
+            {
+                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Outlined">
+                    590 Dönem net kârı @Money(d.NetProfit)
+                </MudChip>
+            }
+            @if (d.NetLoss > 0)
+            {
+                <MudChip T="string" Color="Color.Error" Size="Size.Small" Variant="Variant.Outlined">
+                    591 Dönem net zararı @Money(d.NetLoss)
+                </MudChip>
+            }
+            @if (d.Transferred)
+            {
+                <MudChip T="string" Color="Color.Info" Size="Size.Small" Variant="Variant.Text">
+                    Geçmiş yıllara devredildi
+                </MudChip>
+            }
+        }
+    </MudStack>
+
+    <MudPaper Outlined="true" Elevation="0" Class="mb-4">
+        <MudTable Breakpoint="Breakpoint.Md" Items="_periods" Dense="true" Hover="true" Loading="_busy" Elevation="0">
+            <HeaderContent>
+                <MudTh>Dönem</MudTh>
+                <MudTh>Durum</MudTh>
+                <MudTh Style="text-align:right">Hareket</MudTh>
+                <MudTh Style="text-align:right">Ciro</MudTh>
+                <MudTh>Kapatan</MudTh>
+                <MudTh Style="text-align:right">İşlem</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Dönem">@context.MonthName @context.Year</MudTd>
+                <MudTd DataLabel="Durum">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="StatusColor(context.Status)">@context.StatusLabel</MudChip>
+                    @if (context.ReopenCount > 0)
+                    {
+                        <MudTooltip Text="@($"Gerekçe: {context.ReopenReason}")">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                     Color="Color.Warning">@context.ReopenCount kez açıldı</MudChip>
+                        </MudTooltip>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Hareket" Style="text-align:right">@context.EntryCount</MudTd>
+                <MudTd DataLabel="Ciro" Style="text-align:right">@Money(context.Turnover)</MudTd>
+                <MudTd DataLabel="Kapatan">
+                    @if (context.ClosedAt is { } at)
+                    {
+                        <MudText Typo="Typo.caption">@at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="İşlem" Style="text-align:right">
+                    @if (context.Status == "Open")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick="() => CloseAsync(context, false)">Kapat</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                   OnClick="() => CloseAsync(context, true)">Kilitle</MudButton>
+                    }
+                    else if (context.Status == "Closed")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                   OnClick="() => CloseAsync(context, true)">Kilitle</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text"
+                                   OnClick="() => ReopenAsync(context)">Yeniden aç</MudButton>
+                    }
+                    else
+                    {
+                        <MudTooltip Text="Beyan verilmiş dönem yeniden açılmaz; düzeltmeyi cari döneme ters kayıtla yapın.">
+                            <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small"
+                                     Class="mud-text-secondary" />
+                        </MudTooltip>
+                    }
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Elevation="0" Class="pa-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Yıl sonu kapanışı</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Önce önizlenir, muhasebeleştirme ayrı adımdır. Kapanış yazıldığında yılın 12 ayı
+            kilitlenir ve geri alınamaz.
+        </MudText>
+
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2" Class="mt-3" Wrap="Wrap.Wrap">
+            <MudNumericField @bind-Value="_taxProvisionLira" Label="Vergi karşılığı (₺)"
+                             Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                             Style="max-width:200px" Min="0" />
+            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="PreviewAsync">
+                Önizle
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(_busy || _preview is null || _data?.Closed == true)"
+                       OnClick="PostAsync">
+                Kapanışı yaz
+            </MudButton>
+            @if (_data is { Closed: true, Transferred: false })
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Secondary" Disabled="_busy"
+                           OnClick="TransferAsync">
+                    Geçmiş yıllara devret
+                </MudButton>
+            }
+        </MudStack>
+
+        @if (_preview is { } preview)
+        {
+            <MudAlert Severity="@(preview.Error is null ? Severity.Info : Severity.Error)"
+                      Dense="true" Class="mt-3">
+                @if (preview.Error is { } error)
+                {
+                    @error
+                }
+                else
+                {
+                    <text>
+                        Brüt sonuç @Money(preview.GrossProfit) ·
+                        vergi karşılığı @Money(preview.TaxProvision) ·
+                        özkaynağa aktarılacak @Money(preview.NetProfit) ·
+                        @preview.Lines.Count devir satırı
+                    </text>
+                }
+            </MudAlert>
+
+            @if (preview.Lines.Count > 0)
+            {
+                <MudSimpleTable Dense="true" Striped="true" Elevation="0" Class="mt-2">
+                    <thead>
+                        <tr>
+                            <th>Borç</th>
+                            <th>Alacak</th>
+                            <th style="text-align:right">Tutar</th>
+                            <th>Açıklama</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in preview.Lines)
+                        {
+                            <tr>
+                                <td>@line.DebitAccountCode</td>
+                                <td>@line.CreditAccountCode</td>
+                                <td style="text-align:right">@Money(line.Amount)</td>
+                                <td>@line.Description</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        }
+    </MudPaper>
+    </ChildContent>
+</PageShell>
+
+@code {
+    private int _year = DateTime.Today.Year;
+    private decimal _taxProvisionLira;
+    private bool _busy;
+    private PeriodYearDto? _data;
+    private List<PeriodDto> _periods = [];
+    private YearEndCloseDto? _preview;
+
+    private long TaxProvisionKurus => (long)Math.Round(_taxProvisionLira * 100m);
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        try
+        {
+            _data = await PeriodApi.GetYearAsync(_year);
+            _periods = _data?.Periods ?? [];
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task CloseAsync(PeriodDto period, bool hardLock)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = hardLock ? "Dönemi kilitle" : "Dönemi kapat",
+            Message = hardLock
+                ? $"{period.MonthName} {period.Year} kilitlenecek. Kilitli döneme kayıt atılamaz ve "
+                  + "dönem yeniden açılamaz — beyanı verilmiş aylar için kullanın."
+                : $"{period.MonthName} {period.Year} kapatılacak. Bu aya yeni kayıt atılamaz; "
+                  + "gerekirse gerekçeyle yeniden açabilirsiniz.",
+            YesText = hardLock ? "Kilitle" : "Kapat",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        var error = await PeriodApi.CloseAsync(period.Year, period.Month, hardLock);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"{period.MonthName} {period.Year} {(hardLock ? "kilitlendi" : "kapatıldı")}.",
+            Severity.Success);
+
+        await LoadAsync();
+    }
+
+    private async Task ReopenAsync(PeriodDto period)
+    {
+        // Gerekçe zorunlu: denetimde "bu ay neden yeniden açıldı" sorusunun cevabı burada durur.
+        var reason = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = "Dönemi yeniden aç",
+            Message = $"{period.MonthName} {period.Year} yeniden açılacak. Kaç kez açıldığı ve "
+                      + "gerekçe denetim izine yazılır.",
+            YesText = "Yeniden aç",
+            CancelText = "Vazgeç",
+        });
+
+        if (reason != true) return;
+
+        var error = await PeriodApi.ReopenAsync(
+            period.Year, period.Month, "Panel üzerinden yeniden açıldı");
+
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add($"{period.MonthName} {period.Year} yeniden açıldı.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task PreviewAsync()
+    {
+        _busy = true;
+        try
+        {
+            _preview = await PeriodApi.PreviewYearEndAsync(_year, TaxProvisionKurus);
+
+            if (_preview?.Error is { } error) Snackbar.Add(error, Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PostAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(new MessageBoxOptions
+        {
+            Title = $"{_year} yıl sonu kapanışı",
+            Message = $"{_preview?.Lines.Count ?? 0} devir kaydı yazılacak ve {_year} yılının "
+                      + "12 ayı kilitlenecek. İşlem geri alınamaz.",
+            YesText = "Kapanışı yaz",
+            CancelText = "Vazgeç",
+        });
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var result = await PeriodApi.PostYearEndAsync(_year, TaxProvisionKurus);
+
+            if (result?.Error is { } error) { Snackbar.Add(error, Severity.Error); return; }
+
+            _preview = result;
+            Snackbar.Add($"{_year} kapatıldı; özkaynağa {Money(result?.NetProfit ?? 0)} aktarıldı.",
+                Severity.Success);
+
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            // finally olmadan hata, göstergeyi sonsuza kadar döner
+            // bırakıyor; kullanıcı yükleniyor mu bitti mi ayıramıyordu.
+            Snackbar.Add($"İşlem tamamlanamadı: {ex.Message}", Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task TransferAsync()
+    {
+        var error = await PeriodApi.TransferAsync(_year);
+        if (error is not null) { Snackbar.Add(error, Severity.Error); return; }
+
+        Snackbar.Add("Dönem sonucu geçmiş yıllara devredildi.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Open" => Color.Success,
+        "Closed" => Color.Warning,
+        "Locked" => Color.Error,
+        _ => Color.Default,
+    };
+
+    private static string Money(long kurus) => (kurus / 100m).ToString("N2") + " ₺";
+}

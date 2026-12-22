@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Barkod okuma.
+
+    Kamera ekranın çoğunu kaplıyor: sürücü depoda, kolinin üstündeki etiketi tutarken
+    bakıyor. Sonuç kameranın altında, okuma yapıldıkça birikiyor — kaç parça okundu
+    sorusu, ekran değiştirmeden görülmeli.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:zxing="clr-namespace:ZXing.Net.Maui.Controls;assembly=ZXing.Net.Maui.Controls"
+             x:Class="Rota.Mobile.Pages.ScannerPage"
+             Title="Barkod Okut">
+
+    <Grid RowDefinitions="*,Auto">
+
+        <zxing:CameraBarcodeReaderView x:Name="Camera" Grid.Row="0"
+                                       IsDetecting="True"
+                                       BarcodesDetected="OnBarcodesDetected" />
+
+        <!-- Kamera açılamazsa ekran boş kalmıyor: el ile giriş her zaman mümkün. -->
+        <Border Grid.Row="0" x:Name="CameraFallback" IsVisible="False"
+                BackgroundColor="{StaticResource PrimaryDark}" StrokeThickness="0">
+            <VerticalStackLayout Spacing="10" Padding="28"
+                                 VerticalOptions="Center" HorizontalOptions="Center">
+                <Label x:Name="FallbackLabel" TextColor="{StaticResource White}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- Kamera tam genişlikte kalıyor, yalnızca alt panel sütuna sıkışıyor: iPad'de
+             kameranın yanına siyah şerit koymak, görüntüyü küçültmekten başka bir işe yaramazdı. -->
+        <Border Grid.Row="1" Padding="16" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <VerticalStackLayout x:Name="Panel" Spacing="12">
+
+                <Label x:Name="ResultLabel" Style="{StaticResource SectionTitle}"
+                       Text="Barkodu kameraya gösterin" />
+                <Label x:Name="DetailLabel" Style="{StaticResource Caption}" />
+
+                <!-- Etiket yıpranmış ya da kamera okumuyorsa iş durmamalı. -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <Border Grid.Column="0" Style="{StaticResource FieldFrame}">
+                        <Entry x:Name="ManualEntry" Placeholder="Barkodu elle yazın"
+                               ReturnType="Go" Completed="OnManualCompleted" />
+                    </Border>
+                    <Button Grid.Column="1" Text="Gönder"
+                            Style="{StaticResource OutlineButton}" Padding="16,0"
+                            Clicked="OnManualCompleted" />
+                </Grid>
+
+                <Button Text="Bitir" Style="{StaticResource PrimaryAction}"
+                        Clicked="OnDoneClicked" />
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentPage>

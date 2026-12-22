@@ -1,0 +1,71 @@
+﻿
+<MudAppBar Elevation="0">
+
+    <div class="app-appbar-brand d-flex align-center">
+        <MudIconButton aria-label="Menüyü aç" Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Class="mr-1"
+                       OnClick="@(() => OnMenuClick.InvokeAsync())" />
+
+        @* Logo ve ad ana sayfaya götürür — kullanıcı nerede olursa olsun "başa dön"
+           için en çok denenen yer burası. Çizgi rengi currentColor: sabit lacivert
+           yazılıydı ve gece modunda koyu zeminde kayboluyordu. *@
+        <a href="/" class="app-brand-link" aria-label="@($"{AppSettings.AppName} ana sayfa")">
+            <RotaLogo Size="28" AccentColor="#F59E0B" />
+            <span class="app-brand-name">@AppSettings.AppName</span>
+        </a>
+    </div>
+
+    <MudHidden Breakpoint="Breakpoint.SmAndDown">
+        <MudButton Variant="Variant.Outlined" Color="Color.Inherit" Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Search" Class="app-search-trigger"
+                   OnClick="@(() => OnSearchClick.InvokeAsync())">
+            <span>Ara</span>
+            <span class="app-kbd">@ShortcutHint</span>
+        </MudButton>
+    </MudHidden>
+
+    <MudSpacer />
+
+    <MudHidden Breakpoint="Breakpoint.MdAndUp">
+        <MudIconButton aria-label="Ara" Icon="@Icons.Material.Filled.Search" Color="Color.Inherit"
+                       OnClick="@(() => OnSearchClick.InvokeAsync())" />
+    </MudHidden>
+
+    <NotificationBell />
+
+    @* Tema seçimi kullanıcı menüsüne taşındı (Sistem / Gündüz / Gece). *@
+
+    <UserMenu></UserMenu>
+</MudAppBar>
+
+@code {
+    [Inject]
+    public LayoutService LayoutService { get; set; } = default!;
+
+    [Parameter] public EventCallback OnMenuClick { get; set; }
+
+    [Parameter] public EventCallback OnSearchClick { get; set; }
+
+    /// <summary>
+    /// Kısayol ipucu. macOS'ta ⌘K, diğerlerinde Ctrl K — yanlış tuşu göstermek,
+    /// kısayolu hiç göstermemekten kötü. Platform JS'ten öğreniliyor; öğrenilene kadar
+    /// Ctrl gösteriliyor çünkü kullanıcıların çoğunluğu Windows.
+    /// </summary>
+    private string ShortcutHint => _isApple ? "⌘K" : "Ctrl K";
+
+    private bool _isApple;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            _isApple = await JS.InvokeAsync<bool>("rotaCommandPalette.isApplePlatform");
+            StateHasChanged();
+        }
+        catch (JSException)
+        {
+            // Betik yüklenmediyse ipucu Ctrl kalır; kısayolun kendisi yine çalışır.
+        }
+    }
+}

@@ -1,0 +1,98 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Operasyonla yazışma.
+
+    Konsolda "Sürücü Sohbeti" ekranı ve sunucuda konuşma altyapısı vardı; eksik olan tek şey
+    sürücünün tarafıydı. Dispeçin yazdığı mesaj kaydediliyor ve yayınlanıyordu ama sürücünün
+    onu görebileceği bir ekran yoktu — yani yazışma tek yönlüydü.
+
+    Tek konuşma var (sürücü başına bir tane), o yüzden liste ekranı yok: uygulama doğrudan
+    yazışmayı açıyor. Sipariş bağlamı mesajın kendisinde taşınıyor.
+-->
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:services="clr-namespace:Rota.Mobile.Services"
+             x:Class="Rota.Mobile.Pages.ChatPage"
+             Title="Operasyon">
+
+    <Grid x:Name="Root" RowDefinitions="Auto,*,Auto">
+
+        <!-- Kapalı konuşma uyarısı: dispeç konuşmayı kapatmış olabilir ama sürücü yine
+             yazabiliyor (sunucu kapalı konuşmayı yazınca yeniden açıyor). Bunu söylemek,
+             "yazsam okunur mu" sorusunu ortadan kaldırıyor. -->
+        <Border x:Name="ClosedBar" Grid.Row="0" IsVisible="False"
+                Margin="16,12,16,0" Padding="14,10"
+                StrokeThickness="1" StrokeShape="RoundRectangle 12"
+                Stroke="{StaticResource Divider}"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <Label Text="Bu konuşma operasyon tarafından kapatıldı. Yazarsanız yeniden açılır."
+                   Style="{StaticResource Caption}" />
+        </Border>
+
+        <!-- ── Mesajlar ───────────────────────────────────────────────── -->
+        <RefreshView x:Name="Refresher" Grid.Row="1" Refreshing="OnRefreshing">
+            <ScrollView x:Name="MessageScroll">
+                <VerticalStackLayout Padding="16,12" Spacing="10">
+
+                    <Label x:Name="EmptyLabel" IsVisible="False"
+                           Text="Henüz mesaj yok. Operasyona ilk mesajı siz yazabilirsiniz."
+                           Style="{StaticResource Caption}"
+                           HorizontalTextAlignment="Center" Margin="0,40,0,0" />
+
+                    <VerticalStackLayout x:Name="MessageList" Spacing="10">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="services:ChatMessage">
+                                <!-- Yaslama yazana göre: sürücünün kendi mesajı sağda.
+                                     Baloncuğun tarafı, kimin yazdığını okumadan anlatıyor. -->
+                                <Border Padding="12,10"
+                                        StrokeThickness="0" StrokeShape="RoundRectangle 14"
+                                        MaximumWidthRequest="320"
+                                        HorizontalOptions="{Binding IsMine, Converter={StaticResource BubbleAlign}}"
+                                        BackgroundColor="{Binding IsMine, Converter={StaticResource BubbleColor}}">
+                                    <VerticalStackLayout Spacing="3">
+                                        <Label Text="{Binding AuthorLabel}"
+                                               FontSize="11"
+                                               TextColor="{StaticResource Secondary}" />
+                                        <!-- Renk sabit, tema bağlı değil: baloncuğun zemini de sabit.
+                                             BubbleColor her iki temada da açık bir renk döndürüyor
+                                             (Divider ya da AccentLight), ama bu etiket rengini
+                                             temadan alıyordu — koyu temada açık zemine açık yazı
+                                             düşüyor ve dispeçin mesajı okunmuyordu. Yanındaki yazar
+                                             ve saat etiketleri zaten sabit renkli; asıl metnin
+                                             onlardan ayrı davranması gözden kaçmış. -->
+                                        <Label Text="{Binding Body}" FontSize="15"
+                                               TextColor="{StaticResource TextPrimary}" />
+                                        <Label Text="{Binding TimeLabel}"
+                                               FontSize="11" HorizontalOptions="End"
+                                               TextColor="{StaticResource Secondary}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </ScrollView>
+        </RefreshView>
+
+        <!-- ── Yazma ──────────────────────────────────────────────────── -->
+        <!-- Gönder düğmesi alanın yanında ve büyük: araç içinde tek elle kullanılıyor. -->
+        <Border Grid.Row="2" Padding="12,10,12,14" StrokeThickness="0"
+                BackgroundColor="{AppThemeBinding Light={StaticResource Surface}, Dark={StaticResource SurfaceDark}}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <!-- Editor'e stil verilmiyor: kaplamayı saran Border taşıyor. NativeField'ın
+                     TargetType'ı Border ve Editor'e uygulanması sayfa kurulurken istisna
+                     atıyordu — "Mesajlar"a dokunmak uygulamayı çökertiyordu. -->
+                <Border Grid.Column="0" Style="{StaticResource FieldFrame}">
+                    <Editor x:Name="MessageInput" Placeholder="Mesaj yazın"
+                            AutoSize="TextChanges" MaximumHeightRequest="120"
+                            TextChanged="OnMessageTextChanged" />
+                </Border>
+
+                <Button x:Name="SendButton" Grid.Column="1" Text="Gönder"
+                        Style="{StaticResource PrimaryAction}"
+                        WidthRequest="96" IsEnabled="False"
+                        Clicked="OnSendClicked" />
+            </Grid>
+        </Border>
+    </Grid>
+</ContentPage>

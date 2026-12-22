@@ -1,0 +1,18 @@
+/* Vitrine özgü, UiKit'e girmeyecek kadar dar kapsamlı stiller. */
+
+.store-boot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #5A6B82;
+}
+
+/* Ürün kartı görseli: farklı oranlardaki görseller ızgarayı bozmasın. */
+.store-product-image {
+    aspect-ratio: 4 / 3;
+    width: 100%;
+    object-fit: cover;
+    background: var(--mud-palette-background-gray);
+}

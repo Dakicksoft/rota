@@ -1,0 +1,24 @@
+@inject NavigationManager Navigation
+@inject StoreOptions Store
+
+@*
+    Yetkisiz erişimde giriş ekranına yönlendirir. Gidilmek istenen adres saklanıyor:
+    "siparişlerim" bağlantısına tıklayan ziyaretçi, giriş yaptıktan sonra ana sayfaya
+    değil o sayfaya ulaşmalı.
+
+    Adres mağaza yolundan geçiyor: yol tabanlı dağıtımda düz "/login" mağazayı adresten
+    düşürür ve giriş ekranı hangi mağaza olduğunu bilemez.
+*@
+@code {
+    protected override void OnInitialized()
+    {
+        var returnUrl = Uri.EscapeDataString(
+            Navigation.ToBaseRelativePath(Navigation.Uri));
+
+        var login = Store.Url("login");
+
+        Navigation.NavigateTo(
+            string.IsNullOrWhiteSpace(returnUrl) ? login : $"{login}?returnUrl={returnUrl}",
+            replace: true);
+    }
+}
