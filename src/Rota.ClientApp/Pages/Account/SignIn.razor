@@ -187,7 +187,7 @@
     {
         try
         {
-            var result = await ApiClient.Account.Google.LoginUrl.GetAsync(x => x.QueryParameters.State = Navigation.BaseUri);
+            var result = await ApiClient.Account.Google.LoginUrl.GetAsync();
             if (!string.IsNullOrEmpty(result))
             {
                 Navigation.NavigateTo(result);
@@ -204,7 +204,7 @@
     {
         try
         {
-            var result = await ApiClient.Account.Microsoft.LoginUrl.GetAsync(x => x.QueryParameters.State = Navigation.BaseUri);
+            var result = await ApiClient.Account.Microsoft.LoginUrl.GetAsync();
             if (!string.IsNullOrEmpty(result))
             {
                 Navigation.NavigateTo(result);

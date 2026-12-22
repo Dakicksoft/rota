@@ -10,6 +10,7 @@ using Rota.Api.Endpoints;
 using Rota.Api.Hubs;
 using Rota.Api.ExceptionHandlers;
 using Rota.Api.Identity;
+using Rota.Api.Identity.ExternalLogin;
 using Rota.Application.Common.Options;
 using Rota.Application;
 using Rota.Application.Common.Services;
@@ -136,6 +137,8 @@ builder.Services.ConfigureApplicationCookie(o =>
         ? CookieSecurePolicy.SameAsRequest
         : CookieSecurePolicy.Always;
 });
+
+builder.Services.AddExternalLogin();
 
 builder.Services.AddAntiforgery();
 

@@ -22,7 +22,7 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
         /// </summary>
         /// <param name="pathParameters">Path parameters for the request</param>
         /// <param name="requestAdapter">The request adapter to use to execute the requests.</param>
-        public LoginUrlRequestBuilder(Dictionary<string, object> pathParameters, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl?state={state}", pathParameters)
+        public LoginUrlRequestBuilder(Dictionary<string, object> pathParameters, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl{?link}", pathParameters)
         {
         }
         /// <summary>
@@ -30,16 +30,16 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
         /// </summary>
         /// <param name="rawUrl">The raw URL to use for the request builder.</param>
         /// <param name="requestAdapter">The request adapter to use to execute the requests.</param>
-        public LoginUrlRequestBuilder(string rawUrl, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl?state={state}", rawUrl)
+        public LoginUrlRequestBuilder(string rawUrl, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/account/microsoft/loginUrl{?link}", rawUrl)
         {
         }
         /// <summary>
-        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login, dynamically determining the redirect URI and including the provided state parameter.
+        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser. With link=true the identity is linked to the signed-in account.
         /// </summary>
         /// <returns>A <see cref="string"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
-        /// <exception cref="global::Rota.Api.Client.Models.HttpValidationProblemDetails">When receiving a 422 status code</exception>
+        /// <exception cref="global::Rota.Api.Client.Models.ProblemDetails">When receiving a 400 status code</exception>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
         public async Task<string?> GetAsync(Action<RequestConfiguration<global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder.LoginUrlRequestBuilderGetQueryParameters>>? requestConfiguration = default, CancellationToken cancellationToken = default)
@@ -52,12 +52,12 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
             var requestInfo = ToGetRequestInformation(requestConfiguration);
             var errorMapping = new Dictionary<string, ParsableFactory<IParsable>>
             {
-                { "422", global::Rota.Api.Client.Models.HttpValidationProblemDetails.CreateFromDiscriminatorValue },
+                { "400", global::Rota.Api.Client.Models.ProblemDetails.CreateFromDiscriminatorValue },
             };
             return await RequestAdapter.SendPrimitiveAsync<string>(requestInfo, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login, dynamically determining the redirect URI and including the provided state parameter.
+        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser. With link=true the identity is linked to the signed-in account.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
@@ -85,20 +85,13 @@ namespace Rota.Api.Client.Account.Microsoft.LoginUrl
             return new global::Rota.Api.Client.Account.Microsoft.LoginUrl.LoginUrlRequestBuilder(rawUrl, RequestAdapter);
         }
         /// <summary>
-        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login, dynamically determining the redirect URI and including the provided state parameter.
+        /// Generates a Microsoft Azure OAuth 2.0 authorization URL for external login and binds the login to this browser. With link=true the identity is linked to the signed-in account.
         /// </summary>
         [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
         public partial class LoginUrlRequestBuilderGetQueryParameters 
         {
-#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
-#nullable enable
-            [QueryParameter("state")]
-            public string? State { get; set; }
-#nullable restore
-#else
-            [QueryParameter("state")]
-            public string State { get; set; }
-#endif
+            [QueryParameter("link")]
+            public bool? Link { get; set; }
         }
         /// <summary>
         /// Configuration for the request such as headers, query parameters, and middleware options.

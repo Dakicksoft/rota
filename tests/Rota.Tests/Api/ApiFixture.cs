@@ -43,7 +43,10 @@ public sealed class ApiFixture
     {
         try
         {
-            _container = new PostgreSqlBuilder().WithImage(Image).Build();
+            // Uygulama her bağlam için ayrı bağlantı havuzu açıyor; varsayılan 100 bağlantı
+            // test sayısı arttıkça doluyor.
+            _container = new PostgreSqlBuilder().WithImage(Image)
+                .WithCommand("-c", "max_connections=1000").Build();
             await _container.StartAsync();
 
             _factory = new RotaApiFactory(_container.GetConnectionString());
