@@ -16,7 +16,7 @@
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.0" />
+        <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.11.1" />
         <PackageReference Include="ZiggyCreatures.FusionCache" Version="2.10.0" />
         <ProjectReference Include="..\Rota.Domain\Rota.Domain.csproj" />
     </ItemGroup>
